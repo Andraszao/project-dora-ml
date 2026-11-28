@@ -4,7 +4,8 @@
 # the bundled model). CI exports on Linux and runs the Windows and macOS builds' self-checks on their own systems.
 #   GODOT=/path/to/Godot_v4.5.1-stable_mono_linux.x86_64 tools/ci/export_app.sh [Linux] [Windows] [macOS]
 # The templates must be installed (~/.local/share/godot/export_templates/4.5.1.stable.mono). Output: bin/app/<system>/
-# (gitignored): DORA.x86_64; DORA.exe + DORA.console.exe; DORA.zip holding DORA.app (universal, ad-hoc signed).
+# (gitignored): DORA.x86_64 (one file); DORA.exe (the unmodified Godot template, so no data is appended to a signed-able
+# binary) + DORA.pck + DORA.console.exe; DORA.zip holding DORA.app (universal, ad-hoc signed).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 godot="${GODOT:?set GODOT to the Godot 4.5 .NET editor binary}"

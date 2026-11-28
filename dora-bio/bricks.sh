@@ -1185,6 +1185,7 @@ MUTATIONS=(
   '41|src/DoraBio.Core/ResidualCheck.cs|public double NetChange => _raw == 0 ? 0 : _r / _raw;|public double NetChange => _raw == 0 ? 0 : -_r / _raw;'
   '42|src/DoraBio.Core/StackViewer.cs|_denoised is { } r ? Normalization.Apply(r.ReadPage(Check(plane)), Map) : null;|_denoised is { } r ? Normalization.Apply(r.ReadPage(Check(plane)), Normalization.FromPercentiles(r.ReadPage(Check(plane)).Pixels)) : null;'
   '42|src/DoraBio.Core/RoutedAdaptation.cs|bool second = correlated && _correlated is not null;|bool second = _correlated is not null;'
+  '42|src/DoraBio.Core/Pipeline.cs|onProgress?.Invoke(++planesDone, total);|onProgress?.Invoke(planesDone, total);'
   '42|src/DoraBio.Core/StackViewer.cs|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target), comparison))|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target) + "~", comparison))'
 )
 

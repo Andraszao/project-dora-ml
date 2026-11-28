@@ -89,6 +89,8 @@ const STRETCH_SHADER := preload("res://shaders/contrast_stretch.gdshader")
 @export var open_report_button: Button
 ## Picks where to save the result; proposes <stem>_denoised.tif beside the input.
 @export var save_dialog: FileDialog
+## A running job's progress: indeterminate while it loads and routes, then planes or epochs done.
+@export var progress_bar: ProgressBar
 
 ## One material shared by all three panels, so they always use the same display window.
 var display_material := ShaderMaterial.new()
@@ -108,6 +110,8 @@ var _axes_path := ""
 var _report_path := ""
 ## True once the loaded file has been denoised.
 var _has_result := false
+## The running job's name, for the status line.
+var _activity := ""
 
 ## Emoji go to the console but are stripped from the on-screen log: Godot's default font has no emoji
 ## glyphs, and machines without a system emoji font would show empty boxes.
@@ -140,6 +144,7 @@ func _ready() -> void:
 	bridge.PlaneShown.connect(_on_plane_shown)
 	bridge.AxesNeeded.connect(_on_axes_needed)
 	bridge.ResultSaved.connect(_on_result_saved)
+	bridge.Progress.connect(_on_progress)
 
 	# UI → bridge. Long-running calls return immediately; results come back through the signals above.
 	load_sample_button.pressed.connect(load_path.bind(SAMPLE_PATH))
@@ -337,10 +342,26 @@ func _on_adapt_finished(steps: int, first_loss: float, last_loss: float) -> void
 	bridge.StartDenoise()
 
 
-## Updates the status line and enables or disables controls for a background job.
+## Updates the status line, the progress bar and the controls for a background job. Until the job reports its first
+## plane or epoch it is loading, checking the noise and routing: the bar moves without a value, so a large stack never
+## looks stalled.
 func _on_busy_changed(busy: bool, activity: String) -> void:
-	status_label.text = ("Working: %s…" % activity) if busy else "Ready"
+	_activity = activity
+	status_label.text = ("Working: %s… (loading, checking the noise, routing)" % activity) if busy else "Ready"
+	progress_bar.visible = busy
+	progress_bar.indeterminate = busy
+	progress_bar.value = 0
 	_update_buttons(busy)
+
+
+## Shows how far the running job is: planes of a denoise, or epochs of training.
+func _on_progress(done: int, total: int, what: String) -> void:
+	if not bridge.IsBusy():
+		return   # a late report from a job that has already finished
+	progress_bar.indeterminate = false
+	progress_bar.max_value = max(total, 1)
+	progress_bar.value = done
+	status_label.text = "Working: %s… %s %d/%d" % [_activity, what, done, total]
 
 
 ## Shows a failed or refused request in red.

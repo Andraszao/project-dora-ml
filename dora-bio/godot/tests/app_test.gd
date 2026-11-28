@@ -17,6 +17,8 @@ var _failed := false
 var _last_failure := ""
 ## The raw plane of the last PlaneShown (headless Godot's dummy renderer doesn't give texture contents back).
 var _last_raw: Image
+## Every Progress report, as [done, total, what].
+var _progress: Array = []
 
 
 ## Runs the whole scenario; each step awaits the bridge's real signals, as the UI does.
@@ -28,6 +30,7 @@ func _ready() -> void:
 	var bridge: Node = main.bridge
 	bridge.JobFailed.connect(func(message): _last_failure = message)
 	bridge.PlaneShown.connect(func(raw, _denoised, _baseline, _residual, _bound, _label): _last_raw = raw)
+	bridge.Progress.connect(func(done, total, what): _progress.append([done, total, what]))
 
 	# A stack opens on its first plane, with the slider for the rest.
 	main.load_path(MOVIE)
@@ -43,10 +46,14 @@ func _ready() -> void:
 	if not _check(main.raw_view.texture == raw_texture, "the raw panel's texture is updated in place"): return
 	if not _check(_last_raw.get_data() != first and _last_raw.get_width() == 64, "with the new plane's pixels"): return
 
-	# Denoise: every plane through the pipeline; the panels show the plane on screen from the files written.
+	# Denoise: every plane through the pipeline; the panels show the plane on screen from the files written. The progress
+	# bar moves without a value while the job loads and routes, then counts the planes.
 	main._on_denoise_pressed()
+	if not _check(main.progress_bar.visible and main.progress_bar.indeterminate, "the progress bar shows the job starting"): return
 	await bridge.DenoiseFinished
 	await get_tree().process_frame
+	if not _check(_progress.size() == 6 and _progress[-1] == [6, 6, "plane"], "progress came plane by plane (%s)" % str(_progress)): return
+	if not _check(not main.progress_bar.visible, "and the bar is gone when the job ends"): return
 	var dora_texture: Texture2D = main.dora_view.texture
 	if not _check(dora_texture != null and dora_texture.get_width() == 64, "the DORA panel shows the denoised plane"): return
 	if not _check(not main.save_result_button.disabled, "Save result is enabled once there is a result"): return

@@ -161,4 +161,35 @@ public class AppCoreTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void ProgressComesPlaneByPlaneForAFileAndFileByFileForAFolder()
+    {
+        // The app's progress bar (brick 42) counts what the pipeline has finished: planes of one file, files of a folder.
+        string dir = TestUtil.TempDirectory();
+        try
+        {
+            var frames = SyntheticFluorescence.GenerateSequence(32, 32, 4, seed: 2).Select(f => f.Noisy).ToList();
+            string stack = Path.Combine(dir, "stack.tif");
+            File.WriteAllBytes(stack, TiffCodec.EncodeStack(frames, TiffSampleType.UInt16));
+            var net = DenoisingNet.Create(new NetConfig(4, [1, 1]), seed: 3);
+            var model = new LoadedModel(net, new ModelInfo(net.Config, "2.0.0-bio", "test", DateTime.UnixEpoch));
+            var seen = new List<(int Done, int Total)>();
+            Pipeline.Denoise(new DenoiseRequest { Input = stack, Output = Path.Combine(dir, "out.tif"), Model = model, TileCore = 16 },
+                onProgress: (done, total) => seen.Add((done, total)));
+            Assert.Equal([(1, 4), (2, 4), (3, 4), (4, 4)], seen);
+
+            string folder = Path.Combine(dir, "folder");
+            Directory.CreateDirectory(folder);
+            for (int i = 0; i < 3; i++) File.WriteAllBytes(Path.Combine(folder, $"f{i}.tif"), TiffCodec.Encode(frames[i], TiffSampleType.UInt16));
+            seen.Clear();
+            Pipeline.Denoise(new DenoiseRequest { Input = folder, Output = Path.Combine(dir, "folder_out"), Model = model, TileCore = 16 },
+                onProgress: (done, total) => seen.Add((done, total)));
+            Assert.Equal([(1, 3), (2, 3), (3, 3)], seen);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

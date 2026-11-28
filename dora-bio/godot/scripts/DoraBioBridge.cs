@@ -105,6 +105,13 @@ public partial class DoraBioBridge : Node
     /// </summary>
     [Signal] public delegate void PlaneShownEventHandler(Image raw, Image denoised, Image baseline, Image residual, float residualBound, string label);
 
+    /// <summary>
+    /// A running job advanced: <c>done</c> of <c>total</c> planes of a denoise, or epochs of training (<c>what</c> says
+    /// which: "plane", "epoch", or e.g. "correlated network, epoch" for routed training's second network). Before the
+    /// first one, a job is loading, checking the noise and routing: the UI shows that as an indeterminate bar.
+    /// </summary>
+    [Signal] public delegate void ProgressEventHandler(int done, int total, string what);
+
     /// <summary>A result was saved (<see cref="SaveResult"/>): the float32 TIFF and its report beside it, as OS paths.</summary>
     [Signal] public delegate void ResultSavedEventHandler(string output, string report);
 
@@ -367,7 +374,8 @@ public partial class DoraBioBridge : Node
         var viewer = _viewer;
         RunJob("Denoising", token =>
         {
-            var outcome = Pipeline.Denoise(request, line => Defer(() => WriteLog(line)), token);
+            var outcome = Pipeline.Denoise(request, line => Defer(() => WriteLog(line)), token,
+                (done, total) => Defer(() => EmitSignal(SignalName.Progress, done, total, "plane")));
             return () =>
             {
                 if (_viewer != viewer) return;   // can't happen (loading waits for the job), but never show a stale result
@@ -579,10 +587,16 @@ public partial class DoraBioBridge : Node
                 LearningRate = fromScratch ? 1e-3 : 3e-4,
                 InitNet = init,
             };
+            int maxEpochs = request.Epochs ?? 1;
             var models = Pipeline.Train(request, line => Defer(() => WriteLog(line)),
-                (_, report) => Defer(() => EmitSignal(SignalName.EpochCompleted, report.Epoch, (float)report.ValLoss,
-                    (float)(report.ValPsnr ?? double.NaN), (float)(report.ValPsnrGain ?? double.NaN),
-                    report.LearningRate, string.Join("  ", report.Events))),
+                (kind, report) => Defer(() =>
+                {
+                    EmitSignal(SignalName.EpochCompleted, report.Epoch, (float)report.ValLoss,
+                        (float)(report.ValPsnr ?? double.NaN), (float)(report.ValPsnrGain ?? double.NaN),
+                        report.LearningRate, string.Join("  ", report.Events));
+                    EmitSignal(SignalName.Progress, report.Epoch, maxEpochs,
+                        kind is null ? "epoch" : $"{kind.Value.ToString().ToLowerInvariant()} network, epoch");
+                }),
                 token);
 
             var main = models[0];

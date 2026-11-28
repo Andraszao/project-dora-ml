@@ -32,8 +32,13 @@ public static class Pipeline
     /// <param name="request">What to denoise, with which models.</param>
     /// <param name="log">Receives the run's report, one line at a time.</param>
     /// <param name="cancellation">Checked before each plane and between tiles.</param>
+    /// <param name="onProgress">
+    /// Optional (brick 42, the app's progress bar): called with (done, total) after each plane of a file, or after each file
+    /// of a folder (whose files' plane counts aren't known ahead), on the thread doing the work.
+    /// </param>
     /// <exception cref="ArgumentException">No model, an output path that is the input, or a stack the model can't take.</exception>
-    public static DenoiseOutcome Denoise(DenoiseRequest request, Action<string>? log = null, CancellationToken cancellation = default)
+    public static DenoiseOutcome Denoise(DenoiseRequest request, Action<string>? log = null, CancellationToken cancellation = default,
+        Action<int, int>? onProgress = null)
     {
         void Log(string line) => log?.Invoke(line);
         if (request.Report is not null && Directory.Exists(request.Input))
@@ -58,7 +63,7 @@ public static class Pipeline
             var plan = BatchDenoising.PlanFolder(input, output);
             Directory.CreateDirectory(output);
             if (baseline is not null) Directory.CreateDirectory(baseline);
-            int pages = 0, routedTotal = 0;
+            int pages = 0, routedTotal = 0, filesDone = 0;
             foreach (var (file, target) in plan)
             {
                 cancellation.ThrowIfCancellationRequested();
@@ -70,6 +75,7 @@ public static class Pipeline
                 routedTotal += routed;
                 string routedText = correlated is null ? "" : $", {routed} by the correlated-noise model";
                 Log($"   {Path.GetFileName(file)} → {target} ({n} page{(n == 1 ? "" : "s")}{routedText})");
+                onProgress?.Invoke(++filesDone, plan.Count);
             }
             Log($"✨ denoised {plan.Count} files, {pages} pages in {clock.Elapsed.TotalSeconds:0.00}s → {output}");
             Log(PeakMemoryLine());
@@ -99,11 +105,16 @@ public static class Pipeline
         var residual = request.Report is null ? null : new ResidualCheck();
         byte[]? picture = null;
         int picturePlane = total / 2;
-        BatchDenoising.PageDone onPage = residual is null ? report : (page, raw, r) =>
+        int planesDone = 0;
+        BatchDenoising.PageDone onPage = (page, raw, r) =>
         {
-            residual.Add(raw, r.Output);
-            if (page == picturePlane) picture = ResidualCheck.Picture(raw, r.Output);
+            if (residual is not null)
+            {
+                residual.Add(raw, r.Output);
+                if (page == picturePlane) picture = ResidualCheck.Picture(raw, r.Output);
+            }
             report(page, raw, r);
+            onProgress?.Invoke(++planesDone, total);
         };
         BatchDenoising.DenoiseFile(denoiser, input, output, baseline, onPage, cancellation, request.Axes, Notice);
         double seconds = clock.Elapsed.TotalSeconds;

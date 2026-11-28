@@ -5,9 +5,12 @@
 set -uo pipefail
 exe="${1:?usage: tools/ci/app_selfcheck.sh EXECUTABLE}"
 [[ -f "$exe" ]] || { echo ">> no executable at $exe"; exit 1; }
-# A time limit where the system has one (macOS has no GNU timeout; the CI job's own limit covers it there).
-limit=()
-if command -v timeout >/dev/null; then limit=(timeout 300); elif command -v gtimeout >/dev/null; then limit=(gtimeout 300); fi
+# A 300 s limit on every system: GNU timeout where there is one, else perl's alarm, which survives exec (macOS ships
+# perl but no timeout). Never an empty array: macOS's bash 3.2 calls "${limit[@]}" of one unbound under set -u.
+if command -v timeout >/dev/null; then limit=(timeout 300)
+elif command -v gtimeout >/dev/null; then limit=(gtimeout 300)
+else limit=(perl -e 'alarm shift; exec @ARGV or die "cannot run $ARGV[0]: $!\n"' 300)
+fi
 # tr: Windows prints \r\n, which would break the anchored patterns below.
 out="$("${limit[@]}" "$exe" --headless -- --selfcheck 2>&1 | tr -d '\r')"; code=${PIPESTATUS[0]}
 echo "$out" | tail -15

@@ -9,9 +9,13 @@ desktop app; the command-line tool (`dora-bio`) does the same work in scripts.
 
 DORA's downloads are not code-signed yet, so your system will warn you the first time. Each step below is a one-off.
 
-- **Windows.** Unzip, then run `DORA.exe`. If SmartScreen says "Windows protected your PC", click **More info**, then
-  **Run anyway**. On Windows 11 with **Smart App Control** turned on, unsigned programs are blocked outright and there is
-  no "Run anyway": use the command-line tool instead (same results), or ask your IT department.
+- **Windows** (64-bit). Unzip the folder and keep its files together: `DORA.exe` is the program and `DORA.pck` its
+  data (DORA, the model and the sample). Run `DORA.exe`. If SmartScreen says "Windows protected your PC", click
+  **More info**, then **Run anyway**. **Smart App Control** (Windows 11) is stricter: while it is on, it blocks every
+  unsigned program without a reputation, with no "Run anyway", and that includes DORA's command-line tool. Until DORA's
+  builds are code-signed, a machine with Smart App Control on needs your IT department to allow DORA, or DORA run from
+  its source code with Microsoft's .NET (`dotnet run --project tools/DoraBio.Cli -- …`, see the README), whose `dotnet`
+  program is signed.
 - **macOS** (one app for Apple silicon and Intel, macOS 11 or later). Unzip `DORA.zip`, move `DORA.app` to Applications,
   then **right-click → Open** and confirm (double-clicking only offers "Move to Bin" the first time; on macOS 15 and later,
   open it once, then allow it under **System Settings → Privacy & Security → Open Anyway**). If macOS says the app "is
@@ -19,7 +23,8 @@ DORA's downloads are not code-signed yet, so your system will warn you the first
   `xattr -dr com.apple.quarantine /Applications/DORA.app`, then open it again. The app is ad-hoc signed, not notarized.
 - **Linux** (x86-64). Run `./DORA.x86_64` (after `chmod +x DORA.x86_64` if your download lost the executable bit).
 
-Each download is one self-contained program: no .NET, Godot or Python to install. To check a copy works, run it once
+Each download is self-contained (one program on Linux and macOS; the program and its data file on Windows): no .NET,
+Godot or Python to install. To check a copy works, run it once
 from a terminal with `--headless -- --selfcheck` (on Windows, `DORA.console.exe --headless -- --selfcheck`): it denoises
 the bundled synthetic sample and prints `DORA SELFCHECK PASSED`. That's what CI runs on each system for every build.
 
