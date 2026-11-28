@@ -68,7 +68,9 @@ public sealed record DenoiseRequest
 /// <param name="CorrelatedPlanes">Planes that went to the correlated-noise model.</param>
 /// <param name="Seconds">Wall-clock time of the denoising (models already loaded).</param>
 /// <param name="Notices">Every notice raised (e.g. unlabelled axes taken as T), in order.</param>
-public sealed record DenoiseOutcome(int Files, int Planes, int CorrelatedPlanes, double Seconds, IReadOnlyList<string> Notices);
+/// <param name="Report">What the report stated, when one was asked for (the app writes it again beside a saved copy).</param>
+public sealed record DenoiseOutcome(int Files, int Planes, int CorrelatedPlanes, double Seconds, IReadOnlyList<string> Notices,
+    DenoiseReportData? Report = null);
 
 /// <summary>
 /// One <c>train</c> run, the same for the CLI and the app (brick 41). Every setting left null takes the recipe the

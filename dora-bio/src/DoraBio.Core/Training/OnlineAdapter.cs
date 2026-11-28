@@ -7,9 +7,9 @@ namespace DoraBio.Core.Training;
 /// "Adapt to this sample": a few self-supervised Noise2Void steps on the image the user is looking at,
 /// so a pretrained model can tune itself to this microscope's noise without any ground truth.
 ///
-/// One adapter lives as long as the loaded model. Its Adam moments and step count carry over between
-/// calls, unlike v1's feedback learning (see <see cref="AdamOptimizer"/>). Nothing is written to disk
-/// here; the host decides when to save a checkpoint.
+/// One adapter lives as long as the loaded model and image (the app makes a new one when either changes, so no momentum
+/// reaches an unrelated sample). Its Adam moments and step count carry over between calls, unlike v1's feedback learning
+/// (see <see cref="AdamOptimizer"/>). Nothing is written to disk here; the host decides when to save a checkpoint.
 /// </summary>
 public sealed class OnlineAdapter
 {
@@ -27,6 +27,9 @@ public sealed class OnlineAdapter
 
     /// <summary>The adaptation step size.</summary>
     public float LearningRate => _optimizer.LearningRate;
+
+    /// <summary>Inference workspaces held between calls: none, since each <see cref="Adapt"/> lets go of them at the end.</summary>
+    public int WorkspacesHeld => _stepper.WorkspacesHeld;
 
     /// <param name="net">The model to adapt. It's modified in place, so take a clone if the original must survive.</param>
     /// <param name="learningRate">
@@ -70,6 +73,9 @@ public sealed class OnlineAdapter
         var losses = new List<double>(steps);
         for (int s = 0; s < steps && !cancellation.IsCancellationRequested; s++)
             losses.Add(_stepper.Step(sampler, _optimizer));
+        // The adapter lives between clicks (its Adam state must), but its workspaces (tens of MB per core) needn't sit idle
+        // while the user looks at frames (brick 42): the next call creates them again, in a few milliseconds.
+        _stepper.ReleaseWorkspaces();
         return losses;
     }
 }

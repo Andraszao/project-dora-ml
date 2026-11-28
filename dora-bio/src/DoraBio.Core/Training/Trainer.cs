@@ -189,6 +189,12 @@ internal sealed class BatchStepper
     /// <summary>Workspaces this stepper's pool has created (at most one per core over a whole run; for tests).</summary>
     internal int WorkspacesCreated => _pool.Created;
 
+    /// <summary>Workspaces the pool holds between steps.</summary>
+    internal int WorkspacesHeld => _pool.Free;
+
+    /// <summary>Lets go of the pool's workspaces until the next step needs them (the gradient buffers stay).</summary>
+    internal void ReleaseWorkspaces() => _pool.Clear();
+
     /// <summary>Returns the batch loss: mean squared error over masked pixels.</summary>
     public double Step(PatchSampler sampler, AdamOptimizer optimizer)
     {

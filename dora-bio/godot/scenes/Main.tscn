@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://scripts/MicroscopyViewport.gd" id="1_ui"]
 [ext_resource type="Script" path="res://scripts/DoraBioBridge.cs" id="2_bridge"]
 
-[node name="Main" type="Control" node_paths=PackedStringArray("bridge", "raw_view", "baseline_view", "dora_view", "raw_caption", "baseline_caption", "dora_caption", "model_label", "status_label", "log_view", "load_sample_button", "open_button", "denoise_button", "adapt_button", "adapt_steps", "train_synthetic_button", "train_folder_button", "epochs_box", "cancel_button", "save_button", "gamma_slider", "file_dialog", "folder_dialog")]
+[node name="Main" type="Control" node_paths=PackedStringArray("bridge", "raw_view", "baseline_view", "dora_view", "raw_caption", "baseline_caption", "dora_caption", "model_label", "status_label", "log_view", "load_sample_button", "open_button", "denoise_button", "adapt_button", "adapt_steps", "train_synthetic_button", "train_folder_button", "epochs_box", "cancel_button", "save_button", "gamma_slider", "file_dialog", "folder_dialog", "frame_row", "frame_slider", "plane_label", "middle_view", "axes_row", "axes_message", "axes_choice", "axes_open_button", "save_result_button", "open_report_button", "save_dialog")]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -34,6 +34,17 @@ save_button = NodePath("Margin/Layout/Toolbar/SaveButton")
 gamma_slider = NodePath("Margin/Layout/DisplayRow/GammaSlider")
 file_dialog = NodePath("FileDialog")
 folder_dialog = NodePath("FolderDialog")
+frame_row = NodePath("Margin/Layout/FrameRow")
+frame_slider = NodePath("Margin/Layout/FrameRow/FrameSlider")
+plane_label = NodePath("Margin/Layout/FrameRow/PlaneLabel")
+middle_view = NodePath("Margin/Layout/Panels/BaselinePanel/MiddleView")
+axes_row = NodePath("Margin/Layout/AxesRow")
+axes_message = NodePath("Margin/Layout/AxesRow/AxesMessage")
+axes_choice = NodePath("Margin/Layout/AxesRow/AxesChoice")
+axes_open_button = NodePath("Margin/Layout/AxesRow/AxesOpenButton")
+save_result_button = NodePath("Margin/Layout/Toolbar/SaveResultButton")
+open_report_button = NodePath("Margin/Layout/Toolbar/OpenReportButton")
+save_dialog = NodePath("SaveDialog")
 
 [node name="Background" type="ColorRect" parent="."]
 layout_mode = 1
@@ -111,6 +122,10 @@ stretch_mode = 5
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="MiddleView" type="OptionButton" parent="Margin/Layout/Panels/BaselinePanel"]
+layout_mode = 2
+tooltip_text = "The middle panel: the classical bilateral baseline, or the residual (raw − DORA) on its own zero-centred scale"
+
 [node name="BaselineCaption" type="Label" parent="Margin/Layout/Panels/BaselinePanel"]
 layout_mode = 2
 text = "Bilateral baseline"
@@ -140,6 +155,44 @@ layout_mode = 2
 size_flags_vertical = 3
 expand_mode = 1
 stretch_mode = 5
+
+[node name="FrameRow" type="HBoxContainer" parent="Margin/Layout"]
+visible = false
+layout_mode = 2
+
+[node name="FrameLabel" type="Label" parent="Margin/Layout/FrameRow"]
+layout_mode = 2
+text = "Plane"
+
+[node name="FrameSlider" type="HSlider" parent="Margin/Layout/FrameRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+max_value = 0.0
+rounded = true
+
+[node name="PlaneLabel" type="Label" parent="Margin/Layout/FrameRow"]
+custom_minimum_size = Vector2(160, 0)
+layout_mode = 2
+horizontal_alignment = 2
+
+[node name="AxesRow" type="HBoxContainer" parent="Margin/Layout"]
+visible = false
+layout_mode = 2
+
+[node name="AxesMessage" type="Label" parent="Margin/Layout/AxesRow"]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
+
+[node name="AxesChoice" type="OptionButton" parent="Margin/Layout/AxesRow"]
+layout_mode = 2
+tooltip_text = "What the planes are: T time-lapse frames, Z slices of a volume, C channels"
+
+[node name="AxesOpenButton" type="Button" parent="Margin/Layout/AxesRow"]
+layout_mode = 2
+text = "Open with these axes"
 
 [node name="Toolbar" type="HBoxContainer" parent="Margin/Layout"]
 layout_mode = 2
@@ -208,6 +261,16 @@ layout_mode = 2
 tooltip_text = "Write current weights (including online adaptation) to user://dora_bio_weights.bin"
 text = "Save weights"
 
+[node name="SaveResultButton" type="Button" parent="Margin/Layout/Toolbar"]
+layout_mode = 2
+tooltip_text = "Save the denoised result as a float32 TIFF (the input's metadata kept) with its report beside it"
+text = "Save result…"
+
+[node name="OpenReportButton" type="Button" parent="Margin/Layout/Toolbar"]
+layout_mode = 2
+tooltip_text = "Open the saved result's report in the browser"
+text = "Open report"
+
 [node name="DisplayRow" type="HBoxContainer" parent="Margin/Layout"]
 layout_mode = 2
 
@@ -244,6 +307,14 @@ ok_button_text = "Open"
 file_mode = 0
 access = 2
 filters = PackedStringArray("*.tif, *.tiff ; TIFF images", "*.png ; PNG images")
+
+[node name="SaveDialog" type="FileDialog" parent="."]
+title = "Save the denoised result"
+size = Vector2i(900, 600)
+ok_button_text = "Save"
+file_mode = 4
+access = 2
+filters = PackedStringArray("*.tif, *.tiff ; float32 TIFF")
 
 [node name="FolderDialog" type="FileDialog" parent="."]
 title = "Choose a training folder"

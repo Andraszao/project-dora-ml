@@ -17,9 +17,9 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 
 | Check | Result |
 |---|---|
-| Core unit tests (`dotnet test`) | 527 passing in ~6 s, including finite-difference gradient checks for both architectures (mutation-tested) |
+| Core unit tests (`dotnet test`) | 533 passing in ~6 s, including finite-difference gradient checks for both architectures (mutation-tested) |
 | Brick gates (`./bricks.sh`) | all 42 green (gates 11–15, 21, 25, 27, 29, 30–35, 37, 38 and 40 with the FMD data, benchmark downloads and experiment weights present); documentation of every public member is enforced by the build |
-| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–41 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34 and 39, four for 37 and 38, six for 40, fifteen for 41), all 77 caught (after a clean control copy passes) |
+| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–42 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34, 39 and 42, four for 37 and 38, six for 40, fifteen for 41), all 80 caught (after a clean control copy passes) |
 | CI (GitHub Actions) | all gates incl. headless Godot, on PRs into `main`, pushes to `main` and manual runs (docs-only changes skipped): [run #1](https://github.com/Andraszao/project-dora-ml/actions/runs/45617118232) green in 150 s of runner time, 0 billable minutes (public repo) |
 | Codecs vs. independent encoders | TIFF/PNG fixtures written by Pillow, ImageMagick and libtiff decode exactly |
 | Tiled vs. whole-image inference | identical (≤1e-5) for ragged tiles, tiles smaller than the receptive field, etc. |
@@ -60,7 +60,11 @@ godot --path .          # or open dora-bio/godot/project.godot in the editor and
 
 Click **Load sample**, then **Denoise**. **Adapt to sample** runs self-supervised fine-tuning on the image on
 screen. **Train (synthetic)** generates data in memory and keeps training. **Train on folder…** trains on your
-own data. **Save weights** writes `user://dora_bio_weights.bin`.
+own data. **Save weights** writes `user://dora_bio_weights.bin`. **Open image…** takes a TIFF stack too: the plane slider
+steps through it one plane at a time, the middle panel switches between the bilateral baseline and the residual
+(raw − DORA, gray = 0), and an OME-TIFF asks what its planes are (T, Z or C). **Save result…** writes
+`<stem>_denoised.tif` beside the input (never over it), keeping its ImageJ header and pixel size, with the run's report
+beside it; **Open report** shows it.
 
 **Build brick by brick.** The project is a stack of 11 bricks (scaffold → nn → data → io → inference → training →
 cli → godot-build → godot-smoke → ci-core → ci-godot). Each has a gate that must pass before the next is trusted,

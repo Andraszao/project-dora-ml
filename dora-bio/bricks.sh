@@ -24,7 +24,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -68,6 +68,7 @@ CHECKS=(
   "Noise2Noise from neighbouring frames and the 3-frame spatiotemporal blind spot: gradients, centre-frame residual, reflected (never clamped) endpoints, exact tiling, blind spots in the centre frame only, streaming window; both modes train and denoise from the CLI, and the leaks are refused"
   "Track A: skip-centre Noise2Noise never sees frame t (indices, sampler, validation, inference), neighbours'-mean residual, gradients, exact tiling, format 5, streaming; per-frame CARE scoring with dynamic/steady masks inside a standalone block; the post-hoc readouts see flashes, smears and flicker; the recorded reading follows the pre-registered rule, the shipped default follows it or a recorded veto; with data + runs/timelapse the spot check and readouts reproduce"
   "pilot readiness (41a): stacks follow their axes (neighbours along T with C and Z fixed, Z-stacks refused for time-lapse modes, unlabelled planes taken as T with a notice), every page read and an ImageJ stack over 4 GB refused, routing decided once per stack and never for a handful of images, unknown options refused; one entry point (app = CLI); LZW read, other codecs and unlabelled OME-XML stacks refused by name; outputs keep their ImageJ header and pixel size and name their DORA in Software; denoise --report writes one self-contained page"
+  "the app at pilot level: stacks viewed a plane at a time on one display scale (residual on its own zero-centred one), adaptation routed by the plane's noise with a fresh optimizer per file, saves that never overwrite the input; headless (GODOT=…, else SKIPPED): open a calibrated time-lapse, step frames in place, denoise, adapt, save with the report beside it (header and pixel size kept, by Pillow), an OME-XML stack opened through the axes choice"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -149,6 +150,7 @@ gate_8() {
   out="$(cd godot && DORA_SMOKE_TRAIN="$t/synth" timeout 300 "$godot" --headless --path . res://tests/smoke_test.tscn 2>&1)"; local code=$?
   echo "$out"
   [[ $code -eq 0 ]] && echo "$out" | grep -q "SMOKE TEST PASSED" || return 1
+  ! grep -qE "^(SCRIPT )?ERROR" <<< "$out" || { echo ">> Godot reported errors during the smoke test"; return 1; }
   # Brick 41: the app and the CLI are one pipeline. Its first denoise (before adapting) must equal `dora-bio denoise
   # --baseline` with the model the app loaded, byte for byte; the model it trained must equal `dora-bio train`'s.
   local model denoised baseline hash cli_hash
@@ -1031,6 +1033,42 @@ gate_41() {   # pilot-core (brick 41a: pilot readiness, core and CLI)
   echo ">> stacks by their axes, every plane read, the refusals work from the CLI, a model's hash is its content, outputs keep their metadata, and --report writes one self-contained page"
 }
 
+gate_42() {   # app (brick 42: the Godot app to pilot level)
+  test_gate 42-app || return 1
+  local godot="${GODOT:-$(command -v godot || true)}"
+  if [[ -z "$godot" || ! -x "$godot" ]]; then
+    echo "core tests passed; the app test needs the Godot 4.5 .NET binary: set GODOT=/path/to/Godot_v4.5.x-stable_mono_..."
+    [[ "${REQUIRE_GODOT:-0}" == "1" ]] && { echo ">> REQUIRE_GODOT=1: a missing Godot is a failure"; return 1; }
+    return 77
+  fi
+  gate_7 >/dev/null || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  (cd godot && timeout 300 "$godot" --headless --path . --import >/dev/null 2>&1)
+  local out code=0
+  out="$(cd godot && timeout 300 "$godot" --headless --path . res://tests/app_test.tscn 2>&1)" || code=$?
+  echo "$out"
+  [[ $code -eq 0 ]] && grep -q "APP TEST PASSED" <<< "$out" || return 1
+  # A GDScript runtime error (a bad format string, a missing node) can leave a passing test: none may be printed.
+  ! grep -qE "^(SCRIPT )?ERROR" <<< "$out" || { echo ">> Godot reported errors during the app test"; return 1; }
+  local input saved report hash
+  input="$(sed -n 's/^APP INPUT: //p' <<< "$out")"
+  saved="$(sed -n 's/^APP SAVED: //p' <<< "$out")"
+  report="$(sed -n 's/^APP REPORT: //p' <<< "$out")"
+  hash="$(sed -n 's/^APP MODEL HASH: //p' <<< "$out")"
+  [[ -f "$saved" && -f "$report" ]] || { echo ">> the app's saved result or report is missing ('$saved', '$report')"; return 1; }
+  # The saved result is the input's stack, keeping its ImageJ header and pixel size, read by an independent reader.
+  dotnet "$CLI_DLL" stack-info --in "$saved" | grep -q "T=6" || { echo ">> the saved result should keep the input's 6 frames"; return 1; }
+  if python3 -I -c "import PIL" 2>/dev/null; then
+    python3 -I tools/ci/check_tiff_tags.py "$input" "$saved" || return 1
+  else
+    echo "independent-reader check skipped (Pillow not installed; CI installs it)"
+  fi
+  # Its report names the saved file and the model that made it.
+  grep -qF "$hash" "$report" || { echo ">> the saved report should name the model's content hash ($hash)"; return 1; }
+  grep -qF "$(basename "$saved")" "$report" || { echo ">> the saved report should name the saved file"; return 1; }
+  echo ">> the app opens a stack a plane at a time, adapts routed, saves beside the input with its report, and asks for axes when it must"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1145,6 +1183,9 @@ MUTATIONS=(
   '41|src/DoraBio.Core/ResidualCheck.cs|= Byte(0.5 + (raw.Pixels[i] - denoised.Pixels[i]) / (2 * bound));|= Byte((raw.Pixels[i] - denoised.Pixels[i]) / (2 * bound));'
   '41|src/DoraBio.Core/ResidualCheck.cs|double bound = Math.Max(Normalization.Quantile(magnitude, 0.99), 1e-12);|double bound = Math.Max(magnitude[^1], 1e-12);'
   '41|src/DoraBio.Core/ResidualCheck.cs|public double NetChange => _raw == 0 ? 0 : _r / _raw;|public double NetChange => _raw == 0 ? 0 : -_r / _raw;'
+  '42|src/DoraBio.Core/StackViewer.cs|_denoised is { } r ? Normalization.Apply(r.ReadPage(Check(plane)), Map) : null;|_denoised is { } r ? Normalization.Apply(r.ReadPage(Check(plane)), Normalization.FromPercentiles(r.ReadPage(Check(plane)).Pixels)) : null;'
+  '42|src/DoraBio.Core/RoutedAdaptation.cs|bool second = correlated && _correlated is not null;|bool second = _correlated is not null;'
+  '42|src/DoraBio.Core/StackViewer.cs|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target), comparison))|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target) + "~", comparison))'
 )
 
 self_test() {

@@ -45,6 +45,9 @@ public partial class DoraBioBridge : Node
     /// <summary>Where each denoise writes the bilateral baseline it is compared with.</summary>
     [Export] public string BaselinePath { get; set; } = "user://dora_bio_baseline.tif";
 
+    /// <summary>Where each denoise writes its report (brick 42); Save writes it again beside the saved result.</summary>
+    [Export] public string ReportPath { get; set; } = "user://dora_bio_report.html";
+
     // ---- Signals (GDScript: bridge.<Name>.connect(handler)). All are emitted on the main thread. ----
 
     /// <summary>The loaded model changed (startup, training, adaptation, save). <c>description</c> = <see cref="DescribeModel"/>.</summary>
@@ -88,6 +91,23 @@ public partial class DoraBioBridge : Node
     /// <summary>A request failed or was refused (busy, no image, decode error…). <c>message</c> is user-facing.</summary>
     [Signal] public delegate void JobFailedEventHandler(string message);
 
+    /// <summary>
+    /// A file couldn't be opened with its own axes (an OME-XML stack, or declared axes that don't fit it). <c>message</c> is
+    /// the pipeline's reason; the UI offers an axes choice and calls <see cref="LoadImageWithAxes"/> with it (brick 42).
+    /// </summary>
+    [Signal] public delegate void AxesNeededEventHandler(string path, string message);
+
+    /// <summary>
+    /// A plane is shown (<see cref="ShowPlane"/>, a load, a denoise). <c>raw</c>, <c>denoised</c> and <c>baseline</c> are
+    /// FORMAT_RF images on one display scale (<c>denoised</c> and <c>baseline</c> are null before a denoise);
+    /// <c>residual</c> is raw − denoised (or null), to be shown on ±<c>residualBound</c> (mid-gray is 0). <c>label</c>
+    /// says where the plane sits, e.g. "T 3/40", or is empty for a single image.
+    /// </summary>
+    [Signal] public delegate void PlaneShownEventHandler(Image raw, Image denoised, Image baseline, Image residual, float residualBound, string label);
+
+    /// <summary>A result was saved (<see cref="SaveResult"/>): the float32 TIFF and its report beside it, as OS paths.</summary>
+    [Signal] public delegate void ResultSavedEventHandler(string output, string report);
+
     // ---- State: touched only on the main thread, except that a running job reads its own captured copies ----
 
     private DenoisingNet _net = DenoisingNet.Create(NetConfig.Default);
@@ -95,12 +115,17 @@ public partial class DoraBioBridge : Node
     private LoadedModel? _correlated;   // routed training's second network (correlated noise), or null
     private string _modelSource = "untrained";
     private string? _modelFile;         // the weights file _net was loaded from, as an OS path (null: res:// or untrained)
-    private OnlineAdapter? _adapter;    // created on first Adapt, discarded when the model changes
-    private GrayImage? _image;          // normalized
-    private IntensityMap? _map;         // the loaded image's normalization, so outputs read back share its display scale
-    private string? _imageFile;         // the loaded image as an OS path the pipeline can open (res:// is copied to user://)
-    private NoiseDiagnosis? _noise;     // the loaded image's noise check; null if it was too small to judge
-    private string _imageName = "";
+    private RoutedAdaptation? _adaptation;   // "Adapt to sample"'s optimizers; new for each loaded file and model (brick 42)
+    private (long Main, long Correlated) _savedSteps;   // adaptation steps already in the saved provenance
+    private NoiseKind? _lastAdapted;    // which network the last adaptation changed
+    private StackViewer? _viewer;       // the loaded image or stack, read one plane at a time
+    private int _plane;                 // the plane on screen
+    private string? _axes;              // the axes it was opened with (null: the file's own)
+    private string? _imageFile;         // the loaded file as an OS path the pipeline can open (res:// is copied to user://)
+    private NoiseDiagnosis? _noise;     // the shown plane's noise check; null if it was too small to judge
+    private DenoiseReportData? _lastReport;   // the last denoise's report, written again beside a saved copy
+    private string? _lastReportFor;     // the input that report describes
+    private string? _savedReport;       // the report of the last saved result
     private CancellationTokenSource? _cancellation;
     private Task? _job;                 // the running job, so leaving the tree can wait for it
     private bool _busy;
@@ -110,16 +135,38 @@ public partial class DoraBioBridge : Node
     public bool IsBusy() => _busy;
 
     /// <summary>True once an image has been loaded successfully.</summary>
-    public bool HasImage() => _image is not null;
+    public bool HasImage() => _viewer is not null;
 
     /// <summary>True after adaptation changed the weights since the last save or load.</summary>
     public bool HasUnsavedChanges() => _unsaved;
 
     /// <summary>
-    /// The loaded image's noise check (<see cref="NoiseDiagnostics"/>): whether its noise looks independent between
+    /// The shown plane's noise check (<see cref="NoiseDiagnostics"/>): whether its noise looks independent between
     /// pixels, as Noise2Void and "Adapt to sample" assume. Empty if no image is loaded or it was too small to judge.
     /// </summary>
     public string DescribeNoise() => _noise?.ToString() ?? "";
+
+    /// <summary>Planes in the loaded file: 1 for a single image, 0 when nothing is loaded.</summary>
+    public int PlaneCount() => _viewer?.PlaneCount ?? 0;
+
+    /// <summary>The plane on screen (0-based).</summary>
+    public int CurrentPlane() => _plane;
+
+    /// <summary>Where the plane on screen sits on each axis, e.g. "T 3/40"; empty for a single image.</summary>
+    public string PlaneLabel() => _viewer?.PlaneLabel(_plane) ?? "";
+
+    /// <summary>The loaded file as the pipeline reads it (an OS path; a res:// file's copy in user://inputs).</summary>
+    public string InputFile() => _imageFile ?? "";
+
+    /// <summary>Adaptation steps taken since this file and model were loaded, over both networks of a routed pair.</summary>
+    public long AdaptationSteps() =>
+        (_adaptation?.StepsOf(NoiseKind.Independent) ?? 0) + (_adaptation?.StepsOf(NoiseKind.Correlated) ?? 0);
+
+    /// <summary>Inference workspaces the adaptation holds between clicks: 0, since each adaptation lets go of them.</summary>
+    public int AdaptationWorkspacesHeld() => _adaptation?.WorkspacesHeld ?? 0;
+
+    /// <summary>The network the last adaptation changed: "independent" (the main one), "correlated", or "" before any.</summary>
+    public string LastAdaptedNetwork() => _lastAdapted?.ToString().ToLowerInvariant() ?? "";
 
     /// <summary>Loads weights only. Datasets load lazily, when training is requested.</summary>
     public override void _Ready() => LoadBestAvailableModel();
@@ -127,12 +174,14 @@ public partial class DoraBioBridge : Node
     /// <summary>
     /// Stops any running job when the node leaves the tree (e.g. the window closes) and waits for it, at most 10 s:
     /// a job still running when the engine shuts down would call into a torn-down Godot and crash the process.
-    /// Jobs check the cancellation between tiles and steps, so the wait is short.
+    /// Jobs check the cancellation between tiles and steps, so the wait is short. Then closes the open files.
     /// </summary>
     public override void _ExitTree()
     {
         _cancellation?.Cancel();
         _job?.Wait(TimeSpan.FromSeconds(10));
+        _viewer?.Dispose();
+        _viewer = null;
     }
 
     /// <summary>One line about the current model, for the UI header.</summary>
@@ -193,109 +242,247 @@ public partial class DoraBioBridge : Node
         SetModel(DenoisingNet.Create(NetConfig.Default), null, "untrained");
     }
 
-    /// <summary>Decodes and normalizes an image (res://, user:// or absolute path). Fast enough to run synchronously.</summary>
-    public bool LoadImage(string path)
+    /// <summary>Opens an image or stack (res://, user:// or an OS path) with the file's own axes: <see cref="LoadImageWithAxes"/>.</summary>
+    public bool LoadImage(string path) => LoadImageWithAxes(path, "");
+
+    /// <summary>
+    /// Opens an image or stack with declared axes (e.g. "TYX", "ZYX"; "" or "auto" for the file's own) and shows its
+    /// first plane. Only that plane is decoded (<see cref="StackViewer"/>): the rest are read as the frame slider asks
+    /// (<see cref="ShowPlane"/>), so a long movie costs what one frame does. When the axes can't be used as they are (an
+    /// OME-XML stack, or declared axes that don't fit the file) it emits <see cref="SignalName.AxesNeeded"/> with the
+    /// pipeline's reason, for the UI to offer a choice, instead of failing. A new file starts adaptation over: no
+    /// optimizer momentum carries over from the previous sample. Fast enough to run synchronously.
+    /// </summary>
+    public bool LoadImageWithAxes(string path, string axes)
     {
         if (_busy) return false;
+        string? declared = axes is "" or "auto" ? null : axes;
+        StackViewer viewer;
+        string file;
         try
         {
-            byte[] bytes = GodotFileAccess.GetFileAsBytes(path);
-            if (bytes.Length == 0) throw new FileNotFoundException($"Could not read {path} ({GodotFileAccess.GetOpenError()}).");
-            var raw = ImageLoader.Decode(bytes, path);
-            var map = Normalization.FromPercentiles(raw.Pixels);
-            _image = Normalization.Apply(raw, map);
-            _map = map;
-            _imageFile = OsFile(path, bytes);
-            _imageName = path.GetFile();
-
-            var sorted = (float[])_image.Pixels.Clone();
-            Array.Sort(sorted);
-            float low = Normalization.Quantile(sorted, 0.005), high = Normalization.Quantile(sorted, 0.995);
-            var (rawMin, rawMax) = raw.Range();
-            // Milliseconds even for large frames, so it runs here rather than as a job.
-            try { _noise = NoiseDiagnostics.Diagnose(_image); }
-            catch (ArgumentException) { _noise = null; }
-            EmitSignal(SignalName.ImageLoaded, ToGodotImage(_image), low, high,
-                $"{_imageName} · {raw.Width}×{raw.Height} · raw range {rawMin:0.#}–{rawMax:0.#}");
-            WriteLog(_noise is null ? "🔎 noise check skipped: image too small"
-                : (_noise.Correlated ? "⚠️ " : "🔎 ") + _noise);
-            return true;
+            file = OsFile(path);
+            viewer = StackViewer.Open(file, declared);
+        }
+        catch (Exception e) when (e.Message.Contains("OME-XML", StringComparison.Ordinal) ||
+                                  (declared is not null && e is InvalidDataException or ArgumentException))
+        {
+            EmitSignal(SignalName.AxesNeeded, path, e.Message);
+            return false;
         }
         catch (Exception e)
         {
             EmitSignal(SignalName.JobFailed, $"Could not load {path}: {e.Message}");
             return false;
         }
+
+        _viewer?.Dispose();
+        _viewer = viewer;
+        _imageFile = file;
+        _axes = declared;
+        _plane = 0;
+        _adaptation = null;   // brick 42: a new sample gets fresh optimizer state (the adapted weights stay)
+        _savedSteps = (0, 0);
+        _lastReport = null;
+        _lastReportFor = null;
+        _savedReport = null;
+        try
+        {
+            var raw = viewer.Raw(0);
+            var (rawMin, rawMax) = viewer.RawUnits(0).Range();
+            _noise = Diagnose(raw);
+            EmitSignal(SignalName.ImageLoaded, ToGodotImage(raw), viewer.Window.Low, viewer.Window.High,
+                $"{viewer.Describe()} · raw range {rawMin:0.#}–{rawMax:0.#}");
+            WriteLog(_noise is null ? "🔎 noise check skipped: image too small"
+                : (_noise.Correlated ? "⚠️ " : "🔎 ") + _noise);
+            if (viewer.PlaneCount > 1) WriteLog($"🎞 {viewer.PlaneCount} planes ({viewer.Layout}): the frame slider steps through them, one read at a time");
+            EmitPlane();
+            return true;
+        }
+        catch (Exception e)
+        {
+            EmitSignal(SignalName.JobFailed, $"Could not read {path}: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>
-    /// Runs DORA and the bilateral baseline on the loaded image through <see cref="Pipeline.Denoise"/>, the path
-    /// <c>dora-bio denoise --baseline</c> takes: the same routing, the same float32 TIFFs (written to
-    /// <see cref="DenoisedPath"/> and <see cref="BaselinePath"/>), byte for byte (gate 8). The panels then show what was
-    /// written, on the raw image's display scale.
+    /// Shows plane <paramref name="plane"/> (clamped to the stack) by emitting <see cref="SignalName.PlaneShown"/>: read
+    /// from the input and, after a denoise, from the files the pipeline wrote. One plane per call, nothing kept.
+    /// </summary>
+    public void ShowPlane(int plane)
+    {
+        if (_viewer is null) return;
+        _plane = Math.Clamp(plane, 0, _viewer.PlaneCount - 1);
+        try
+        {
+            _noise = Diagnose(_viewer.Raw(_plane));
+            EmitPlane();
+        }
+        catch (Exception e)
+        {
+            EmitSignal(SignalName.JobFailed, $"Could not read plane {_plane + 1}: {e.Message}");
+        }
+    }
+
+    /// <summary>Emits the shown plane, on the viewer's shared display scale.</summary>
+    private void EmitPlane()
+    {
+        var viewer = _viewer!;
+        var residual = viewer.Residual(_plane);
+        EmitSignal(SignalName.PlaneShown, ToGodotImage(viewer.Raw(_plane)), ImageOrNil(viewer.Denoised(_plane)),
+            ImageOrNil(viewer.Baseline(_plane)), ImageOrNil(residual?.Residual), residual?.Bound ?? 0f, viewer.PlaneLabel(_plane));
+    }
+
+    /// <summary>The noise check of one plane, or null when it is too small to judge.</summary>
+    private static NoiseDiagnosis? Diagnose(GrayImage plane)
+    {
+        try { return NoiseDiagnostics.Diagnose(plane); }
+        catch (ArgumentException) { return null; }
+    }
+
+    /// <summary>
+    /// Runs DORA and the bilateral baseline on the loaded file (every plane of a stack) through
+    /// <see cref="Pipeline.Denoise"/>, the path <c>dora-bio denoise --baseline --report</c> takes: the same routing, axes
+    /// and float32 TIFFs (written to <see cref="DenoisedPath"/> and <see cref="BaselinePath"/>), byte for byte (gate 8),
+    /// and the report (<see cref="ReportPath"/>). The panels then show the plane on screen from what was written.
     /// </summary>
     public void StartDenoise()
     {
-        if (_image is null || _map is null || _imageFile is null) { EmitSignal(SignalName.JobFailed, "Load an image first."); return; }
+        if (_viewer is null || _imageFile is null) { EmitSignal(SignalName.JobFailed, "Load an image first."); return; }
+        if (_busy) { EmitSignal(SignalName.JobFailed, "DORA is busy; wait or cancel first."); return; }
+        // The pipeline is about to overwrite the files the viewer shows (and Windows won't replace an open file).
+        _viewer.DetachOutputs();
         var request = new DenoiseRequest
         {
             Input = _imageFile,
             Output = DenoisedFile(),
             Baseline = BaselineFile(),
+            Report = ProjectSettings.GlobalizePath(ReportPath),
             Model = new LoadedModel(_net, CurrentInfo()),
-            CorrelatedModel = _correlated,
+            CorrelatedModel = CurrentCorrelated(),
+            Axes = _axes,
             TileCore = TileCore,
         };
-        var image = _image;
-        var map = _map.Value;
+        var viewer = _viewer;
         RunJob("Denoising", token =>
         {
             var outcome = Pipeline.Denoise(request, line => Defer(() => WriteLog(line)), token);
-            var denoised = Normalization.Apply(ImageLoader.Load(request.Output), map);
-            var baseline = Normalization.Apply(ImageLoader.Load(request.Baseline!), map);
-            float noiseRaw = (float)Metrics.EstimateNoiseSigma(image);
-            float noiseDenoised = (float)Metrics.EstimateNoiseSigma(denoised);
-            float noiseBaseline = (float)Metrics.EstimateNoiseSigma(baseline);
-            return () => EmitSignal(SignalName.DenoiseFinished, ToGodotImage(denoised), ToGodotImage(baseline),
-                noiseRaw, noiseDenoised, noiseBaseline, (float)outcome.Seconds);
+            return () =>
+            {
+                if (_viewer != viewer) return;   // can't happen (loading waits for the job), but never show a stale result
+                viewer.AttachOutputs(request.Output, request.Baseline);
+                _lastReport = outcome.Report;
+                _lastReportFor = request.Input;
+                var raw = viewer.Raw(_plane);
+                var denoised = viewer.Denoised(_plane)!;
+                var baseline = viewer.Baseline(_plane)!;
+                EmitSignal(SignalName.DenoiseFinished, ToGodotImage(denoised), ToGodotImage(baseline),
+                    (float)Metrics.EstimateNoiseSigma(raw), (float)Metrics.EstimateNoiseSigma(denoised),
+                    (float)Metrics.EstimateNoiseSigma(baseline), (float)outcome.Seconds);
+                EmitPlane();
+            };
         });
     }
 
-    /// <summary>The current model's info, with any unsaved adaptation noted in its provenance.</summary>
-    private ModelInfo CurrentInfo()
-    {
-        var info = _info ?? new ModelInfo(_net.Config, WeightsFile.ModelVersion, "untrained network", DateTime.UtcNow);
-        return _adapter is { OptimizerStep: > 0 } a ? info with { Provenance = $"{info.Provenance}; + {a.OptimizerStep} online N2V steps" } : info;
-    }
+    /// <summary>The main model's info, with adaptation since the last save noted in its provenance.</summary>
+    private ModelInfo CurrentInfo() =>
+        WithSteps(_info ?? new ModelInfo(_net.Config, WeightsFile.ModelVersion, "untrained network", DateTime.UtcNow),
+            (_adaptation?.StepsOf(NoiseKind.Independent) ?? 0) - _savedSteps.Main);
+
+    /// <summary>The correlated-noise model of a routed pair, with its own adaptation noted, or null.</summary>
+    private LoadedModel? CurrentCorrelated() => _correlated is null ? null
+        : new LoadedModel(_correlated.Net, WithSteps(_correlated.Info, (_adaptation?.StepsOf(NoiseKind.Correlated) ?? 0) - _savedSteps.Correlated));
+
+    private static ModelInfo WithSteps(ModelInfo info, long steps) =>
+        steps > 0 ? info with { Provenance = $"{info.Provenance}; + {steps} online N2V steps" } : info;
 
     /// <summary>
-    /// Self-supervised Noise2Void fine-tuning on the loaded image. The optimizer state persists across calls
-    /// for the lifetime of the loaded model. Nothing is saved until <see cref="SaveCheckpoint"/>.
+    /// "Adapt to sample": self-supervised Noise2Void steps on the plane on screen, on the network its noise routes to
+    /// (<see cref="RoutedAdaptation"/>: the correlated-noise network of a routed pair for correlated noise, with the
+    /// structured blind spots it was trained with; otherwise the main one). Each network's optimizer state persists across
+    /// clicks until another file or model is loaded. Nothing is saved until <see cref="SaveCheckpoint"/>.
     /// </summary>
     public void StartAdapt(int steps)
     {
-        if (_image is null) { EmitSignal(SignalName.JobFailed, "Load an image first."); return; }
-        var image = _image;
-        int patch = Math.Min(64, Math.Min(image.Width, image.Height) / 16 * 16);
-        if (patch < 16) { EmitSignal(SignalName.JobFailed, "Image is too small to adapt on (need at least 16×16)."); return; }
-        _adapter ??= new OnlineAdapter(_net, AdaptLearningRate, patchSize: patch);
-        var adapter = _adapter;
-        // Correlated noise: structured blind spots, which hide the correlated neighbours too (P3, docs/RESULTS.md).
-        var footprint = _noise?.Correlated == true ? StructuredMasking.DefaultFootprint : null;
-        if (footprint is not null)
-            WriteLog($"🧩 this image's noise is correlated between pixels, so adaptation uses structured blind spots ({footprint})");
-
+        if (_viewer is null) { EmitSignal(SignalName.JobFailed, "Load an image first."); return; }
+        if (_busy) { EmitSignal(SignalName.JobFailed, "DORA is busy; wait or cancel first."); return; }
+        GrayImage plane;
+        try
+        {
+            // Normalized as training normalizes every image: by its own percentiles.
+            var raw = _viewer.RawUnits(_plane);
+            plane = Normalization.Apply(raw, Normalization.FromPercentiles(raw.Pixels));
+        }
+        catch (Exception e)
+        {
+            EmitSignal(SignalName.JobFailed, $"Could not read plane {_plane + 1}: {e.Message}");
+            return;
+        }
+        bool? correlated = Diagnose(plane)?.Correlated;
+        _adaptation ??= new RoutedAdaptation(_net, _correlated?.Net, AdaptLearningRate);
+        var adaptation = _adaptation;
         RunJob("Adapting to sample", token =>
         {
-            var losses = adapter.Adapt(image, Math.Max(1, steps), token, footprint);
+            var result = adaptation.Adapt(plane, correlated, Math.Max(1, steps), token);
             return () =>
             {
                 _unsaved = true;
-                if (losses.Count > 0)
-                    EmitSignal(SignalName.AdaptFinished, losses.Count, (float)losses[0], (float)losses[^1]);
+                _lastAdapted = result.Network;
+                WriteLog(result.Network == NoiseKind.Correlated
+                    ? "🧩 correlated noise: adapted the correlated-noise network, with its structured blind spots"
+                    : result.StructuredBlindSpots
+                        ? "🧩 correlated noise and no correlated-noise network: adapted the main network with structured blind spots"
+                        : "🎯 independent noise: adapted the main network");
+                if (result.Losses.Count > 0)
+                    EmitSignal(SignalName.AdaptFinished, result.Losses.Count, (float)result.Losses[0], (float)result.Losses[^1]);
                 EmitSignal(SignalName.ModelChanged, DescribeModel());
             };
         });
+    }
+
+    /// <summary>The proposed file for saving the current result: <c>&lt;stem&gt;_denoised.tif</c> beside the input.</summary>
+    public string DefaultSavePath() => _imageFile is null ? "" : SaveTargets.DefaultOutput(_imageFile);
+
+    /// <summary>The report saved with the last result (an OS path), or "" before a save: for "Open report".</summary>
+    public string SavedReportPath() => _savedReport ?? "";
+
+    /// <summary>
+    /// Saves the last denoised result as <paramref name="target"/> (res://, user:// or an OS path): the float32 TIFF the
+    /// pipeline wrote, which keeps the input's ImageJ header and pixel size and names its DORA build and model in its
+    /// Software tag, plus the run's report beside it (<c>&lt;stem&gt;_report.html</c>). Refused if the target is the
+    /// input itself (raw data is never overwritten) or isn't a .tif file.
+    /// </summary>
+    public bool SaveResult(string target)
+    {
+        if (_busy) { EmitSignal(SignalName.JobFailed, "DORA is busy; wait or cancel first."); return false; }
+        if (_imageFile is null || _lastReport is null || _lastReportFor != _imageFile || !File.Exists(DenoisedFile()))
+        {
+            EmitSignal(SignalName.JobFailed, "Nothing to save yet: denoise first.");
+            return false;
+        }
+        string output = ProjectSettings.GlobalizePath(target);
+        if (SaveTargets.Refusal(_imageFile, output) is { } refusal)
+        {
+            EmitSignal(SignalName.JobFailed, $"Not saved: {refusal}");
+            return false;
+        }
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+            File.Copy(DenoisedFile(), output, overwrite: true);   // the save dialog has asked before replacing a file
+            string report = SaveTargets.ReportFor(output);
+            DenoiseReport.Write(report, _lastReport with { Output = output, Baseline = null });
+            _savedReport = report;
+            WriteLog($"💾 saved {output} and its report {report}");
+            EmitSignal(SignalName.ResultSaved, output, report);
+            return true;
+        }
+        catch (Exception e)
+        {
+            EmitSignal(SignalName.JobFailed, $"Save failed: {e.Message}");
+            return false;
+        }
     }
 
     /// <summary>
@@ -331,14 +518,25 @@ public partial class DoraBioBridge : Node
     /// <summary>Requests cancellation of the running job (if any). Training stops after its current step and keeps its best weights.</summary>
     public void Cancel() => _cancellation?.Cancel();
 
-    /// <summary>Saves the current weights (including online adaptation) to <see cref="UserWeightsPath"/>.</summary>
+    /// <summary>
+    /// Saves the current weights (including online adaptation) to <see cref="UserWeightsPath"/>, and a routed pair's
+    /// correlated-noise network to its <c>.correlated</c> companion (so the pair, adapted, loads together next time).
+    /// </summary>
     public bool SaveCheckpoint()
     {
         if (_busy) return false;
         try
         {
             string path = ProjectSettings.GlobalizePath(UserWeightsPath);
+            string companion = RoutedNoise2Void.CorrelatedPath(path);
             WeightsFile.Save(path, _net, CurrentInfo().Provenance);
+            if (CurrentCorrelated() is { } second)
+            {
+                WeightsFile.Save(companion, second.Net, second.Info.Provenance);
+                _correlated = new LoadedModel(second.Net, WeightsFile.Load(companion).Info);
+            }
+            else if (File.Exists(companion)) File.Delete(companion);   // never pair this network with a stale companion
+            _savedSteps = (_adaptation?.StepsOf(NoiseKind.Independent) ?? 0, _adaptation?.StepsOf(NoiseKind.Correlated) ?? 0);
             _info = WeightsFile.Load(path).Info;
             _modelSource = UserWeightsPath;
             _modelFile = path;
@@ -418,7 +616,9 @@ public partial class DoraBioBridge : Node
         _modelFile = file ?? (source.StartsWith("res://", StringComparison.Ordinal) || source.StartsWith("user://", StringComparison.Ordinal)
             ? ProjectSettings.GlobalizePath(source) : null);
         if (_modelFile is not null && !File.Exists(_modelFile)) _modelFile = null;   // res:// inside an exported package
-        _adapter = null;      // optimizer state belongs to the previous weights
+        _adaptation = null;   // optimizer state belongs to the previous weights
+        _savedSteps = (0, 0);
+        _lastAdapted = null;
         _unsaved = false;
         EmitSignal(SignalName.ModelChanged, DescribeModel());
     }
@@ -439,12 +639,15 @@ public partial class DoraBioBridge : Node
     }
 
     /// <summary>
-    /// An OS path for an image the pipeline can open: user:// and OS paths as they are; a res:// file (inside the
-    /// package once exported, so not a file) is copied to user://inputs first.
+    /// An OS path for an image the pipeline can open: user:// and OS paths as they are (never read whole here: a stack
+    /// is read a plane at a time); a res:// file (inside the package once exported, so not a file) is copied to
+    /// user://inputs first.
     /// </summary>
-    private static string OsFile(string path, byte[] bytes)
+    private static string OsFile(string path)
     {
         if (!path.StartsWith("res://", StringComparison.Ordinal)) return ProjectSettings.GlobalizePath(path);
+        byte[] bytes = GodotFileAccess.GetFileAsBytes(path);
+        if (bytes.Length == 0) throw new FileNotFoundException($"Could not read {path} ({GodotFileAccess.GetOpenError()}).");
         string target = ProjectSettings.GlobalizePath("user://inputs/" + path.GetFile());
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         File.WriteAllBytes(target, bytes);
@@ -496,6 +699,9 @@ public partial class DoraBioBridge : Node
     }).CallDeferred();
 
     private void WriteLog(string message) => EmitSignal(SignalName.Log, message);
+
+    /// <summary>As <see cref="ToGodotImage"/> for a signal argument, or nil (GDScript null) for a panel with nothing to show yet.</summary>
+    private static Variant ImageOrNil(GrayImage? image) => image is null ? default : Variant.From(ToGodotImage(image));
 
     /// <summary>32-bit float single-channel image: no 8-bit quantization between the model and the screen.</summary>
     private static Image ToGodotImage(GrayImage image)

@@ -234,4 +234,18 @@ public class TrainingTests
         for (int step = 0; step < 60; step++) stepper.Step(sampler, optimizer);
         Assert.InRange(stepper.WorkspacesCreated, 1, Environment.ProcessorCount);
     }
+
+    [Fact]
+    public void AdaptationKeepsItsOptimizerButLetsGoOfItsWorkspacesBetweenCalls()
+    {
+        // The app keeps one adapter between "Adapt to sample" clicks (rule 6: Adam's state must persist), but its inference
+        // workspaces, tens of MB per core, shouldn't sit idle while the user looks at frames (brick 42).
+        var net = DenoisingNet.Create(new NetConfig(4, [1, 2, 1]), seed: 1);
+        var image = TestUtil.RandomImage(64, 64, 4);
+        var adapter = new OnlineAdapter(net, patchSize: 32);
+        adapter.Adapt(image, 3);
+        Assert.Equal((3L, 0), (adapter.OptimizerStep, adapter.WorkspacesHeld));
+        adapter.Adapt(image, 2);
+        Assert.Equal((5L, 0), (adapter.OptimizerStep, adapter.WorkspacesHeld));
+    }
 }

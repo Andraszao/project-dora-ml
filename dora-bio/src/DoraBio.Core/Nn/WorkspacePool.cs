@@ -36,6 +36,18 @@ internal sealed class WorkspacePool
     public static ParallelOptions OnePerCore(CancellationToken cancellation = default) =>
         new() { CancellationToken = cancellation, MaxDegreeOfParallelism = Environment.ProcessorCount };
 
+    /// <summary>Workspaces waiting in the pool for reuse.</summary>
+    public int Free => _free.Count;
+
+    /// <summary>
+    /// Lets go of every free workspace, so the collector can reclaim them (brick 42: the app keeps an adapter between clicks,
+    /// and tens of MB per core shouldn't sit idle while the user looks at frames). The next <see cref="Rent"/> creates afresh.
+    /// </summary>
+    public void Clear()
+    {
+        while (_free.TryTake(out _)) { }
+    }
+
     /// <summary>Gives a workspace back for reuse. Thread-safe.</summary>
     public void Return(DenoisingNet.Workspace workspace) => _free.Add(workspace);
 }

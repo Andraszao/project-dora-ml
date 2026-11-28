@@ -115,16 +115,21 @@ public static class Pipeline
             Log(PeakMemoryLine());
             Log(ManagedMemoryLine());
         }
+        DenoiseReportData? reportData = null;
         if (request.Report is { } reportPath && residual is not null)
         {
-            WriteReport(reportPath, request, main, correlated, total, routedPages, seconds, notices, residual, picture, picturePlane);
+            reportData = ReportData(request, main, correlated, total, routedPages, seconds, notices, residual, picture, picturePlane);
+            DenoiseReport.Write(reportPath, reportData);
             Log($"📝 report → {reportPath}");
         }
-        return new DenoiseOutcome(1, total, routedPages, seconds, notices);
+        return new DenoiseOutcome(1, total, routedPages, seconds, notices, reportData);
     }
 
-    /// <summary>Gathers what <see cref="DenoiseReport"/> states: the input as DORA read it, the output as written, the models.</summary>
-    private static void WriteReport(string path, DenoiseRequest request, LoadedModel main, LoadedModel? correlated, int planes, int routed,
+    /// <summary>
+    /// Gathers what <see cref="DenoiseReport"/> states: the input as DORA read it, the output as written, the models (their
+    /// content hashes taken now, so a model adapted afterwards can't change what the report says made this output).
+    /// </summary>
+    private static DenoiseReportData ReportData(DenoiseRequest request, LoadedModel main, LoadedModel? correlated, int planes, int routed,
         double seconds, List<string> notices, ResidualCheck residual, byte[]? picture, int picturePlane)
     {
         var head = new byte[16];
@@ -135,7 +140,7 @@ public static class Pipeline
         string? software;
         using (var written = TiffStackReader.Open(request.Output)) software = written.Software;
         using var self = Process.GetCurrentProcess();
-        DenoiseReport.Write(path, new DenoiseReportData
+        return new DenoiseReportData
         {
             Input = request.Input, Output = request.Output, Baseline = request.Baseline,
             Format = png ? "PNG" : stack.Format, Size = (stack.Width, stack.Height), Layout = stack.Layout, DeclaredAxes = request.Axes,
@@ -144,7 +149,8 @@ public static class Pipeline
             Model = main, CorrelatedModel = correlated, CorrelatedPlanes = routed, Planes = planes, TileCore = request.TileCore,
             Vst = request.Vst, Seconds = seconds, PeakMemory = self.PeakWorkingSet64, Notices = notices, Residual = residual,
             Picture = picture, PicturePlane = picturePlane,
-        });
+            ModelHash = WeightsFile.ContentHash(main.Net), CorrelatedModelHash = correlated is null ? null : WeightsFile.ContentHash(correlated.Net),
+        };
     }
 
     /// <summary>The process's peak resident memory so far (the OS high-water mark), as stack and folder runs report it.</summary>

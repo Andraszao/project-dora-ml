@@ -8,9 +8,12 @@ extends Control
 ## Node references are @export properties set in Main.tscn, not v1-style get_node("../...") paths,
 ## so moving nodes around in the editor doesn't break the wiring.
 ##
-## Flow: Load sample/Open image → bridge.LoadImage → ImageLoaded (raw panel + display window)
-##       Denoise → bridge.StartDenoise → BusyChanged(true) … DenoiseFinished → BusyChanged(false)
+## Flow: Load sample/Open image → bridge.LoadImage → ImageLoaded (display window) + PlaneShown (the first plane)
+##       Plane slider → bridge.ShowPlane → PlaneShown: one plane read, the same textures updated in place (brick 42)
+##       Denoise → bridge.StartDenoise → BusyChanged(true) … DenoiseFinished + PlaneShown → BusyChanged(false)
 ##       Adapt / Train → same pattern, and the UI re-denoises automatically when they finish.
+##       Save result… → bridge.SaveResult → ResultSaved (the TIFF and its report beside it) → Open report
+##       A file whose axes can't be used as they are → AxesNeeded → the axes row → bridge.LoadImageWithAxes
 
 ## Bundled synthetic demo frame (512×384, uint16) used by "Load sample".
 const SAMPLE_PATH := "res://samples/synthetic_cells.tif"
@@ -63,8 +66,48 @@ const STRETCH_SHADER := preload("res://shaders/contrast_stretch.gdshader")
 ## Picks a training folder (noisy/+clean/, FMD raw/+gt/, or flat images).
 @export var folder_dialog: FileDialog
 
+@export_group("Stacks and results (brick 42)")
+## Shown for a stack: the plane slider and where the plane sits.
+@export var frame_row: Control
+## Steps through a stack's planes; each step reads one plane.
+@export var frame_slider: HSlider
+## Where the plane on screen sits on each axis, e.g. "T 3/40".
+@export var plane_label: Label
+## The middle panel's content: the bilateral baseline or the residual (raw − DORA).
+@export var middle_view: OptionButton
+## Shown when a file's axes can't be used as they are, with the reason and a choice.
+@export var axes_row: Control
+## The pipeline's reason the axes are needed.
+@export var axes_message: Label
+## auto, TYX, ZYX or CYX.
+@export var axes_choice: OptionButton
+## Opens the file again with the chosen axes.
+@export var axes_open_button: Button
+## Saves the denoised result (float32 TIFF, the input's metadata kept) with its report beside it.
+@export var save_result_button: Button
+## Opens the saved result's report in the browser.
+@export var open_report_button: Button
+## Picks where to save the result; proposes <stem>_denoised.tif beside the input.
+@export var save_dialog: FileDialog
+
 ## One material shared by all three panels, so they always use the same display window.
 var display_material := ShaderMaterial.new()
+## The residual's own material: a window symmetric about 0 (mid-gray), ± the 99th percentile of its size, gamma 1.
+var residual_material := ShaderMaterial.new()
+
+const MIDDLE_BASELINE := 0
+const MIDDLE_RESIDUAL := 1
+
+## The last plane's baseline and residual, so switching the middle view needs no read.
+var _last_baseline: Image
+var _last_residual: Image
+var _last_bound := 0.0
+## The file waiting for an axes choice.
+var _axes_path := ""
+## The saved result's report, for Open report.
+var _report_path := ""
+## True once the loaded file has been denoised.
+var _has_result := false
 
 ## Emoji go to the console but are stripped from the on-screen log: Godot's default font has no emoji
 ## glyphs, and machines without a system emoji font would show empty boxes.
@@ -76,6 +119,12 @@ func _ready() -> void:
 	display_material.shader = STRETCH_SHADER
 	for view in [raw_view, baseline_view, dora_view]:
 		view.material = display_material
+	residual_material.shader = STRETCH_SHADER
+	residual_material.set_shader_parameter("gamma", 1.0)
+	middle_view.add_item("Bilateral baseline", MIDDLE_BASELINE)
+	middle_view.add_item("Residual (raw − DORA)", MIDDLE_RESIDUAL)
+	for axes in ["auto", "TYX", "ZYX", "CYX"]:
+		axes_choice.add_item(axes)
 
 	# Bridge → UI. Every bridge signal arrives on the main thread, so handlers may touch nodes directly.
 	bridge.ModelChanged.connect(_on_model_changed)
@@ -88,6 +137,9 @@ func _ready() -> void:
 	bridge.BusyChanged.connect(_on_busy_changed)
 	bridge.Log.connect(log_line)
 	bridge.JobFailed.connect(_on_job_failed)
+	bridge.PlaneShown.connect(_on_plane_shown)
+	bridge.AxesNeeded.connect(_on_axes_needed)
+	bridge.ResultSaved.connect(_on_result_saved)
 
 	# UI → bridge. Long-running calls return immediately; results come back through the signals above.
 	load_sample_button.pressed.connect(load_path.bind(SAMPLE_PATH))
@@ -101,6 +153,12 @@ func _ready() -> void:
 	cancel_button.pressed.connect(func(): bridge.Cancel())
 	save_button.pressed.connect(func(): bridge.SaveCheckpoint())
 	gamma_slider.value_changed.connect(func(v): display_material.set_shader_parameter("gamma", v))
+	frame_slider.value_changed.connect(func(v): bridge.ShowPlane(int(v)))
+	middle_view.item_selected.connect(func(_index): _show_middle())
+	axes_open_button.pressed.connect(open_with_chosen_axes)
+	save_result_button.pressed.connect(_on_save_result_pressed)
+	save_dialog.file_selected.connect(func(path): bridge.SaveResult(path))
+	open_report_button.pressed.connect(open_report)
 
 	# The bridge's _Ready ran before ours (children are ready first), so ask for the current state.
 	_on_model_changed(bridge.DescribeModel())
@@ -108,15 +166,38 @@ func _ready() -> void:
 	log_line("🧬 DORA v2.0-bio ready. Load the sample, then Denoise.")
 
 
-## Loads an image (res://, user:// or absolute path) and clears the results from any previous image.
-## Public so tests and tools can drive the UI.
+## Loads an image or stack (res://, user:// or absolute path) with the file's own axes, and clears the results from
+## any previous file. Public so tests and tools can drive the UI.
 func load_path(path: String) -> void:
-	if bridge.LoadImage(path):
-		baseline_view.texture = null
-		dora_view.texture = null
+	_load(path, "")
+
+
+## Opens the file waiting in the axes row with the axes chosen there (public for tests).
+func open_with_chosen_axes() -> void:
+	_load(_axes_path, axes_choice.get_item_text(axes_choice.selected))
+
+
+## Loads with declared axes ("" for the file's own). A file that needs axes raises AxesNeeded instead (see below), and the
+## file already on screen stays as it was. On success the load's PlaneShown has filled the raw panel and emptied the others.
+func _load(path: String, axes: String) -> void:
+	if bridge.LoadImageWithAxes(path, axes):
+		axes_row.visible = false
 		baseline_caption.text = "Bilateral baseline"
 		dora_caption.text = "DORA"
+		_has_result = false
+		_report_path = ""
 		_update_buttons(false)
+
+
+## Puts an image in a panel, updating its texture in place when the size and format match (stepping through a stack
+## creates no new textures), or making one otherwise.
+func _show(view: TextureRect, image: Image) -> void:
+	var texture := view.texture as ImageTexture
+	if texture != null and texture.get_width() == image.get_width() and texture.get_height() == image.get_height() \
+			and texture.get_format() == image.get_format():
+		texture.update(image)
+	else:
+		view.texture = ImageTexture.create_from_image(image)
 
 
 ## Denoise button handler (also called by the smoke test).
@@ -131,20 +212,86 @@ func _on_model_changed(description: String) -> void:
 	model_label.mouse_filter = Control.MOUSE_FILTER_PASS
 
 
-## Shows the normalized raw image and sets the shared display window from its 0.5–99.5% quantiles.
+## Sets the shared display window from the first plane's 0.5–99.5% quantiles, and the plane slider for a stack.
+## One window for every plane and panel, so brightness changes between frames, or raw vs denoised, stay visible.
 func _on_image_loaded(image: Image, low: float, high: float, description: String) -> void:
-	raw_view.texture = ImageTexture.create_from_image(image)
+	_show(raw_view, image)
 	display_material.set_shader_parameter("low", low)
 	display_material.set_shader_parameter("high", high)
 	raw_caption.text = "Raw · %s" % description
+	var planes: int = bridge.PlaneCount()
+	frame_row.visible = planes > 1
+	frame_slider.max_value = max(planes - 1, 0)
+	frame_slider.set_value_no_signal(0)
 	log_line("📂 %s (display window %.3f–%.3f)" % [description, low, high])
+
+
+## Shows one plane in every panel: raw, DORA and the middle view (baseline or residual), each texture updated in place.
+func _on_plane_shown(raw: Image, denoised: Image, baseline: Image, residual: Image, bound: float, label: String) -> void:
+	_show(raw_view, raw)
+	if denoised != null:
+		_show(dora_view, denoised)
+	else:
+		dora_view.texture = null
+	_last_baseline = baseline
+	_last_residual = residual
+	_last_bound = bound
+	plane_label.text = label
+	_show_middle()
+
+
+## Fills the middle panel with the chosen view: the baseline on the shared window, or the residual on its own ±bound.
+func _show_middle() -> void:
+	var residual: bool = middle_view.selected == MIDDLE_RESIDUAL
+	baseline_view.material = residual_material if residual else display_material
+	var image: Image = _last_residual if residual else _last_baseline
+	if image == null:
+		baseline_view.texture = null
+		baseline_caption.text = "Residual (raw − DORA): denoise first" if residual else "Bilateral baseline"
+		return
+	_show(baseline_view, image)
+	if residual:
+		residual_material.set_shader_parameter("low", -_last_bound)
+		residual_material.set_shader_parameter("high", _last_bound)
+		baseline_caption.text = "Residual (raw − DORA) · gray = 0, ±%.4f" % _last_bound
+
+
+## Offers the axes choice for a file that can't be opened with its own axes, with the pipeline's reason.
+func _on_axes_needed(path: String, message: String) -> void:
+	_axes_path = path
+	axes_message.text = "%s: choose what its planes are, then open it again. (%s)" % [path.get_file(), message]
+	axes_row.visible = true
+	log_line("[color=#ffcc66]🧭 %s needs its axes: %s[/color]" % [path.get_file(), message])
+
+
+## Proposes <stem>_denoised.tif beside the input; the dialog asks before replacing a file, and the bridge refuses the input.
+func _on_save_result_pressed() -> void:
+	save_dialog.current_path = bridge.DefaultSavePath()
+	save_dialog.popup_centered_ratio(0.7)
+
+
+## Remembers the saved result's report for Open report.
+func _on_result_saved(output: String, report: String) -> void:
+	_report_path = report
+	log_line("💾 saved %s with its report %s" % [output, report.get_file()])
+	_update_buttons(false)
+
+
+## Opens the saved result's report in the system's browser (public for tests, which don't call it headless).
+func open_report() -> void:
+	if _report_path != "":
+		OS.shell_open(_report_path)
 
 
 ## Fills the baseline and DORA panels and reports noise estimates. Lower σ is smoother, but not necessarily more faithful.
 func _on_denoise_finished(denoised: Image, baseline: Image, noise_raw: float, noise_dora: float, noise_baseline: float, seconds: float) -> void:
-	dora_view.texture = ImageTexture.create_from_image(denoised)
-	baseline_view.texture = ImageTexture.create_from_image(baseline)
-	baseline_caption.text = "Bilateral baseline · est. σ %.4f" % noise_baseline
+	_has_result = true
+	_show(dora_view, denoised)
+	_last_baseline = baseline
+	_show_middle()
+	if middle_view.selected == MIDDLE_BASELINE:
+		baseline_caption.text = "Bilateral baseline · est. σ %.4f" % noise_baseline
+	_update_buttons(bridge.IsBusy())   # the bridge went idle (and updated the buttons) before this result arrived
 	dora_caption.text = "DORA · est. σ %.4f (%.2fs)" % [noise_dora, seconds]
 	log_line("✨ denoised in %.2fs · estimated noise σ: raw %.4f → bilateral %.4f, DORA %.4f" % [seconds, noise_raw, noise_baseline, noise_dora])
 
@@ -176,10 +323,12 @@ func _on_job_failed(message: String) -> void:
 ## While a job runs only Cancel works. Denoise and Adapt also need a loaded image.
 func _update_buttons(busy: bool) -> void:
 	var has_image: bool = bridge.HasImage()
-	for b in [load_sample_button, open_button, train_synthetic_button, train_folder_button, save_button]:
+	for b in [load_sample_button, open_button, train_synthetic_button, train_folder_button, save_button, axes_open_button]:
 		b.disabled = busy
 	denoise_button.disabled = busy or not has_image
 	adapt_button.disabled = busy or not has_image
+	save_result_button.disabled = busy or not _has_result
+	open_report_button.disabled = busy or _report_path == ""
 	cancel_button.disabled = not busy
 
 

@@ -48,6 +48,12 @@ public sealed record DenoiseReportData
     /// <summary>The correlated-noise model, if any.</summary>
     public LoadedModel? CorrelatedModel { get; init; }
 
+    /// <summary>The main model's content hash when the output was made (<see cref="WeightsFile.ContentHash"/>).</summary>
+    public required string ModelHash { get; init; }
+
+    /// <summary>The correlated-noise model's content hash when the output was made, or null.</summary>
+    public string? CorrelatedModelHash { get; init; }
+
     /// <summary>Planes that went to the correlated-noise model.</summary>
     public int CorrelatedPlanes { get; init; }
 
@@ -177,12 +183,12 @@ public static class DenoiseReport
         Row("Software tag", $"<code>{E(d.Software)}</code>");
         html.Append("</table>\n<h2>Model</h2>\n<table>\n");
         Row("Main model", E(d.Model.Info.Provenance));
-        Row("Its content hash", $"<code>{E(WeightsFile.ContentHash(d.Model.Net))}</code>");
+        Row("Its content hash", $"<code>{E(d.ModelHash)}</code>");
         Row("Architecture", E(d.Model.Info.Config.ToString()));
         if (d.CorrelatedModel is { } c)
         {
             Row("Correlated-noise model", E(c.Info.Provenance));
-            Row("Its content hash", $"<code>{E(WeightsFile.ContentHash(c.Net))}</code>");
+            Row("Its content hash", $"<code>{E(d.CorrelatedModelHash)}</code>");
         }
         html.Append("</table>\n<h2>What this report can't tell you</h2>\n" +
                     "<p>Without a clean reference image nobody can measure how close the output is to the truth. The checks above catch " +

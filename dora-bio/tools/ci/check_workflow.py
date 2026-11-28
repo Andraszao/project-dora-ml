@@ -11,7 +11,7 @@ properties DORA relies on:
          self-test), has read-only permissions and a timeout; and (brick 41) builds the single-file CLI on Linux,
          Windows and macOS and runs it there (job publish-smoke, tools/ci/publish_smoke.sh), after the gates.
   godot: the headless-Godot job pins the same Godot version as the Godot.NET.Sdk in godot/DoraBio.Godot.csproj,
-         verifies the download against a pinned SHA-512, and makes gate 8 mandatory (REQUIRE_GODOT=1), so CI
+         verifies the download against a pinned SHA-512, and makes gates 8 and 42 mandatory (REQUIRE_GODOT=1), so CI
          can never report a skipped Godot test as success.
 Exit code 0 on success, 1 with one line per problem otherwise.
 """
@@ -117,6 +117,8 @@ def check_godot(doc, csproj_path, problems):
         problems.append("the Godot download must be verified with 'sha512sum -c'")
     if not re.search(r"\./bricks\.sh --only 8", script):
         problems.append("job 'godot-smoke' must run './bricks.sh --only 8'")
+    if not re.search(r"\./bricks\.sh --only 42", script):
+        problems.append("job 'godot-smoke' must run './bricks.sh --only 42' (the app test, brick 42)")
 
 
 def main(argv):
