@@ -1145,6 +1145,137 @@ peak resident memory (VmHWM) sampled every 0.5 s as above, plus the collector's 
   tests already track frames through a non-inlined helper and collect from the caller. A failing gate now keeps its whole
   log and names the failed tests, and `tools/ci/test_loop.sh` repeats the hunt with TRX logs kept.
 
+## Checking a result without ground truth (brick 43)
+
+`dora-bio pair-check` ranks DORA, the bilateral filter, the raw image and any other tool's output from two noisy
+captures of one still field: the error against the second capture is the true error plus that capture's noise, which
+half the difference between the captures measures (`PairCheck`; error bars from 16 interleaved sub-lattices, method
+differences paired on the same lattices, shift and brightness guards). The estimate, its error bars and its limits were
+fixed on synthetic captures only, and the test below was pre-registered in PATHWAY.md (brick 43, commit f9f148c) before
+any pair was measured: FOV 19 (never trained on) of all 12 FMD categories, raw captures paired (0, 1) … (8, 9), truth
+from the other 48 captures with their own noise removed, seven methods, three rules on the orderings.
+`dora-bio pair-eval --root data/fmd --models "bundled=godot/models/dora_bio_weights.bin,sup-dilated=runs/p3/sup_plain.bin,sup-unet=runs/p4/unet_sup.bin,n2v-plain=runs/p3/n2v_plain.bin,n2v-routed=runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin" --per-pair`
+(gate 43 re-runs it when the data and models are present; each pair line gives a method's estimated / true PSNR):
+
+<!-- pair-eval-fmd -->
+```text
+pair-eval: FMD FOV 19, raw captures paired (0, 1) … (8, 9) in 12 categories (60 pairs), 7 methods, 8-bit scale
+PSNR (dB) of the mean MSE over pairs, estimated from the second capture and true from the other captures' mean
+method       est. PSNR true PSNR  within 2 SE
+raw              26.13     25.83        19/60
+bilateral        29.20     28.73        18/60
+bundled          32.18     31.50        26/60
+sup-dilated      33.94     33.39        20/60
+sup-unet         35.22     34.02        20/60
+n2v-plain        30.92     30.34        24/60
+n2v-routed       33.35     32.68        18/60
+(a) orderings with a true gap of 0.2 dB or more: 1221; in the true order: 1193 (97.7%); needs 98%: FAIL
+(b) orderings with a true gap of 0.5 dB or more reversed: 11; needs none: FAIL
+(c) orderings called clear (|z| ≥ 2): 1252; reversed: 31 (2.5%); needs 2% or fewer: FAIL
+secondary: |estimate − truth| ≤ 2 SE for 145 of 420 entries (34.5%; Confocal 42.3%, TwoPhoton 8.6%, WideField 56.2%); 90% hoped for
+shift between the captures: largest 1.20 px (WideField_BPAE_B (4, 5)); pairs at 0.2 px or more: 5; at 0.5 px or more: 5
+brightness ratio: 0.971–1.008; pairs off by 2% or more: 8
+n2v-routed: 15 of 60 first captures routed to the correlated-noise network
+verdict: failed (pre-registered in PATHWAY.md, brick 43)
+  Confocal_BPAE_B   (0, 1) shift 0.01 px, ratio 1.001: raw 32.18/31.67  bilateral 33.93/33.24  bundled 35.97/35.70  sup-dilated 37.53/37.15  sup-unet 39.32/37.88  n2v-plain 36.85/36.06  n2v-routed 38.24/37.17
+  Confocal_BPAE_B   (2, 3) shift 0.02 px, ratio 1.000: raw 32.24/31.66  bilateral 34.03/33.23  bundled 35.92/35.70  sup-dilated 37.49/37.11  sup-unet 39.26/37.89  n2v-plain 36.70/36.02  n2v-routed 38.16/37.14
+  Confocal_BPAE_B   (4, 5) shift 0.01 px, ratio 1.000: raw 32.17/31.66  bilateral 33.92/33.22  bundled 36.07/35.79  sup-dilated 37.73/37.28  sup-unet 39.54/38.00  n2v-plain 36.93/36.06  n2v-routed 38.42/37.24
+  Confocal_BPAE_B   (6, 7) shift 0.05 px, ratio 0.998: raw 32.23/31.78  bilateral 34.02/33.38  bundled 35.89/35.90  sup-dilated 37.46/37.45  sup-unet 39.26/38.33  n2v-plain 36.81/36.25  n2v-routed 38.15/37.48
+  Confocal_BPAE_B   (8, 9) shift 0.04 px, ratio 0.997: raw 32.21/31.85  bilateral 33.97/33.48  bundled 36.15/35.95  sup-dilated 37.83/37.62  sup-unet 39.49/38.51  n2v-plain 36.91/36.39  n2v-routed 38.37/37.58
+  Confocal_BPAE_G   (0, 1) shift 0.00 px, ratio 1.001: raw 28.70/27.88  bilateral 32.32/31.14  bundled 30.97/30.58  sup-dilated 31.29/31.12  sup-unet 33.66/32.58  n2v-plain 31.99/31.42  n2v-routed 32.16/31.55
+  Confocal_BPAE_G   (2, 3) shift 0.03 px, ratio 1.004: raw 28.64/27.86  bilateral 32.17/31.14  bundled 30.88/30.64  sup-dilated 31.19/31.18  sup-unet 33.41/32.57  n2v-plain 31.87/31.46  n2v-routed 32.07/31.61
+  Confocal_BPAE_G   (4, 5) shift 0.01 px, ratio 1.001: raw 28.67/27.97  bilateral 32.23/31.39  bundled 30.75/30.71  sup-dilated 31.09/31.35  sup-unet 33.36/32.82  n2v-plain 31.74/31.61  n2v-routed 31.92/31.74
+  Confocal_BPAE_G   (6, 7) shift 0.03 px, ratio 0.995: raw 28.66/27.97  bilateral 32.30/31.42  bundled 30.90/30.74  sup-dilated 31.25/31.41  sup-unet 33.57/32.90  n2v-plain 31.93/31.64  n2v-routed 32.10/31.78
+  Confocal_BPAE_G   (8, 9) shift 0.03 px, ratio 1.000: raw 28.68/28.19  bilateral 32.22/31.74  bundled 30.89/30.98  sup-dilated 31.23/31.62  sup-unet 33.61/33.37  n2v-plain 31.89/31.90  n2v-routed 32.10/32.07
+  Confocal_BPAE_R   (0, 1) shift 0.02 px, ratio 0.999: raw 33.16/32.08  bilateral 35.12/33.90  bundled 34.32/34.34  sup-dilated 35.72/35.98  sup-unet 37.50/37.02  n2v-plain 36.17/36.01  n2v-routed 35.62/35.66
+  Confocal_BPAE_R   (2, 3) shift 0.02 px, ratio 0.994: raw 33.14/32.06  bilateral 35.17/33.89  bundled 34.36/34.33  sup-dilated 35.85/36.04  sup-unet 37.65/37.08  n2v-plain 36.31/36.05  n2v-routed 35.76/35.70
+  Confocal_BPAE_R   (4, 5) shift 0.02 px, ratio 0.997: raw 33.23/32.31  bilateral 35.23/34.19  bundled 34.49/34.57  sup-dilated 35.86/36.24  sup-unet 37.60/37.38  n2v-plain 36.32/36.31  n2v-routed 35.77/35.95
+  Confocal_BPAE_R   (6, 7) shift 0.03 px, ratio 0.998: raw 33.24/32.44  bilateral 35.22/34.36  bundled 34.47/34.69  sup-dilated 35.86/36.43  sup-unet 37.65/37.67  n2v-plain 36.38/36.53  n2v-routed 35.78/36.13
+  Confocal_BPAE_R   (8, 9) shift 0.05 px, ratio 1.000: raw 33.27/32.67  bilateral 35.27/34.67  bundled 34.56/34.92  sup-dilated 35.86/36.67  sup-unet 37.56/38.02  n2v-plain 36.32/36.79  n2v-routed 35.76/36.36
+  Confocal_FISH     (0, 1) shift 0.04 px, ratio 1.000: raw 22.69/22.61  bilateral 25.89/25.79  bundled 28.81/28.72  sup-dilated 31.64/31.51  sup-unet 32.30/32.17  n2v-plain 30.02/29.87  n2v-routed 31.29/31.13
+  Confocal_FISH     (2, 3) shift 0.04 px, ratio 1.002: raw 22.69/22.63  bilateral 25.93/25.85  bundled 28.93/28.74  sup-dilated 31.84/31.52  sup-unet 32.55/32.17  n2v-plain 30.15/29.88  n2v-routed 31.52/31.15
+  Confocal_FISH     (4, 5) shift 0.07 px, ratio 1.001: raw 22.69/22.65  bilateral 25.93/25.86  bundled 28.95/28.75  sup-dilated 31.79/31.56  sup-unet 32.52/32.20  n2v-plain 30.13/29.93  n2v-routed 31.45/31.19
+  Confocal_FISH     (6, 7) shift 0.01 px, ratio 1.001: raw 22.73/22.69  bilateral 25.98/25.91  bundled 28.92/28.83  sup-dilated 31.84/31.65  sup-unet 32.46/32.29  n2v-plain 30.08/29.97  n2v-routed 31.41/31.29
+  Confocal_FISH     (8, 9) shift 0.02 px, ratio 0.998: raw 22.75/22.69  bilateral 25.99/25.92  bundled 28.91/28.86  sup-dilated 31.71/31.61  sup-unet 32.36/32.25  n2v-plain 30.09/29.96  n2v-routed 31.31/31.25
+  Confocal_MICE     (0, 1) shift 0.04 px, ratio 0.999: raw 29.34/29.28  bilateral 32.93/32.82  bundled 34.37/34.24  sup-dilated 36.81/36.63  sup-unet 38.24/37.92  n2v-plain 35.68/35.59  n2v-routed 37.24/37.10
+  Confocal_MICE     (2, 3) shift 0.02 px, ratio 1.000: raw 29.22/29.23  bilateral 32.75/32.74  bundled 34.60/34.22  sup-dilated 37.05/36.60  sup-unet 38.36/37.84  n2v-plain 35.86/35.53  n2v-routed 37.55/37.04
+  Confocal_MICE     (4, 5) shift 0.03 px, ratio 1.001: raw 29.33/29.29  bilateral 32.91/32.84  bundled 34.34/34.30  sup-dilated 36.65/36.64  sup-unet 38.14/37.98  n2v-plain 35.62/35.64  n2v-routed 37.18/37.17
+  Confocal_MICE     (6, 7) shift 0.02 px, ratio 1.001: raw 29.30/29.29  bilateral 32.84/32.82  bundled 34.33/34.30  sup-dilated 36.68/36.55  sup-unet 38.05/37.82  n2v-plain 35.58/35.55  n2v-routed 37.14/37.03
+  Confocal_MICE     (8, 9) shift 0.00 px, ratio 1.003: raw 29.32/29.32  bilateral 32.78/32.82  bundled 34.19/34.37  sup-dilated 36.48/36.63  sup-unet 37.75/37.92  n2v-plain 35.51/35.60  n2v-routed 36.93/37.13
+  TwoPhoton_BPAE_B  (0, 1) shift 0.02 px, ratio 0.988: raw 24.18/22.77  bilateral 28.43/25.51  bundled 32.05/27.31  sup-dilated 34.08/28.69  sup-unet 34.56/27.79  n2v-plain 30.49/26.59  n2v-routed 32.89/27.13
+  TwoPhoton_BPAE_B  (2, 3) shift 0.01 px, ratio 0.973: raw 24.34/23.45  bilateral 28.64/26.70  bundled 32.52/29.15  sup-dilated 34.95/30.86  sup-unet 35.21/29.90  n2v-plain 30.98/28.13  n2v-routed 33.39/29.04
+  TwoPhoton_BPAE_B  (4, 5) shift 0.06 px, ratio 0.982: raw 24.42/24.13  bilateral 28.67/28.00  bundled 32.99/31.51  sup-dilated 35.62/33.79  sup-unet 35.64/32.99  n2v-plain 31.09/30.02  n2v-routed 33.78/31.69
+  TwoPhoton_BPAE_B  (6, 7) shift 0.03 px, ratio 0.986: raw 24.58/24.50  bilateral 28.96/28.80  bundled 33.06/32.88  sup-dilated 35.32/34.97  sup-unet 35.49/35.03  n2v-plain 31.11/31.08  n2v-routed 33.63/33.49
+  TwoPhoton_BPAE_B  (8, 9) shift 0.03 px, ratio 0.978: raw 24.76/24.69  bilateral 29.26/29.02  bundled 33.74/32.83  sup-dilated 36.43/33.91  sup-unet 36.37/34.89  n2v-plain 31.76/31.22  n2v-routed 34.49/33.76
+  TwoPhoton_BPAE_G  (0, 1) shift 0.04 px, ratio 0.978: raw 24.32/22.95  bilateral 30.11/27.16  bundled 30.16/27.20  sup-dilated 31.40/28.59  sup-unet 32.09/27.96  n2v-plain 29.93/26.82  n2v-routed 30.99/27.30
+  TwoPhoton_BPAE_G  (2, 3) shift 0.02 px, ratio 0.971: raw 24.59/23.74  bilateral 30.55/28.66  bundled 30.54/28.73  sup-dilated 31.91/30.32  sup-unet 32.48/29.77  n2v-plain 30.24/28.29  n2v-routed 31.35/28.95
+  TwoPhoton_BPAE_G  (4, 5) shift 0.02 px, ratio 0.974: raw 24.86/24.47  bilateral 30.93/30.17  bundled 31.10/30.31  sup-dilated 32.51/32.05  sup-unet 32.99/31.75  n2v-plain 30.76/29.81  n2v-routed 31.93/30.77
+  TwoPhoton_BPAE_G  (6, 7) shift 0.02 px, ratio 0.972: raw 25.17/25.02  bilateral 31.48/31.09  bundled 31.69/31.30  sup-dilated 33.25/32.81  sup-unet 33.61/32.97  n2v-plain 31.17/30.82  n2v-routed 32.49/31.99
+  TwoPhoton_BPAE_G  (8, 9) shift 0.00 px, ratio 0.971: raw 25.43/25.32  bilateral 31.78/31.18  bundled 32.02/31.52  sup-dilated 33.72/32.60  sup-unet 33.97/33.10  n2v-plain 31.48/31.09  n2v-routed 32.82/32.34
+  TwoPhoton_BPAE_R  (0, 1) shift 0.05 px, ratio 0.983: raw 30.04/29.39  bilateral 35.02/34.04  bundled 35.46/34.27  sup-dilated 37.68/36.75  sup-unet 38.16/36.48  n2v-plain 36.46/34.93  n2v-routed 36.99/35.35
+  TwoPhoton_BPAE_R  (2, 3) shift 0.01 px, ratio 0.980: raw 30.32/29.87  bilateral 35.45/34.82  bundled 35.82/35.12  sup-dilated 38.24/37.75  sup-unet 38.72/37.65  n2v-plain 36.89/35.91  n2v-routed 37.49/36.44
+  TwoPhoton_BPAE_R  (4, 5) shift 0.02 px, ratio 0.981: raw 30.57/30.35  bilateral 35.76/35.49  bundled 36.34/35.89  sup-dilated 38.76/38.59  sup-unet 39.25/38.68  n2v-plain 37.37/36.82  n2v-routed 38.05/37.46
+  TwoPhoton_BPAE_R  (6, 7) shift 0.01 px, ratio 0.983: raw 30.83/30.75  bilateral 36.07/35.95  bundled 36.48/36.36  sup-dilated 38.91/38.78  sup-unet 39.29/39.08  n2v-plain 37.45/37.32  n2v-routed 38.16/38.04
+  TwoPhoton_BPAE_R  (8, 9) shift 0.03 px, ratio 0.981: raw 31.09/30.97  bilateral 36.45/35.96  bundled 36.78/36.49  sup-dilated 39.38/38.51  sup-unet 39.87/38.98  n2v-plain 37.90/37.45  n2v-routed 38.64/38.20
+  TwoPhoton_MICE    (0, 1) shift 0.01 px, ratio 0.990: raw 24.70/24.30  bilateral 30.60/29.42  bundled 31.97/30.75  sup-dilated 34.43/32.79  sup-unet 35.63/32.91  n2v-plain 31.84/30.48  n2v-routed 33.56/31.43
+  TwoPhoton_MICE    (2, 3) shift 0.01 px, ratio 0.973: raw 24.98/24.78  bilateral 30.97/30.34  bundled 32.30/31.97  sup-dilated 35.22/34.41  sup-unet 36.27/35.09  n2v-plain 32.35/31.72  n2v-routed 34.05/33.23
+  TwoPhoton_MICE    (4, 5) shift 0.00 px, ratio 1.002: raw 25.10/25.05  bilateral 30.92/30.75  bundled 32.24/32.29  sup-dilated 34.66/34.54  sup-unet 35.89/35.66  n2v-plain 32.15/32.09  n2v-routed 33.92/33.85
+  TwoPhoton_MICE    (6, 7) shift 0.01 px, ratio 0.994: raw 25.09/25.03  bilateral 31.11/30.83  bundled 32.83/32.32  sup-dilated 35.38/34.46  sup-unet 36.54/35.64  n2v-plain 32.45/32.14  n2v-routed 34.41/33.96
+  TwoPhoton_MICE    (8, 9) shift 0.02 px, ratio 0.991: raw 25.18/25.09  bilateral 31.33/30.89  bundled 32.95/32.09  sup-dilated 35.55/33.89  sup-unet 36.65/35.10  n2v-plain 32.58/31.96  n2v-routed 34.51/33.70
+  WideField_BPAE_B  (0, 1) shift 1.03 px, ratio 0.993: raw 25.51/24.86  bilateral 26.72/25.89  bundled 32.62/30.20  sup-dilated 34.27/33.43  sup-unet 36.81/34.35  n2v-plain 28.51/27.39  n2v-routed 31.81/32.22
+  WideField_BPAE_B  (2, 3) shift 1.08 px, ratio 1.000: raw 25.50/24.94  bilateral 26.71/25.99  bundled 32.53/30.38  sup-dilated 34.08/33.49  sup-unet 36.60/34.52  n2v-plain 28.53/27.54  n2v-routed 31.55/32.22
+  WideField_BPAE_B  (4, 5) shift 1.20 px, ratio 1.003: raw 25.59/25.19  bilateral 26.81/26.30  bundled 32.63/31.10  sup-dilated 34.03/34.40  sup-unet 36.49/35.87  n2v-plain 28.60/27.93  n2v-routed 31.45/32.52
+  WideField_BPAE_B  (6, 7) shift 1.10 px, ratio 0.999: raw 25.59/25.29  bilateral 26.81/26.42  bundled 32.80/31.64  sup-dilated 34.34/34.95  sup-unet 36.89/36.87  n2v-plain 28.67/28.14  n2v-routed 31.74/32.75
+  WideField_BPAE_B  (8, 9) shift 1.09 px, ratio 0.997: raw 25.57/25.34  bilateral 26.79/26.48  bundled 32.88/31.77  sup-dilated 34.45/34.99  sup-unet 37.01/36.98  n2v-plain 28.64/28.22  n2v-routed 31.87/32.73
+  WideField_BPAE_G  (0, 1) shift 0.10 px, ratio 0.994: raw 23.73/23.72  bilateral 25.34/25.32  bundled 30.68/30.69  sup-dilated 32.13/32.56  sup-unet 33.11/33.47  n2v-plain 26.52/26.52  n2v-routed 31.24/31.89
+  WideField_BPAE_G  (2, 3) shift 0.15 px, ratio 0.991: raw 23.78/23.69  bilateral 25.40/25.29  bundled 30.80/30.61  sup-dilated 32.32/32.53  sup-unet 33.19/33.35  n2v-plain 26.62/26.49  n2v-routed 31.36/31.91
+  WideField_BPAE_G  (4, 5) shift 0.03 px, ratio 0.982: raw 23.77/23.73  bilateral 25.39/25.33  bundled 30.70/30.64  sup-dilated 32.41/32.52  sup-unet 33.29/33.33  n2v-plain 26.59/26.53  n2v-routed 31.58/31.83
+  WideField_BPAE_G  (6, 7) shift 0.08 px, ratio 1.000: raw 23.83/23.81  bilateral 25.43/25.42  bundled 30.70/30.81  sup-dilated 32.20/32.50  sup-unet 33.24/33.59  n2v-plain 26.63/26.64  n2v-routed 31.23/31.60
+  WideField_BPAE_G  (8, 9) shift 0.07 px, ratio 1.008: raw 23.80/23.80  bilateral 25.41/25.41  bundled 30.71/30.79  sup-dilated 32.00/32.42  sup-unet 32.96/33.44  n2v-plain 26.61/26.63  n2v-routed 30.91/31.51
+  WideField_BPAE_R  (0, 1) shift 0.15 px, ratio 1.006: raw 26.11/26.11  bilateral 27.20/27.20  bundled 31.72/31.69  sup-dilated 33.29/33.34  sup-unet 35.50/35.44  n2v-plain 28.62/28.60  n2v-routed 32.91/33.04
+  WideField_BPAE_R  (2, 3) shift 0.07 px, ratio 0.998: raw 26.14/26.11  bilateral 27.24/27.20  bundled 31.60/31.59  sup-dilated 33.19/33.22  sup-unet 35.29/35.35  n2v-plain 28.61/28.57  n2v-routed 32.83/32.92
+  WideField_BPAE_R  (4, 5) shift 0.05 px, ratio 1.006: raw 26.13/26.15  bilateral 27.23/27.27  bundled 31.62/31.82  sup-dilated 33.12/33.52  sup-unet 35.14/35.65  n2v-plain 28.64/28.69  n2v-routed 32.66/33.18
+  WideField_BPAE_R  (6, 7) shift 0.15 px, ratio 1.007: raw 26.14/26.14  bilateral 27.25/27.25  bundled 31.67/31.67  sup-dilated 33.15/33.26  sup-unet 35.18/35.31  n2v-plain 28.64/28.65  n2v-routed 32.69/32.85
+  WideField_BPAE_R  (8, 9) shift 0.04 px, ratio 0.999: raw 26.16/26.14  bilateral 27.28/27.25  bundled 31.70/31.68  sup-dilated 33.21/33.27  sup-unet 35.28/35.44  n2v-plain 28.66/28.63  n2v-routed 32.95/32.96
+```
+<!-- /pair-eval-fmd -->
+
+**Verdict: failed**, on all three rules: 97.7% of the orderings with a true gap of 0.2 dB or more came out in the true
+order (98% needed), 11 with a gap of 0.5 dB or more came out reversed (none allowed), and 2.5% of the orderings called
+clear were reversed (2% allowed). The secondary readout missed too: 34.5% of the estimates within 2 standard errors of
+the truth (90% hoped for). As pre-registered, `pair-check` ships, but every result it prints starts with a notice that it
+failed this test, and the app doesn't offer it.
+
+**Post-hoc readouts (2026-11-28, after the verdict; they explain it and change nothing):**
+
+1. **Every large reversal came from a pair that breaks the estimate's assumption** that both captures show one
+   unchanged field. Five are WideField_BPAE_B, where every pair is shifted by 1.03–1.20 px from one capture to the
+   next, and each of those pairs got the loud drift warning. Six are TwoPhoton_BPAE_B and _G pairs that dim by 1.2–2.9%
+   from one capture to the next: four of them above the 2% brightness warning, two below it (1.2% and 1.8%).
+2. **FMD's 50 captures aren't a still field, so the pre-registered truth is biased for early captures.** Over each FOV
+   19 series the mean brightness falls by 7.7, 9.5 and 16.8% (Confocal BPAE B, G, R), 8.4, 9.9 and 7.0% (two-photon BPAE B,
+   G, R), 8.1, 3.7 and 1.7% (widefield BPAE B, G, R); Confocal_FISH, Confocal_MICE and TwoPhoton_MICE change by under 1%.
+   Every pair came from captures 0–9, which are brighter than the mean of the other 48 that serves as truth. The gap
+   between estimate and truth shrinks along the series as the bleaching predicts, even for the raw image, whose
+   estimate is simply half the difference between its two captures: on TwoPhoton_BPAE_B, raw reads 24.18 / 22.77 dB
+   for pair (0, 1) and 24.76 / 24.69 dB for pair (8, 9), the supervised U-Net 34.56 / 27.79 and 36.37 / 34.89 dB.
+3. **On the three categories whose series doesn't dim** (Confocal_FISH, Confocal_MICE, TwoPhoton_MICE; picked after
+   seeing the data), 309 of 310 orderings with a true gap of 0.2 dB or more come out in the true order and none with a
+   gap of 0.5 dB or more is reversed; the estimate still reads 0.32 dB above the truth on average (from the pair lines'
+   rounded values).
+
+What this does and doesn't show: on real repeated captures the check's ranking can be wrong where the sample bleaches
+or drifts between the two captures, and its guards caught most, not all, of the damaging cases (a dimming under 2% got
+through). It doesn't show whether the check ranks correctly on a truly still field: the reference used here suffers
+from the same bleaching. A redesign (a bleaching-tolerant estimate and a reference taken from neighbouring captures)
+would need its own pre-registration and data not yet looked at; that is the owner's call (PATHWAY.md, brick 43).
+
+**The Fiji bridge** (`tools/fiji/DORA_Denoise.ijm`): gate 43 runs it through a real ImageJ 1.54p (`net.imagej:ij`, public
+domain, pinned by SHA-512, `tools/fetch_imagej.sh`) on a hyperstack ImageJ itself writes (16-bit, 2 channels × 3 slices ×
+2 frames, 0.13 µm pixels, 0.5 µm slices); the result comes back 32-bit with the same dimensions and calibration and its
+report beside it, and a failed run shows dora-bio's own error message in ImageJ. Plain `ij.jar` can't run menu
+commands under `java.awt.headless` (it builds its menus on first use), so the gate runs it under a virtual display.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
@@ -1267,7 +1398,7 @@ the high-SNR reference (`Fidelity.cs`; reproduce: `tools/experiments/fidelity.sh
 - **Weights trained on FMD are not published** (CC BY-SA terms for derived models are a separate decision). The
   bundled model stays the synthetic one.
 
-## Reproducibility checks (gates 13, 15, 21, 25, 27, 29, 31, 32, 33, 35, 37, 38 and 40)
+## Reproducibility checks (gates 13, 15, 21, 25, 27, 29, 31, 32, 33, 35, 37, 38, 40 and 43)
 
 The blocks marked `fmd-noise` above and the blocks below are verbatim program output. `bricks.sh` gate 13 re-runs
 the first two whenever the data is present and requires an exact match. The block below is

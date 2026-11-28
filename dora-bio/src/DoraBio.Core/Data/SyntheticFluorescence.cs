@@ -90,6 +90,28 @@ public static class SyntheticFluorescence
         return result;
     }
 
+    /// <summary>
+    /// Two captures of one still scene (brick 43's two-capture check), each with its own noise draw. With a shift, the
+    /// second capture shows the scene moved by (<paramref name="shiftX"/>, <paramref name="shiftY"/>) pixels, rendered at
+    /// the moved positions (no interpolation), so sub-pixel stage drift is simulated exactly: content at x in the first
+    /// capture is at x + shift in the second.
+    /// </summary>
+    /// <param name="width">Frame width in pixels.</param>
+    /// <param name="height">Frame height in pixels.</param>
+    /// <param name="seed">Controls the scene and both noise draws.</param>
+    /// <param name="shiftX">Horizontal shift of the second capture's scene, in pixels (any real value).</param>
+    /// <param name="shiftY">Vertical shift of the second capture's scene, in pixels.</param>
+    /// <param name="options">Scene and camera parameters; defaults if null.</param>
+    public static (Frame First, Frame Second) GeneratePair(int width, int height, int seed, double shiftX = 0, double shiftY = 0,
+        SyntheticOptions? options = null)
+    {
+        var o = options ?? new SyntheticOptions();
+        var first = RenderSignal(width, height, new Random(seed), o);
+        var second = shiftX == 0 && shiftY == 0 ? first : RenderSignal(width, height, new Random(seed), o, shiftX, shiftY);
+        return (Acquire(first, width, height, new Random(unchecked(seed * 31 + 104729)), o),
+                Acquire(second, width, height, new Random(unchecked(seed * 31 + 2 * 104729)), o));
+    }
+
     private static Frame Acquire(double[] signal, int width, int height, Random rng, SyntheticOptions o)
     {
         // Acquisition model per pixel:  ADU = offset + gain · Poisson(λ) + Normal(0, readNoise²),  λ = signal · peakPhotons.
@@ -122,7 +144,11 @@ public static class SyntheticFluorescence
     }
 
     /// <summary>Noise-free intensity field, roughly in [0, 1].</summary>
-    private static double[] RenderSignal(int width, int height, Random rng, SyntheticOptions o)
+    /// <remarks>
+    /// (<paramref name="ox"/>, <paramref name="oy"/>) moves every structure's position, drawing the same random numbers
+    /// in the same order, so the same seed gives the same scene displaced by exactly that much.
+    /// </remarks>
+    private static double[] RenderSignal(int width, int height, Random rng, SyntheticOptions o, double ox = 0, double oy = 0)
     {
         var field = new double[width * height];
         double scale = Math.Min(width, height);
@@ -130,22 +156,22 @@ public static class SyntheticFluorescence
         // Smooth autofluorescence: a constant floor plus a few very wide blobs.
         for (int i = 0; i < field.Length; i++) field[i] = o.Autofluorescence * 0.5;
         for (int k = 0; k < 3; k++)
-            AddGaussian(field, width, height, rng.NextDouble() * width, rng.NextDouble() * height,
+            AddGaussian(field, width, height, rng.NextDouble() * width + ox, rng.NextDouble() * height + oy,
                         scale * (0.25 + 0.25 * rng.NextDouble()), o.Autofluorescence);
 
-        for (int c = 0; c < o.Cells; c++) AddCell(field, width, height, rng, scale);
-        for (int f = 0; f < o.Filaments; f++) AddFilament(field, width, height, rng, scale);
+        for (int c = 0; c < o.Cells; c++) AddCell(field, width, height, rng, scale, ox, oy);
+        for (int f = 0; f < o.Filaments; f++) AddFilament(field, width, height, rng, scale, ox, oy);
         for (int p = 0; p < o.Puncta; p++)
-            AddGaussian(field, width, height, rng.NextDouble() * width, rng.NextDouble() * height,
+            AddGaussian(field, width, height, rng.NextDouble() * width + ox, rng.NextDouble() * height + oy,
                         0.8 + 0.7 * rng.NextDouble(), 0.5 + 0.5 * rng.NextDouble());
 
         for (int i = 0; i < field.Length; i++) field[i] = Math.Min(field[i], 1.2);
         return field;
     }
 
-    private static void AddCell(double[] field, int width, int height, Random rng, double scale)
+    private static void AddCell(double[] field, int width, int height, Random rng, double scale, double ox, double oy)
     {
-        double cx = rng.NextDouble() * width, cy = rng.NextDouble() * height;
+        double cx = rng.NextDouble() * width + ox, cy = rng.NextDouble() * height + oy;
         double rx = scale * (0.06 + 0.09 * rng.NextDouble());
         double ry = rx * (0.6 + 0.6 * rng.NextDouble());
         double angle = rng.NextDouble() * Math.PI;
@@ -164,9 +190,9 @@ public static class SyntheticFluorescence
         });
     }
 
-    private static void AddFilament(double[] field, int width, int height, Random rng, double scale)
+    private static void AddFilament(double[] field, int width, int height, Random rng, double scale, double ox, double oy)
     {
-        double x = rng.NextDouble() * width, y = rng.NextDouble() * height;
+        double x = rng.NextDouble() * width + ox, y = rng.NextDouble() * height + oy;
         double heading = rng.NextDouble() * 2 * Math.PI;
         double amplitude = 0.35 + 0.35 * rng.NextDouble();
         int steps = (int)(scale * (0.3 + 0.5 * rng.NextDouble()));

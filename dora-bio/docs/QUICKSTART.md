@@ -55,8 +55,21 @@ Beside it, `<your file>_denoised_report.html` records what was done: the input's
 model and its settings, and the residual checks. **Open report** shows it in your browser; it needs no internet and can
 be sent to a colleague as it is.
 
+## 4. From Fiji (optional)
+
+`tools/fiji/DORA_Denoise.ijm` sends the active image or hyperstack through the command-line `dora-bio` and opens the
+result beside it: same channels, slices, frames and pixel size, 32-bit in the input's units, with the run's report saved
+next to it (its path goes to the Log). Copy the file into `Fiji.app/plugins/` and restart Fiji; it appears as
+**Plugins › DORA Denoise**. The first run asks where `dora-bio` and the model (`.bin`) are, and remembers both. Your open
+image is never changed or saved. On a locked-down Windows machine the unsigned `dora-bio.exe` meets the same Smart App
+Control rules as the app (above).
+
 ## What DORA can't tell you
 
 Without a clean reference image nobody can measure how close the output is to the truth. The residual and the report
 catch the common failures (removed structure, a brightness shift); they can't prove their absence. Keep your raw data,
 and compare intensities only between images denoised with the same model.
+
+`dora-bio pair-check --first A.tif --second B.tif --weights MODEL.bin` estimates the error without a reference, from two
+captures of the same still field. It failed its own test on real data that bleaches and drifts (every result says so
+first), so treat it as a hint: register drifting captures first, and take its warnings seriously.

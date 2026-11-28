@@ -41,6 +41,8 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
+      # Gate 43 runs the Fiji macro through a real ImageJ (pinned, below); a missing ImageJ must fail here, never SKIP.
+      REQUIRE_IMAGEJ: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -51,6 +53,18 @@ jobs:
           python-version: "3.12"
       - name: Install PyYAML (gates 9-10 check this workflow file)
         run: python -m pip install pyyaml==6.0.2 pillow==11.0.0
+      - name: Cache ImageJ
+        id: imagej-cache
+        uses: actions/cache@v4
+        with:
+          path: dora-bio/data/imagej
+          key: imagej-1.54p-a5a92898c88b0c1081e66e4676efe015cb4265b9c7152032bede11f85e36fd4a5f1be9ccf2c04d5254392c543752a9c87a43d02ff782626878e54a8df898a6cf
+      # ImageJ 1.54p (net.imagej:ij, public domain) from Maven Central, checked against the SHA-512 pinned in the script.
+      - name: Fetch ImageJ and a virtual display (gate 43's Fiji round trip)
+        run: |
+          tools/fetch_imagej.sh
+          command -v xvfb-run >/dev/null || sudo apt-get install -y xvfb
+          java -version
       # The full run: gate 8 reports SKIPPED here (no Godot in this job), and gate 9 includes the self-test that
       # plants one bug per gate 0-7 and requires each to turn red.
       - name: All gates

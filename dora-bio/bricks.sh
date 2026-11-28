@@ -21,10 +21,12 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+# Gate 43's ImageJ, by absolute path, so the self-test's scratch copies (which leave data/ out) use it too.
+[[ -z "${IMAGEJ_JAR:-}" && -f data/imagej/ij-1.54p.jar ]] && export IMAGEJ_JAR="$PWD/data/imagej/ij-1.54p.jar"
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -69,6 +71,7 @@ CHECKS=(
   "Track A: skip-centre Noise2Noise never sees frame t (indices, sampler, validation, inference), neighbours'-mean residual, gradients, exact tiling, format 5, streaming; per-frame CARE scoring with dynamic/steady masks inside a standalone block; the post-hoc readouts see flashes, smears and flicker; the recorded reading follows the pre-registered rule, the shipped default follows it or a recorded veto; with data + runs/timelapse the spot check and readouts reproduce"
   "pilot readiness (41a): stacks follow their axes (neighbours along T with C and Z fixed, Z-stacks refused for time-lapse modes, unlabelled planes taken as T with a notice), every page read and an ImageJ stack over 4 GB refused, routing decided once per stack and never for a handful of images, unknown options refused; one entry point (app = CLI); LZW read, other codecs and unlabelled OME-XML stacks refused by name; outputs keep their ImageJ header and pixel size and name their DORA in Software; denoise --report writes one self-contained page"
   "the app at pilot level: stacks viewed a plane at a time on one display scale (residual on its own zero-centred one), adaptation routed by the plane's noise with a fresh optimizer per file, saves that never overwrite the input; headless (GODOT=…, else SKIPPED): open a calibrated time-lapse, step frames in place, denoise, adapt, save with the report beside it (header and pixel size kept, by Pillow), an OME-XML stack opened through the axes choice"
+  "two-capture check (pre-registered, commit f9f148c): unbiased with honest sub-lattice error bars and paired differences on synthetic pairs, sub-pixel shift found, every guard fires or refuses; the recorded FMD verdict follows its own counts and the rules, the printed notice and the app follow the verdict; pair-check end to end; the Fiji macro round-trips an ImageJ hyperstack through a pinned ImageJ (tools/fetch_imagej.sh; REQUIRE_IMAGEJ=1 makes it mandatory); with FMD + runs the block reproduces"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -114,7 +117,9 @@ gate_6() (   # subshell body: `set -e` aborts only this gate, never the runner
   local code=0; $cli train --data "$t/data" --out "$t/x.bin" --epoch 1 >/dev/null 2>&1 || code=$?
   [[ $code -eq 2 ]] || { echo ">> an unknown option (--epoch) must be refused with exit 2, got $code"; return 1; }
   local read known
-  read="$(sed '/IReadOnlySet<string> Known = /,/^        };/d' tools/DoraBio.Cli/Program.cs | grep -oE 'o\.(Int|IntOrNull|String|StringOrNull|Has|Required|Double|DoubleOrNull)\("[a-z0-9-]+"' | sed -E 's/.*\("([a-z0-9-]+)"/\1/' | sort -u)"
+  # Options are read through Options (o.Int("…") …), or from the raw arguments before parsing (args.Contains("--…"):
+  # --errors-to-stdout, which must also apply to a parse error).
+  read="$(sed '/IReadOnlySet<string> Known = /,/^        };/d' tools/DoraBio.Cli/Program.cs | grep -oE 'o\.(Int|IntOrNull|String|StringOrNull|Has|Required|Double|DoubleOrNull)\("[a-z0-9-]+"|args\.Contains\("--[a-z0-9-]+"' | sed -E 's/.*\("(--)?([a-z0-9-]+)"/\2/' | sort -u)"
   known="$(sed -n '/IReadOnlySet<string> Known = /,/^        };/p' tools/DoraBio.Cli/Program.cs | grep -oE '"[a-z0-9-]+"' | tr -d '"' | sort -u)"
   [[ "$read" == "$known" ]] || { echo ">> Options.Known differs from the options the CLI reads:"; diff <(echo "$known") <(echo "$read"); return 1; }
   # The committed artifacts must still load and run.
@@ -1069,6 +1074,91 @@ gate_42() {   # app (brick 42: the Godot app to pilot level)
   echo ">> the app opens a stack a plane at a time, adapts routed, saves beside the input with its report, and asks for axes when it must"
 }
 
+gate_43() {   # pair-check (brick 43: a result checked without ground truth, pre-registered in PATHWAY.md, commit f9f148c; the Fiji bridge)
+  test_gate 43-pair-check || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local block; block="$(recorded_block pair-eval-fmd)"
+  [[ -n "$block" ]] || { echo ">> docs/RESULTS.md needs the pair-eval-fmd block"; return 1; }
+  # The verdict, recomputed from the block's own counts with the pre-registered rules (PATHWAY.md, brick 43).
+  local counted inorder big clear clearrev want recorded
+  counted="$(sed -n 's/^(a) .* or more: \([0-9]*\); in the true order: \([0-9]*\) .*/\1/p' <<< "$block")"
+  inorder="$(sed -n 's/^(a) .* or more: \([0-9]*\); in the true order: \([0-9]*\) .*/\2/p' <<< "$block")"
+  big="$(sed -n 's/^(b) .* reversed: \([0-9]*\);.*/\1/p' <<< "$block")"
+  clear="$(sed -n 's/^(c) .*): \([0-9]*\); reversed: \([0-9]*\) .*/\1/p' <<< "$block")"
+  clearrev="$(sed -n 's/^(c) .*): \([0-9]*\); reversed: \([0-9]*\) .*/\2/p' <<< "$block")"
+  [[ -n "$counted" && -n "$inorder" && -n "$big" && -n "$clear" && -n "$clearrev" ]] || { echo ">> the pair-eval-fmd block lacks the (a), (b) or (c) counts"; return 1; }
+  want="$(awk -v n="$counted" -v k="$inorder" -v b="$big" -v c="$clear" -v r="$clearrev" \
+    'BEGIN { print (n > 0 && k >= 0.98 * n && b == 0 && r <= 0.02 * c) ? "passed" : "failed" }')"
+  recorded="$(sed -n 's/^verdict: \([a-z]*\) .*/\1/p' <<< "$block")"
+  [[ "$want" == "$recorded" ]] || { echo ">> the counts give '$want', but the block's verdict says '$recorded'"; return 1; }
+  # What the verdict commits to (pre-registered): a failed check says so first in every result, with the block's numbers,
+  # and the app doesn't offer it.
+  local notice; notice="$(sed -n '/public const string ValidationNotice =/,/;$/p' src/DoraBio.Core/PairCheck.cs | tr -d '\n' | sed 's/" *+ *"//g')"
+  if [[ "$recorded" == failed ]]; then
+    grep -qF "failed its pre-registered test on FMD" <<< "$notice" || { echo ">> the check failed on FMD, but PairCheck.ValidationNotice doesn't say so"; return 1; }
+    grep -qF "reversed $((counted - inorder)) of $counted orderings" <<< "$notice" && grep -qF "$big of them by 0.5 dB" <<< "$notice" \
+      || { echo ">> PairCheck.ValidationNotice should quote the block: $((counted - inorder)) of $counted reversed, $big by 0.5 dB or more"; return 1; }
+    ! grep -rqiE "pair.?check|second capture" godot/scenes godot/scripts \
+      || { echo ">> the check failed on FMD, so the app must not offer it (pre-registered)"; return 1; }
+  else
+    ! grep -qF "failed" <<< "$notice" || { echo ">> the check passed on FMD, but PairCheck.ValidationNotice says it failed"; return 1; }
+  fi
+  echo ">> recorded FMD verdict: $recorded ($inorder of $counted in order, $big reversed by 0.5 dB or more, $clearrev of $clear clear calls reversed); notice and app agree"
+  # pair-check end to end on synthetic captures: still, drifted (warned), far drifted (refused), a stack (refused).
+  local work out code; work="$(mktemp -d)"
+  dotnet "$CLI_DLL" synth --pair --out "$work/still" --size 128 >/dev/null || return 1
+  out="$(dotnet "$CLI_DLL" pair-check --first "$work/still/first.tif" --second "$work/still/second.tif" --weights godot/models/dora_bio_weights.bin)" || return 1
+  [[ "$(head -1 <<< "$out")" == NOTE:* ]] || { echo ">> pair-check should print the FMD notice first"; return 1; }
+  grep -q "^raw vs DORA: .*DORA clearly lower$" <<< "$out" || { echo ">> pair-check should find DORA clearly better than raw on a synthetic pair"; echo "$out"; return 1; }
+  ! grep -q "WARNING" <<< "$out" || { echo ">> a still synthetic pair should raise no warning"; echo "$out"; return 1; }
+  [[ "$(grep -c '^caveat: ' <<< "$out")" -eq 2 ]] || { echo ">> pair-check should print both caveats"; return 1; }
+  dotnet "$CLI_DLL" synth --pair --out "$work/drift" --size 128 --drift 0.7 >/dev/null || return 1
+  dotnet "$CLI_DLL" pair-check --first "$work/drift/first.tif" --second "$work/drift/second.tif" --weights godot/models/dora_bio_weights.bin \
+    | grep -q "^WARNING: the second capture is shifted by 0\.[5-9]" || { echo ">> a 0.7 px drift should be warned"; return 1; }
+  dotnet "$CLI_DLL" synth --pair --out "$work/far" --size 128 --drift 12 >/dev/null || return 1
+  code=0; out="$(dotnet "$CLI_DLL" pair-check --first "$work/far/first.tif" --second "$work/far/second.tif" --weights godot/models/dora_bio_weights.bin 2>&1)" || code=$?
+  [[ $code -eq 2 ]] && grep -q "register them first" <<< "$out" || { echo ">> a 12 px drift should be refused (exit 2), got $code: $out"; return 1; }
+  code=0; out="$(dotnet "$CLI_DLL" pair-check --first tests/DoraBio.Core.Tests/Fixtures/stack2.tif --second "$work/still/second.tif" --weights godot/models/dora_bio_weights.bin 2>&1)" || code=$?
+  [[ $code -eq 2 ]] && grep -q "one plane per file" <<< "$out" || { echo ">> a stack should be refused by pair-check (exit 2), got $code: $out"; return 1; }
+  echo ">> pair-check: DORA ranked on a still pair, 0.7 px drift warned, 12 px refused, a stack refused"
+  # The Fiji macro through a real ImageJ 1.x (pinned; tools/fetch_imagej.sh), under a virtual display: plain ij.jar
+  # can't run menu commands with java.awt.headless (it builds its menus), and a macro error would wait on a dialog, hence
+  # the timeout. ImageJ writes a calibrated hyperstack; it must come back with the same dimensions and calibration.
+  local jar="${IMAGEJ_JAR:-data/imagej/ij-1.54p.jar}" skipped=0
+  if [[ -f "$jar" ]] && command -v java >/dev/null && command -v xvfb-run >/dev/null; then
+    mkdir -p "$work/fiji"
+    printf '#!/bin/sh\nexec dotnet "%s" "$@"\n' "$PWD/$CLI_DLL" > "$work/fiji/dora-bio" && chmod +x "$work/fiji/dora-bio"
+    code=0
+    out="$(timeout 300 xvfb-run -a java -jar "$jar" -batch tools/fiji/roundtrip_test.ijm \
+      "dir=$work/fiji/ macro=$PWD/tools/fiji/DORA_Denoise.ijm dora=$work/fiji/dora-bio weights=$PWD/godot/models/dora_bio_weights.bin" 2>&1)" || code=$?
+    [[ $code -eq 0 ]] || { echo "$out" | tail -20; echo ">> ImageJ exited $code (124: timed out, e.g. on a macro error dialog)"; return 1; }
+    local before after
+    before="$(sed -n 's/^roundtrip in:  //p' <<< "$out")"; after="$(sed -n 's/^roundtrip out: //p' <<< "$out")"
+    [[ "$before" == "96x80 c2 z3 t2 pixel 0.1300 micron"*" depth 0.5000 "*"16-bit" ]] || { echo "$out" | tail -20; echo ">> ImageJ didn't write the test hyperstack ('$before')"; return 1; }
+    [[ "${after% *}" == "${before% *}" && "$after" == *" 32-bit" ]] || { echo ">> the macro's result should keep '${before% *}' as 32-bit, got '$after'"; return 1; }
+    grep -q "^roundtrip report: hyper_denoised_.*_report.html$" <<< "$out" || { echo ">> the macro's run should leave its report beside the result"; return 1; }
+    ! ls "$work/fiji"/dora_in_* >/dev/null 2>&1 || { echo ">> the macro left its temporary input behind"; return 1; }
+    # A failure reaches the user with dora-bio's own message (exec() reads only standard output: --errors-to-stdout).
+    out="$(timeout 300 xvfb-run -a java -jar "$jar" -batch tools/fiji/DORA_Denoise.ijm \
+      "in=$work/fiji/hyper.tif dora=$work/fiji/dora-bio weights=$work/fiji/hyper.tif out=$work/fiji/" 2>&1)" || true
+    grep -q "^error: Not a DoraBio weights file" <<< "$out" || { echo "$out" | tail -10; echo ">> a failed run should show dora-bio's error in ImageJ"; return 1; }
+    echo ">> Fiji macro: an ImageJ hyperstack ($before) came back as $after with its report; a bad model shows dora-bio's error"
+  else
+    echo "Fiji round trip skipped: needs $jar (tools/fetch_imagej.sh), java and xvfb-run"
+    [[ "${REQUIRE_IMAGEJ:-0}" == "1" ]] && { echo ">> REQUIRE_IMAGEJ=1: a missing ImageJ is a failure"; return 1; }
+    skipped=1
+  fi
+  rm -rf "$work"
+  # The recorded block, reproduced from FMD and the pre-registered models.
+  local m
+  for m in godot/models/dora_bio_weights.bin runs/p3/sup_plain.bin runs/p4/unet_sup.bin runs/p3/n2v_plain.bin runs/q19/fmd_unet_indep.bin runs/p3/n2v_corr.bin; do
+    [[ -f "$m" ]] || { echo "verdict checked; reproduction skipped (needs data/fmd and the models in PATHWAY.md's brick 43)"; return 77; }
+  done
+  [[ -d "$FMD/Confocal_FISH/raw/19" ]] || { echo "verdict checked; reproduction skipped (needs data/fmd)"; return 77; }
+  reproduces pair-eval-fmd pair-eval --root "$FMD" --models "bundled=godot/models/dora_bio_weights.bin,sup-dilated=runs/p3/sup_plain.bin,sup-unet=runs/p4/unet_sup.bin,n2v-plain=runs/p3/n2v_plain.bin,n2v-routed=runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin" --per-pair || return 1
+  [[ $skipped -eq 0 ]] || return 77
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1187,6 +1277,11 @@ MUTATIONS=(
   '42|src/DoraBio.Core/RoutedAdaptation.cs|bool second = correlated && _correlated is not null;|bool second = _correlated is not null;'
   '42|src/DoraBio.Core/Pipeline.cs|onProgress?.Invoke(++planesDone, total);|onProgress?.Invoke(planesDone, total);'
   '42|src/DoraBio.Core/StackViewer.cs|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target), comparison))|if (string.Equals(System.IO.Path.GetFullPath(input), System.IO.Path.GetFullPath(target) + "~", comparison))'
+  '43|src/DoraBio.Core/PairCheck.cs|return e * e - n * n / 2;|return e * e - n * n / 4;'
+  '43|src/DoraBio.Core/PairCheck.cs|return (mean, Math.Sqrt(ss / (Lattices - 1)) / Math.Sqrt(Lattices));|return (mean, Math.Sqrt(ss / (Lattices - 1)));'
+  '43|src/DoraBio.Core/PairCheck.cs|return den == 0 ? 0 : 0.5 * (minus - plus) / den;|return 0;'
+  '43|src/DoraBio.Core/PairCheck.cs|"NOTE: this check failed its pre-registered test on FMD|"NOTE: this check passed its pre-registered test on FMD'
+  '43|tools/fiji/DORA_Denoise.ijm|said = exec(dora, "denoise", "--errors-to-stdout", "--weights", weights, "--in"|said = exec(dora, "denoise", "--weights", weights, "--in"'
 )
 
 self_test() {

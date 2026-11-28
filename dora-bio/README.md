@@ -17,9 +17,9 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 
 | Check | Result |
 |---|---|
-| Core unit tests (`dotnet test`) | 534 passing in ~6 s, including finite-difference gradient checks for both architectures (mutation-tested) |
-| Brick gates (`./bricks.sh`) | all 42 green (gates 11–15, 21, 25, 27, 29, 30–35, 37, 38 and 40 with the FMD data, benchmark downloads and experiment weights present); documentation of every public member is enforced by the build |
-| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–42 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34 and 39, four for 37, 38 and 42, six for 40, fifteen for 41), all 81 caught (after a clean control copy passes) |
+| Core unit tests (`dotnet test`) | 540 passing in ~20 s, including finite-difference gradient checks for both architectures (mutation-tested) |
+| Brick gates (`./bricks.sh`) | all 44 green (gates 11–15, 21, 25, 27, 29, 30–35, 37, 38, 40 and 43 with the FMD data, benchmark downloads and experiment weights present); documentation of every public member is enforced by the build |
+| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–43 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34 and 39, four for 37, 38 and 42, five for 43, six for 40, fifteen for 41), all 86 caught (after a clean control copy passes) |
 | CI (GitHub Actions) | all gates incl. headless Godot, on PRs into `main`, pushes to `main` and manual runs (docs-only changes skipped): [run #1](https://github.com/Andraszao/project-dora-ml/actions/runs/45617118232) green in 150 s of runner time, 0 billable minutes (public repo) |
 | Codecs vs. independent encoders | TIFF/PNG fixtures written by Pillow, ImageMagick and libtiff decode exactly |
 | Tiled vs. whole-image inference | identical (≤1e-5) for ragged tiles, tiles smaller than the receptive field, etc. |
@@ -27,6 +27,8 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 | Bundled model training | Noise2Void on 10 synthetic 256 px frames, reached the 8 dB "mastery" target at epoch 25 in 5 min |
 | Held-out evaluation (4 unseen synthetic FOVs) | noisy **20.89 dB / SSIM 0.223** → bilateral **28.43 / 0.677** → DORA **30.21 / 0.809** |
 | **Real microscope data** (FMD, 48 held-out images, raw noise level; [details](docs/RESULTS.md)) | noisy **27.22 dB / 0.543** → bilateral **30.22 / 0.752** → DORA supervised **33.75 / 0.880**, or **34.73 / 0.907** with `--arch unet`. Without ground truth: the Noise2Void default, routed by the noise check since Q20, **33.24 / 0.862** (P3's routed pair 32.97 / 0.844, plain Noise2Void 31.68 / 0.774); the bundled synthetic model 32.15 / 0.818 |
+| Checking a result without ground truth (`dora-bio pair-check`, two captures of one field) | **failed** its pre-registered FMD test: 97.7% of orderings with a true gap ≥ 0.2 dB right (98% needed), 11 reversed by ≥ 0.5 dB (none allowed). FMD's repeated captures bleach (up to 17% over 50) and one set drifts 1 px between captures; the drift warning fired on every such pair. Every result says so first ([details](docs/RESULTS.md#checking-a-result-without-ground-truth-brick-43)) |
+| Fiji bridge (`tools/fiji/DORA_Denoise.ijm`) | a hyperstack ImageJ writes (2 channels × 3 slices × 2 frames, calibrated) comes back from DORA with the same dimensions and calibration, through a real ImageJ 1.54p in CI |
 | U-Net vs dilated network (same budget) | supervised +0.98 dB, Noise2Void −0.47 dB, 1.36× slower; the dilated network stays the default by the rule set before measuring |
 | Tiled vs. whole-image U-Net inference | identical (≤1e-5), with tiles on the 2^depth grid |
 | Correlated-noise check (no ground truth) | same verdict as the ground-truth measurement on all 48 FMD test images; flags exactly the 228 widefield images among 912 training images |
@@ -207,6 +209,10 @@ analysis tools, model management, more formats, and a release. Each phase is a s
   intensity ratios more (on MreB, ratios measured on it are less accurate than on the raw frame). With ground truth
   DORA is at parity with CARE. Don't quantify intensities on DORA's Noise2Void output yet; closing this gap comes
   before asking labs to try DORA.
+- **`pair-check` failed its own test.** It ranks methods from two captures of one still field, but on FMD's real
+  repeated captures, which bleach and drift, it put 28 of 1221 clear-cut orderings the wrong way round. Its guards
+  warn about drift from 0.5 px and brightness changes from 2%, but a dimming under 2% gets through, and correlated
+  noise can make its error bars too small. Read it as a hint; the app doesn't offer it.
 - The "estimated noise σ" in the UI is Immerkær's white-noise estimate: a rough image-wide figure, not calibrated.
 - C# Godot projects **cannot export to the web** (Godot 4.5), so v2 targets desktop and mobile only.
 - CPU only. That's fine for 512² frames and small models: a stack takes about 0.22 s per 512² page, in bounded memory.

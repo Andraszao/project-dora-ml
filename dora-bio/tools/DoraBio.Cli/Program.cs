@@ -20,6 +20,8 @@ public static class Program
         Commands:
           synth    --out DIR [--count 8] [--size 256 | --width W --height H] [--seed 1] [--peak 25] [--stack FILE.tif]
                    (--stack also writes the noisy frames as one multi-page uint16 TIFF)
+                   [--pair [--drift D]]  (instead: DIR/first.tif and DIR/second.tif, two captures of one scene, the second's
+                    moved D px right (any real value), and DIR/clean.tif, the first's truth; for pair-check)
                    [--sequence N [--drift D]]  (instead: COUNT time-lapses of N frames, one scene each, moving D px right
                     per frame, as DIR/noisy/seq_000.tif stacks with DIR/clean/ truth; for train --frames / --mode n2n)
                    Write a synthetic dataset: DIR/noisy/*.tif (uint16) and DIR/clean/*.tif (float32).
@@ -77,8 +79,16 @@ public static class Program
           bench --roofline [--json OUT.json]
                    This CPU's measured peaks (mul+add and FMA at 256/512 bits, read bandwidth per cache level), each
                    convolution kernel's GFLOP/s and bytes against them, and where a stack run's time goes (~1 min).
+          (any command) [--errors-to-stdout]  (error messages on standard output, for callers that read only that, such
+                   as Fiji's exec(); tools/fiji/DORA_Denoise.ijm passes it)
           diagnose --in IMAGE
                    Does the image's noise look independent between pixels, as Noise2Void assumes? (no ground truth needed)
+          pair-check --first A.tif --second B.tif --weights WEIGHTS.bin [--weights-correlated W2.bin] [--vst]
+                   [--compare X.tif,Y.tif]  (other tools' outputs for A, e.g. a Fiji or napari result, ranked too)
+                   Is DORA's result better than the bilateral filter's and the raw image's, without ground truth? Needs two
+                   captures of the same still field (A is denoised, B is the reference, its noise counted out). Prints
+                   each method's estimated error with error bars, which orderings are clear, the shift and brightness
+                   change between the captures (warned from 0.5 px and 2%; refused past 8 px), and the caveats.
           stack-check [--root data/ext] [--dataset NAME]
                    Check every downloaded stack dataset (3D, time-lapse, multichannel, raw SIM) against its published
                    counts and declared axes, and that each clean partner matches its noisy file. Exit 1 on any disagreement.
@@ -114,6 +124,10 @@ public static class Program
                    CARE's protocol: reference normalized by its 0.1-99.9 percentiles, outputs matched by least squares.
           fmd-check --root data/fmd
                    Verify a downloaded FMD dataset: structure, test_mix, and no train/test leakage.
+          pair-eval --root data/fmd --models NAME=W.bin[+W2.bin],... [--per-pair]
+                   The two-capture check against ground truth on FMD's FOV 19 raw captures (brick 43, pre-registered):
+                   pairs (0, 1) … (8, 9) per category, truth from the other 48 captures; raw and bilateral always, then
+                   each model (W2: a routed pair's correlated-noise network). Prints the three rules and the verdict.
           fmd-eval  --weights WEIGHTS.bin --root data/fmd [--levels raw,avg2,...] [--per-image] [--precise]
                    [--predictions DIR [--label TEXT]]  (instead of --weights: score another tool's outputs on test_mix raw,
                     DIR/<test image name>.tif in 8-bit units, clipped to 0-255 like DORA's)
@@ -147,6 +161,8 @@ public static class Program
             return args.Length == 0 ? 1 : 0;
         }
 
+        // --errors-to-stdout: for callers that read only standard output, such as Fiji's exec() (tools/fiji/DORA_Denoise.ijm).
+        bool errorsToStdout = args.Contains("--errors-to-stdout");
         try
         {
             var options = Options.Parse(args.Skip(1));
@@ -174,6 +190,8 @@ public static class Program
                 "fmd-diagnose" => FmdDiagnose(options),
                 "fmd-route" => FmdRoute(options),
                 "diagnose" => Diagnose(options),
+                "pair-check" => PairCheckCommand(options),
+                "pair-eval" => PairEvalCommand(options),
                 "bench" => Bench(options),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
@@ -181,7 +199,7 @@ public static class Program
         catch (Exception e) when (e is ArgumentException or FileNotFoundException or DirectoryNotFoundException
                                        or InvalidDataException or NotSupportedException or FormatException)
         {
-            Console.Error.WriteLine($"error: {e.Message}");
+            (errorsToStdout ? Console.Out : Console.Error).WriteLine($"error: {e.Message}");
             return 2;
         }
     }
@@ -196,6 +214,20 @@ public static class Program
         int count = o.Int("count", 8), size = o.Int("size", 256), seed = o.Int("seed", 1);
         int width = o.Int("width", size), height = o.Int("height", size);
         var synthOptions = new SyntheticOptions { PeakPhotons = o.Double("peak", 25) };
+        if (o.Has("pair"))
+        {
+            // Two captures of one still scene (brick 43's pair-check); --drift moves the second capture's scene right by
+            // that many pixels, any real value, rendered at the moved positions (stage drift).
+            double shift = o.Double("drift", 0);
+            var (first, second) = SyntheticFluorescence.GeneratePair(width, height, seed, shift, 0, synthOptions);
+            Directory.CreateDirectory(outDir);
+            File.WriteAllBytes(Path.Combine(outDir, "first.tif"), TiffCodec.Encode(first.Noisy, TiffSampleType.UInt16));
+            File.WriteAllBytes(Path.Combine(outDir, "second.tif"), TiffCodec.Encode(second.Noisy, TiffSampleType.UInt16));
+            File.WriteAllBytes(Path.Combine(outDir, "clean.tif"), TiffCodec.Encode(first.Clean, TiffSampleType.Float32));
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"📷 wrote two captures of one {width}×{height} scene (the second's moved {shift:0.###} px right) and the first's truth to {outDir}"));
+            return 0;
+        }
         Directory.CreateDirectory(Path.Combine(outDir, "noisy"));
         Directory.CreateDirectory(Path.Combine(outDir, "clean"));
         if (o.Has("sequence"))
@@ -622,6 +654,76 @@ public static class Program
     }
 
     /// <summary><c>diagnose</c>: the noise check for one image, from the noisy image alone.</summary>
+    /// <summary>
+    /// <c>pair-check</c> (brick 43): ranks raw, the bilateral filter, DORA and any <c>--compare</c> outputs on two captures
+    /// of one still field, without ground truth (<see cref="PairCheck"/>). DORA runs exactly as <c>denoise</c> does
+    /// (routing, <c>--vst</c>); PSNR is quoted on the first capture's 0.1–99.9% percentile range.
+    /// </summary>
+    private static int PairCheckCommand(Options o)
+    {
+        var first = SinglePlane(o.Required("first"));
+        var second = SinglePlane(o.Required("second"));
+        var (net, _) = WeightsFile.Load(o.Required("weights"));
+        var correlated = o.StringOrNull("weights-correlated") is { } c ? WeightsFile.Load(c).Net : null;
+        var frame = new FrameDenoiser(net, correlated, o.Has("vst")).Denoise(first, withBaseline: true);
+        var outputs = new List<(string Method, GrayImage Output)> { ("raw", first), ("bilateral", frame.Baseline!), ("DORA", frame.Output) };
+        foreach (string path in (o.StringOrNull("compare") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            outputs.Add((Path.GetFileNameWithoutExtension(path), SinglePlane(path)));
+        NoiseDiagnosis? noise = null;
+        try { noise = NoiseDiagnostics.Diagnose(first); } catch (ArgumentException) { }   // too few flat tiles to judge
+        var result = PairCheck.Check(first, second, outputs, noise);
+        var map = Normalization.FromPercentiles(first.Pixels);
+        foreach (string line in PairCheck.Describe(result, map.Scale,
+                     string.Create(CultureInfo.InvariantCulture, $"the first capture's 0.1–99.9% range, {map.Low:G5}–{map.High:G5}")))
+            Console.WriteLine(line);
+        if (frame.UsedCorrelatedModel) Console.WriteLine("DORA: the noise check routed the first capture to the correlated-noise network");
+        return 0;
+    }
+
+    /// <summary>One image for <c>pair-check</c>: a stack is refused (no silent first page; brick 41's rule).</summary>
+    private static GrayImage SinglePlane(string path)
+    {
+        var planes = DatasetLoader.Planes(path);
+        if (planes.Count != 1)
+            throw new ArgumentException($"{Path.GetFileName(path)} has {planes.Count} planes; pair-check takes one plane per file " +
+                                        "(save each capture on its own, e.g. Fiji's Image › Duplicate… of one frame).");
+        return planes[0];
+    }
+
+    /// <summary>
+    /// <c>pair-eval</c> (brick 43): <see cref="PairBenchmark"/> on FMD with raw, bilateral and the <c>--models</c> list
+    /// (<c>name=weights.bin</c>, or <c>name=independent.bin+correlated.bin</c> for a routed pair). The output is recorded
+    /// verbatim in docs/RESULTS.md and re-checked by gate 43.
+    /// </summary>
+    private static int PairEvalCommand(Options o)
+    {
+        var methods = new List<PairMethod>
+        {
+            new("raw", raw => raw),
+            new("bilateral", raw =>
+            {
+                var map = Normalization.FromPercentiles(raw.Pixels);
+                return Normalization.Invert(BilateralBaseline.FilterAuto(Normalization.Apply(raw, map)), map);
+            }),
+        };
+        foreach (string spec in o.Required("models").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int eq = spec.IndexOf('=');
+            if (eq <= 0 || eq == spec.Length - 1) throw new ArgumentException($"--models entry '{spec}' should be NAME=WEIGHTS.bin or NAME=W1.bin+W2.bin.");
+            string name = spec[..eq];
+            var files = spec[(eq + 1)..].Split('+');
+            if (files.Length > 2) throw new ArgumentException($"--models entry '{spec}': at most two weights files (independent+correlated).");
+            var denoiser = new FrameDenoiser(WeightsFile.Load(files[0]).Net, files.Length == 2 ? WeightsFile.Load(files[1]).Net : null);
+            methods.Add(new PairMethod(name, raw => denoiser.Denoise(raw).Output,
+                files.Length == 2 ? FrameDenoiser.LooksCorrelated : null));
+        }
+        if (methods.Select(m => m.Name).Distinct().Count() != methods.Count) throw new ArgumentException("--models names must differ (raw and bilateral are taken).");
+        var pairs = PairBenchmark.Run(o.Required("root"), methods);
+        foreach (string line in PairBenchmark.Describe(pairs)) Console.WriteLine(line);
+        if (o.Has("per-pair")) foreach (string line in PairBenchmark.DescribePairs(pairs)) Console.WriteLine(line);
+        return 0;
+    }
+
     private static int Diagnose(Options o)
     {
         var planes = DatasetLoader.Planes(o.Required("in"));
@@ -1189,13 +1291,13 @@ public static class Program
         /// </summary>
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
-        "arch", "augment", "axes", "baseline", "batch", "choose-threshold", "condition", "count", "data",
+        "arch", "augment", "axes", "baseline", "batch", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
-        "depth", "describe", "drift", "epochs", "ext", "features", "fmd", "fmd-categories", "fmd-frames",
+        "depth", "describe", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "noise-threshold",
-        "offset", "only", "out", "out-correlated", "patch", "patience", "peak", "per-frame", "per-image",
-        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "seed",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "noise-threshold",
+        "offset", "only", "out", "out-correlated", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
+        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "second", "seed",
         "select", "sequence", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };

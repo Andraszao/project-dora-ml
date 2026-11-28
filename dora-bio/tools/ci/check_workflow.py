@@ -9,7 +9,8 @@ properties DORA relies on:
   core:  follows the CI spend policy (runs on PRs into main, pushes to main and manual dispatch only; never for
          docs-only changes; superseded runs cancelled), runs the *full* ./bricks.sh (which includes the gate
          self-test), has read-only permissions and a timeout; and (brick 41) builds the single-file CLI on Linux,
-         Windows and macOS and runs it there (job publish-smoke, tools/ci/publish_smoke.sh), after the gates.
+         Windows and macOS and runs it there (job publish-smoke, tools/ci/publish_smoke.sh), after the gates; and
+         (brick 43) fetches the pinned ImageJ and sets REQUIRE_IMAGEJ=1, so gate 43's Fiji round trip always runs.
   godot: the headless-Godot job pins the same Godot version as the Godot.NET.Sdk in godot/DoraBio.Godot.csproj,
          verifies the download against a pinned SHA-512, and makes gates 8 and 42 mandatory (REQUIRE_GODOT=1), so CI
          can never report a skipped Godot test as success; and (brick 42) exports the desktop app for three systems with
@@ -73,6 +74,11 @@ def check_core(doc, problems):
         problems.append("job 'gates' must run the full './bricks.sh' (no brick limit)")
     if job.get("defaults", {}).get("run", {}).get("working-directory") != "dora-bio":
         problems.append("job 'gates' must run in working-directory dora-bio")
+    # Brick 43: the Fiji macro's round trip through a real ImageJ is mandatory in CI, never a silent skip.
+    if str((job.get("env") or {}).get("REQUIRE_IMAGEJ")) != "1":
+        problems.append("job 'gates' must set REQUIRE_IMAGEJ=1 so gate 43's Fiji round trip can't be skipped")
+    if "tools/fetch_imagej.sh" not in script:
+        problems.append("job 'gates' must fetch the pinned ImageJ with tools/fetch_imagej.sh (gate 43)")
 
     publish = doc.get("jobs", {}).get("publish-smoke")
     if not publish:
