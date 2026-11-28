@@ -199,11 +199,7 @@ analysis tools, model management, more formats, and a release. Each phase is a s
 - **Variance stabilization (`--vst`) is opt-in and lost on FMD.** It works when the noise model is right, but
   estimating that model from one dim 8-bit confocal frame isn't reliable, and overall Noise2Void scored 0.25–0.28 dB
   lower with it. A model trained with `--vst` must also be applied with `--vst`.
-- **DORA can make clean images worse.** On FMD's 16-frame averages, every default model scores below the
-  unprocessed input (the bundled model by 4.2 dB). It has no notion of "this image is already clean". A supervised
-  U-Net trained on all noise levels (`--arch unet --fmd-levels raw,avg2,avg4,avg8,avg16`) is the exception, slightly
-  above the untouched image, but it costs 0.47 dB on the noisiest input, so it isn't a default
-  ([quality pass Q1](docs/RESULTS.md#quality-pass-q1-the-best-supervised-recipe)).
+- **DORA can make clean images worse, and can't yet tell you when** (brick 44, [details](docs/RESULTS.md#pre-pilot-safety-and-credibility-brick-44)). On FMD's averages of 4 or more captures, the bundled model, the Noise2Void default trained on raw frames and the app's Adapt to sample all score below the untouched input (at 16 captures by 3.9–4.4 dB), and even a default trained on clean frames does from 8 captures on. A warning based on the image's noise level caught only about a third of the harmed images, so none ships. If your images are already clean, compare DORA's output with the input before using it. A supervised U-Net trained on all noise levels (`--arch unet --fmd-levels raw,avg2,avg4,avg8,avg16`) is the one model slightly above the untouched image overall, at a cost of 0.47 dB on the noisiest input ([quality pass Q1](docs/RESULTS.md#quality-pass-q1-the-best-supervised-recipe)). Brightness against FMD's truth shifts by up to 20% for every path (worst: the default trained on raw frames, −19.1% on one avg2 image), but so does the untouched input, because FMD's samples bleach; the report's 2% net-brightness flag (output against input) is the check to use.
 - **Self-supervised DORA is behind the standard tool.** On public data where Noise2Void works, CAREamics' Noise2Void
   scores about 1 dB higher than DORA's default (a 26k-parameter network against 334k), and DORA's output distorts
   intensity ratios more (on MreB, ratios measured on it are less accurate than on the raw frame). With ground truth

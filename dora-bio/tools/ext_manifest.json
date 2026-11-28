@@ -99,7 +99,7 @@
       "title": "BioSR+: microtubules",
       "citation": "Qiao, \"BioSR+: Dataset Extension of biological images for super-resolution microscopy\", Zenodo (2022)",
       "content": "raw SIM frames at several signal levels per cell, each with a high-SNR partner; MRC stacks (uint16)",
-      "files": [{"file": "Microtubules.zip", "size": 2086204514, "md5": "f4fbbc079834dc37f8735cdce1818c2b", "sha256": null, "unpack": "zip"}]
+      "files": [{"file": "Microtubules.zip", "size": 2086204514, "md5": "f4fbbc079834dc37f8735cdce1818c2b", "sha256": "3384afc35c0aedf49c192eea428e8ade4f0d16964effa9a1846557f7eea174f3", "unpack": "zip"}]
     },
     {
       "name": "biosr-f-actin", "tier": "full", "licence": "CC-BY-4.0", "use": "train",

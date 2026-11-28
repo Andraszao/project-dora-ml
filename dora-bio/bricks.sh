@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -72,6 +72,7 @@ CHECKS=(
   "pilot readiness (41a): stacks follow their axes (neighbours along T with C and Z fixed, Z-stacks refused for time-lapse modes, unlabelled planes taken as T with a notice), every page read and an ImageJ stack over 4 GB refused, routing decided once per stack and never for a handful of images, unknown options refused; one entry point (app = CLI); LZW read, other codecs and unlabelled OME-XML stacks refused by name; outputs keep their ImageJ header and pixel size and name their DORA in Software; denoise --report writes one self-contained page"
   "the app at pilot level: stacks viewed a plane at a time on one display scale (residual on its own zero-centred one), adaptation routed by the plane's noise with a fresh optimizer per file, saves that never overwrite the input; headless (GODOT=…, else SKIPPED): open a calibrated time-lapse, step frames in place, denoise, adapt, save with the report beside it (header and pixel size kept, by Pillow), an OME-XML stack opened through the axes choice"
   "two-capture check (pre-registered, commit f9f148c): unbiased with honest sub-lattice error bars and paired differences on synthetic pairs, sub-pixel shift found, every guard fires or refuses; the recorded FMD verdict follows its own counts and the rules, the printed notice and the app follow the verdict; pair-check end to end; the Fiji macro round-trips an ImageJ hyperstack through a pinned ImageJ (tools/fetch_imagej.sh; REQUIRE_IMAGEJ=1 makes it mandatory); with FMD + runs the block reproduces"
+  "pre-pilot safety (pre-registered, b96339a + amendment 1ac962c): the harm and brightness bookkeeping, the validation-only warning threshold, the two-level bootstrap with the seed-level t interval, the exam split; every recorded part A, B and D reading recomputed from its own numbers by the pre-registered rules, a failed warning never shipped; with data + runs/b44 the part A blocks and the B and D readings reproduce"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1159,6 +1160,85 @@ gate_43() {   # pair-check (brick 43: a result checked without ground truth, pre
   [[ $skipped -eq 0 ]] || return 77
 }
 
+gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-registered in PATHWAY.md, b96339a + 1ac962c)
+  test_gate 44-pre-pilot || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local b level
+  for b in b44-threshold b44-harm-raw b44-harm-avg2 b44-harm-avg4 b44-harm-avg8 b44-harm-avg16; do
+    [[ -n "$(recorded_block "$b")" ]] || { echo ">> docs/RESULTS.md needs the $b block"; return 1; }
+  done
+  # Part A, from the blocks themselves: each path's verdict per level (mean change >= -0.1 dB and at most 5 of 48 harmed),
+  # the threshold the levels used = the one validation chose, then the warning's bar per failing path (>= 80% of its
+  # harmed images warned, and at most 10% of the raw images).
+  local tau; tau="$(recorded_block b44-threshold | sed -n 's/^chosen threshold: //p')"
+  local summary; summary="$(for level in raw avg2 avg4 avg8 avg16; do recorded_block "b44-harm-$level" | awk -v l="$level" -v tau="$tau" '
+    /^clean-input warning/ { if (index($0, "σ < " tau ")") == 0) print "BADTAU", l; split($6, f, "/"); if (l == "raw") print "RAWFIRES", f[1], f[2] }
+    /^A[1-4] / { k = 0; for (i = 2; i <= NF; i++) if ($i ~ /^[0-9]+\/[0-9]+$/) { k = i; break }   # the harmed count: names have 2-3 words
+      change = $(k - 1) + 0; split($k, h, "/"); verdict = $(k + 1); split($NF, w, "/")
+      want = (change >= -0.1 - 1e-9 && h[1] <= int(h[2] * 5 / 48)) ? "yes" : "NO"
+      if (want != verdict) print "BADVERDICT", l, $1, verdict, want
+      print "PATH", $1, verdict, w[1], w[2] }'; done)"
+  ! grep -q "^BAD" <<< "$summary" || { echo ">> part A's recorded verdicts or threshold don't follow the rule:"; grep "^BAD" <<< "$summary"; return 1; }
+  local want recorded
+  want="$(awk '$1 == "RAWFIRES" { rf = $2; rn = $3 } $1 == "PATH" { if ($3 == "NO") fail[$2] = 1; warned[$2] += $4; harmed[$2] += $5 }
+    END { ok = rf <= int(rn * 0.10); for (p in fail) if (harmed[p] == 0 || warned[p] < 0.80 * harmed[p]) ok = 0
+          print ok ? "shipped" : "not-shipped" }' <<< "$summary")"
+  recorded="$(sed -n 's/.*<!-- b44-warning: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  [[ "$want" == "$recorded" ]] || { echo ">> the blocks give the warning '$want', but RESULTS.md records '$recorded'"; return 1; }
+  if [[ "$recorded" == not-shipped ]]; then
+    ! grep -rqiE "clean-input warning|looks clean" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/BatchDenoising.cs godot/scripts \
+      || { echo ">> the warning failed its test bar, so it must not ship (pre-registered)"; return 1; }
+  fi
+  echo ">> part A: verdicts follow the rule at every level; the warning is $recorded, as its bar says"
+  # Parts B and D: each recorded reading from its own numbers (when recorded).
+  local bootstrap exam
+  bootstrap="$(recorded_block b44-seeds)"
+  if [[ -n "$bootstrap" ]]; then
+    awk '/^set / { set = $2 } /^bootstrap / { s = $0; sub(/.*wider [-+0-9.]* \[/, "", s); sub(/\].*/, "", s); split(s, iv, ", ")
+           r = (iv[1] + 0 >= -0.3 - 1e-9) ? "competitive" : (iv[2] + 0 < -0.3) ? "behind" : "unresolved"; want[set] = r }
+         /^reading: / { if ($2 != want[set]) { print "set " set ": recorded " $2 ", the interval gives " want[set]; bad = 1 } }
+         END { exit bad }' <<< "$bootstrap" || { echo ">> part B's readings don't follow the rule"; return 1; }
+    echo ">> part B: every set's reading follows the wider interval"
+  fi
+  exam="$(recorded_block b44-exam)"
+  if [[ -n "$exam" ]]; then
+    # "reading (brick 38's rule): competitive (DORA - N2V = +3.1648 dB)": the verdict is field 5, the gap the next to last.
+    awk '/^reading / { gap = $(NF - 1); want = (gap + 0 >= -0.3 - 1e-9) ? "competitive" : "behind"
+           if ($5 != want) { print "the exam reads " $5 " but its gap " gap " gives " want; bad = 1 } } END { exit bad }' <<< "$exam" \
+      || { echo ">> part D's reading doesn't follow brick 38's rule"; return 1; }
+    echo ">> part D: the sealed exam's reading follows brick 38's rule"
+  fi
+  # With the data and runs: part A's blocks, and the B and D readings from their score files, reproduce exactly.
+  local m skipped=0
+  for m in godot/models/dora_bio_weights.bin runs/q19/fmd_unet_indep.bin runs/p3/n2v_corr.bin runs/b44/own_avg16.bin; do
+    [[ -f "$m" ]] || skipped=1
+  done
+  if [[ $skipped -eq 0 && -f "$FMD/test_mix/.complete" ]]; then
+    local def=runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin own
+    reproduces b44-threshold harm-eval --root "$FMD" --validation-seed 2026 --default "$def" --choose-threshold || return 1
+    reproduces b44-harm-raw harm-eval --root "$FMD" --level raw --bundled godot/models/dora_bio_weights.bin --default "$def" --threshold "$tau" || return 1
+    for level in avg2 avg4 avg8 avg16; do
+      own="runs/b44/own_$level.bin"; [[ -f "runs/b44/own_$level.correlated.bin" ]] && own="$own+runs/b44/own_$level.correlated.bin"
+      reproduces "b44-harm-$level" harm-eval --root "$FMD" --level "$level" --bundled godot/models/dora_bio_weights.bin --default "$def" --own "$own" --threshold "$tau" || return 1
+    done
+  else
+    echo "part A reproduction skipped (needs data/fmd, runs/q19, runs/p3 and runs/b44)"
+  fi
+  if [[ -n "$bootstrap" && -d runs/b44/seeds/scores/s2028 ]]; then
+    local fresh; fresh="$(cd runs/b44/seeds && for d in fmd deepbacs-mreb deepbacs-nucleoid zerocost-care2d mdc25-tribolium-2d biosr-ccps-2d; do
+      f() { echo "scores/s2026/$1_$2.tsv,scores/s2027/$1_$2.tsv,scores/s2028/$1_$2.tsv"; }
+      dotnet "../../../$CLI_DLL" seed-bootstrap --set "$d" --dora "$(f dora "$d")" --n2v "$(f n2v "$d")" --n2v2 "$(f n2v2 "$d")"; done)"
+    [[ "$fresh" == "$bootstrap" ]] || { echo ">> part B's recorded block differs from its score files:"; diff <(echo "$bootstrap") <(echo "$fresh") | head; return 1; }
+    echo ">> part B's block reproduces from its score files"
+  fi
+  if [[ -n "$exam" && -f runs/b44/exam/scores_dora.tsv ]]; then
+    [[ "$(python3 -I tools/experiments/b44_exam_reading.py runs/b44/exam/scores_dora.tsv runs/b44/exam/scores_n2v.tsv runs/b44/exam/scores_n2v2.tsv)" == "$exam" ]] \
+      || { echo ">> part D's recorded block differs from its score files"; return 1; }
+    echo ">> part D's block reproduces from its score files"
+  fi
+  [[ $skipped -eq 0 && -n "$bootstrap" && -n "$exam" ]] || return 77
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1282,6 +1362,11 @@ MUTATIONS=(
   '43|src/DoraBio.Core/PairCheck.cs|return den == 0 ? 0 : 0.5 * (minus - plus) / den;|return 0;'
   '43|src/DoraBio.Core/PairCheck.cs|"NOTE: this check failed its pre-registered test on FMD|"NOTE: this check passed its pre-registered test on FMD'
   '43|tools/fiji/DORA_Denoise.ijm|said = exec(dora, "denoise", "--errors-to-stdout", "--weights", weights, "--in"|said = exec(dora, "denoise", "--weights", weights, "--in"'
+  '44|src/DoraBio.Core/HarmBenchmark.cs|public static int AllowedHarmed(int count) => count * 5 / 48;|public static int AllowedHarmed(int count) => count * 6 / 48;'
+  '44|src/DoraBio.Core/SeedBootstrap.cs|[12.706, 4.303, 3.182,|[12.706, 2.920, 3.182,'
+  '44|src/DoraBio.Core/SeedBootstrap.cs|new(bootstrap.Mean, Math.Min(bootstrap.Low, seedT.Low), Math.Max(bootstrap.High, seedT.High));|new(bootstrap.Mean, Math.Max(bootstrap.Low, seedT.Low), Math.Min(bootstrap.High, seedT.High));'
+  '44|src/DoraBio.Core/Data/ExtDerived.cs|int test = (ordered.Count + 5) / 6;|int test = ordered.Count / 6;'
+  '44|docs/RESULTS.md|<!-- b44-warning: not-shipped -->|<!-- b44-warning: shipped -->'
 )
 
 self_test() {

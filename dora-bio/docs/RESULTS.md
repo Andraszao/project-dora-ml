@@ -1276,6 +1276,180 @@ domain, pinned by SHA-512, `tools/fetch_imagej.sh`) on a hyperstack ImageJ itsel
 report beside it, and a failed run shows dora-bio's own error message in ImageJ. Plain `ij.jar` can't run menu
 commands under `java.awt.headless` (it builds its menus on first use), so the gate runs it under a virtual display.
 
+## Pre-pilot safety and credibility (brick 44)
+
+Pre-registered in PATHWAY.md (commit b96339a, amended in 1ac962c after the owner's review) before any of it was built
+or run; the code was committed (7aad762) before the exam's archive was downloaded. Four parts, of which only A could
+ship anything. Reproduce: `tools/experiments/b44_harm.sh` (A), `b44_seeds.sh` (B), `b44_documented.sh` (C),
+`b44_exam.sh` (D, runs once).
+
+### A. Does DORA make cleaner images worse?
+
+FMD test_mix at every noise level (48 images each), FMD's protocol, four paths: **A1** the bundled model, **A2** the
+routed default trained on raw frames (Q19's pair), **A3** the app's Adapt to sample (20 steps from the bundled model on
+each image), **A4** the routed default trained on that level's own training frames (brick 38's budget). A path does no
+harm at a level when its mean is at least the input's − 0.1 dB and at most 5 of the 48 images lose more than 0.5 dB.
+The clean-input warning's threshold was chosen first, on FMD's validation plan only:
+
+<!-- b44-threshold -->
+```text
+clean-input warning threshold, validation only (seed 2026, FMD's validation plan, one frame per FOV and level): σ < 0.01507
+level  images  fires  A2 harmed  warned
+raw        46      4          0       0
+avg2       46      5          0       0
+avg4       46      8          3       0
+avg8       46     15         10       0
+avg16      46     28         35      20
+chosen threshold: 0.01507
+```
+<!-- /b44-threshold -->
+
+<!-- b44-harm-raw -->
+```text
+level raw: 48 images, FMD protocol (8-bit, outputs clipped to 0–255); untouched input 27.22 dB, brightness within ±2% on 23/48
+path                     PSNR   change    harmed  no harm    brightness     warned/harmed
+A1 bundled              32.15    +4.93      0/48  yes        24/48 off      0/0
+    worst brightness error +11.0% (test_mix/raw/TwoPhoton_BPAE_B_3.png)
+A2 default (raw)        33.24    +6.03      0/48  yes        12/48 off      0/0
+    worst brightness error +10.8% (test_mix/raw/TwoPhoton_BPAE_B_3.png)
+A3 adapt (app)          32.62    +5.40      0/48  yes        20/48 off      0/0
+    worst brightness error -11.0% (test_mix/raw/Confocal_BPAE_R_3.png)
+clean-input warning (σ < 0.01507): fires on 0/48 images at this level
+```
+<!-- /b44-harm-raw -->
+
+<!-- b44-harm-avg2 -->
+```text
+level avg2: 48 images, FMD protocol (8-bit, outputs clipped to 0–255); untouched input 30.08 dB, brightness within ±2% on 22/48
+path                     PSNR   change    harmed  no harm    brightness     warned/harmed
+A1 bundled              33.21    +3.13      2/48  yes        19/48 off      0/2
+    worst brightness error -19.4% (test_mix/avg2/TwoPhoton_BPAE_G_2.png)
+A2 default (raw)        34.13    +4.05      0/48  yes        13/48 off      0/0
+    worst brightness error -19.1% (test_mix/avg2/TwoPhoton_BPAE_G_2.png)
+A3 adapt (app)          33.51    +3.43      0/48  yes        18/48 off      0/0
+    worst brightness error -20.3% (test_mix/avg2/TwoPhoton_BPAE_G_2.png)
+A4 default (avg2)       34.27    +4.20      0/48  yes        11/48 off      0/0
+    worst brightness error +19.6% (test_mix/avg2/TwoPhoton_BPAE_B_2.png)
+clean-input warning (σ < 0.01507): fires on 4/48 images at this level
+```
+<!-- /b44-harm-avg2 -->
+
+<!-- b44-harm-avg4 -->
+```text
+level avg4: 48 images, FMD protocol (8-bit, outputs clipped to 0–255); untouched input 32.86 dB, brightness within ±2% on 25/48
+path                     PSNR   change    harmed  no harm    brightness     warned/harmed
+A1 bundled              34.18    +1.32     16/48  NO         17/48 off      4/16
+    worst brightness error +19.2% (test_mix/avg4/TwoPhoton_BPAE_G_1.png)
+A2 default (raw)        34.77    +1.91      8/48  NO         13/48 off      0/8
+    worst brightness error +19.7% (test_mix/avg4/TwoPhoton_BPAE_G_1.png)
+A3 adapt (app)          34.28    +1.42      9/48  NO         24/48 off      1/9
+    worst brightness error +19.2% (test_mix/avg4/TwoPhoton_BPAE_G_1.png)
+A4 default (avg4)       35.14    +2.28      4/48  yes        19/48 off      0/4
+    worst brightness error +19.8% (test_mix/avg4/TwoPhoton_BPAE_G_1.png)
+clean-input warning (σ < 0.01507): fires on 8/48 images at this level
+```
+<!-- /b44-harm-avg4 -->
+
+<!-- b44-harm-avg8 -->
+```text
+level avg8: 48 images, FMD protocol (8-bit, outputs clipped to 0–255); untouched input 36.03 dB, brightness within ±2% on 25/48
+path                     PSNR   change    harmed  no harm    brightness     warned/harmed
+A1 bundled              34.86    -1.17     27/48  NO         24/48 off      8/27
+    worst brightness error -16.0% (test_mix/avg8/TwoPhoton_BPAE_G_1.png)
+A2 default (raw)        35.33    -0.70     19/48  NO         12/48 off      6/19
+    worst brightness error -15.7% (test_mix/avg8/TwoPhoton_BPAE_G_1.png)
+A3 adapt (app)          34.81    -1.22     28/48  NO         19/48 off      9/28
+    worst brightness error -16.4% (test_mix/avg8/TwoPhoton_BPAE_G_1.png)
+A4 default (avg8)       36.16    +0.14     11/48  NO         11/48 off      3/11
+    worst brightness error -15.1% (test_mix/avg8/TwoPhoton_BPAE_G_1.png)
+clean-input warning (σ < 0.01507): fires on 12/48 images at this level
+```
+<!-- /b44-harm-avg8 -->
+
+<!-- b44-harm-avg16 -->
+```text
+level avg16: 48 images, FMD protocol (8-bit, outputs clipped to 0–255); untouched input 39.70 dB, brightness within ±2% on 32/48
+path                     PSNR   change    harmed  no harm    brightness     warned/harmed
+A1 bundled              35.50    -4.20     40/48  NO         32/48 off      12/40
+    worst brightness error -9.7% (test_mix/avg16/TwoPhoton_BPAE_G_1.png)
+A2 default (raw)        35.81    -3.89     47/48  NO         19/48 off      20/47
+    worst brightness error -13.4% (test_mix/avg16/TwoPhoton_BPAE_G_1.png)
+A3 adapt (app)          35.30    -4.40     48/48  NO         20/48 off      20/48
+    worst brightness error -11.2% (test_mix/avg16/TwoPhoton_BPAE_G_1.png)
+A4 default (avg16)      36.85    -2.85     40/48  NO         19/48 off      16/40
+    worst brightness error -13.3% (test_mix/avg16/TwoPhoton_BPAE_G_1.png)
+clean-input warning (σ < 0.01507): fires on 20/48 images at this level
+```
+<!-- /b44-harm-avg16 -->
+
+**Verdict, by the pre-registered rules.** <!-- b44-warning: not-shipped -->
+- **Every path harms cleaner images.** A1, A2 and A3 fail the rule from avg4 on (16, 8 and 9 of 48 images harmed
+  there; at avg16 the default trained on raw frames harms 47 of 48, by 3.89 dB on average). A4, trained on the cleaner
+  frames themselves, holds at avg2 and avg4 and fails from avg8 (avg16: −2.85 dB, 40 of 48 harmed). Training on clean
+  data helps but doesn't make Noise2Void safe on it.
+- **The clean-input warning fails its test bar, so none ships.** It fires on no raw image (0 of 48, the bar allows 4),
+  but over avg2–avg16 it catches only 24 of A1's 85 harmed images (28%), 26 of A2's 74 (35%), 30 of A3's 85 (35%) and
+  19 of A4's 55 (35%), each against 80% needed. A noise level read from one image can't tell a clean image from a
+  noisy one well enough, as Q10 found for routing. As pre-registered: the limitation stays in the docs with these
+  numbers, and Q3 ("do no harm") goes to the top of the quality backlog.
+- **Brightness can't be judged against FMD's truth.** No path keeps its brightness within ±2% of the truth on 46 of
+  48 images at any level, but neither does the untouched input (23, 22, 25, 25 and 32 of 48 from raw to avg16): FMD's
+  ground truth averages 50 captures of a sample that bleaches by up to 17% over them (brick 43), so a single capture's
+  mean sits up to about 20% from it. As pre-registered, the README names the paths and their worst cases; the report's
+  2% flag (output against input, not truth) stays the user-facing guard.
+- **Reading note (the owner's, in the amendment):** an avgN input averages N of the 50 captures that make the truth, so
+  untouched it shares part of its noise with its reference (16 of 50 at avg16) and scores a little higher than an
+  independent capture would. The 0.1 dB bar stays as written; at avg16 the harm is large enough not to hinge on it.
+
+### D. The sealed exam: BioSR+ microtubules
+
+A set this project had never downloaded, fixed with its split, its scoring and three predictions before the download
+(the split: cells in numeric `Cell_NNN` order, the last ⌈N/6⌉ test, every level and raw SIM frame as found).
+`tools/experiments/b44_exam.sh` downloaded `Microtubules.zip` (Zenodo MD5 and size verified; its SHA-256 is now pinned in
+the manifest), found the published 43 cells × 8 levels × 9 frames, exported 2,520 training and 576 test planes (cells
+036–043 test), trained DORA's default and CAREamics Noise2Void and N2V2 once each at brick 38's budget (seed 2026), and
+scored them once with CARE's protocol:
+
+<!-- b44-exam -->
+```text
+sealed exam: BioSR+ microtubules, 576 test images (8 signal levels), CARE's protocol, PSNR (dB)
+level       n   noisy bilateral    DORA     N2V    N2V2  DORA - better
+L01       72   18.60     23.46   27.99   24.42   22.98  +3.57
+L02       72   21.58     26.61   30.39   26.18   25.47  +4.21
+L03       72   23.38     28.32   31.73   27.79   26.46  +3.95
+L04       72   24.54     29.25   32.36   28.93   27.23  +3.43
+L05       72   25.29     29.81   32.70   29.67   27.91  +3.02
+L06       72   25.87     30.24   32.92   30.25   28.50  +2.68
+L07       72   26.47     30.67   33.20   30.81   29.14  +2.38
+L08       72   26.96     31.01   33.35   31.27   29.64  +2.08
+all       576   24.08     28.67   31.83   28.67   27.17  +3.16
+unrounded: DORA 31.8314, N2V 28.6665, N2V2 27.1662, bilateral 28.6731; better CAREamics variant: N2V
+reading (brick 38's rule): competitive (DORA - N2V = +3.1648 dB)
+prediction 1 (within 0.3 dB of N2V overall): held
+prediction 2 (behind at L01, ahead at L08): failed (+3.57 and +2.08 dB)
+prediction 3 (at least 2 dB above bilateral overall): held (+3.16 dB)
+```
+<!-- /b44-exam -->
+
+- **Reading (brick 38's rule): competitive, by a wide margin.** DORA's default scores 31.83 dB against 28.67 for
+  CAREamics' Noise2Void (the better variant here) and 27.17 for N2V2, and is ahead at every signal level, most at the
+  dimmest (+3.57 and +4.21 dB at levels 1 and 2). The noise check called all 2,520 training frames independent, so
+  DORA's U-Net did the set alone, as on the pits. Both CAREamics variants got exactly DORA's budget (30 × 50 steps of
+  16 patches, 270 and 290 s); CAREamics trained as its documentation says is part C's question, not this one's.
+- **The predictions:** (1) as written, "DORA within 0.3 dB of the better CAREamics variant overall", and as the
+  committed script scores it (at least that variant − 0.3 dB, brick 38's competitive rule), it held. Read as the
+  near-parity I expected from the pits (−0.13 dB there), it failed: DORA is 3.16 dB ahead. (2) "Behind at the lowest
+  level and ahead at the highest" failed: ahead everywhere, by the most at the lowest. (3) "At least 2 dB above the
+  bilateral filter" held (+3.16 dB). Why the margin is so much larger than on the pits isn't known; nothing in this
+  single run separates the explanations (the frames' size, how each tool normalizes eight signal levels, the structure
+  itself), and none is claimed.
+- **Disclosed: the first run crashed, before any score.** The 2D export filled the disk (these frames are 512 × 512,
+  twice the pits', which the space estimate had missed). The fix was operational only: the raw Tribolium download was
+  deleted (no gate reads it; its 2D export, which the scoreboard uses, stays, and `tools/fetch_ext.sh mdc25-tribolium`
+  restores it against its pins), and the committed script ran again unchanged. Its first run's logs are kept in
+  `runs/b44/exam/` (`run1_fetch.log`, `run1_crash.log`). After scoring, the raw microtubules files were deleted too;
+  the 2D export and the score files stay, and gate 44 re-derives this block from them.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
