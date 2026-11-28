@@ -1443,6 +1443,11 @@ prediction 3 (at least 2 dB above bilateral overall): held (+3.16 dB)
   bilateral filter" held (+3.16 dB). Why the margin is so much larger than on the pits isn't known; nothing in this
   single run separates the explanations (the frames' size, how each tool normalizes eight signal levels, the structure
   itself), and none is claimed.
+- **Post-hoc reading note (owner's question, after the score): the exam doesn't reach part A's clean end.** At the
+  brightest level DORA still gains 6.39 dB over the raw frame (26.96 → 33.35 dB) and harms nothing, but that level is
+  far noisier than the FMD levels where part A's harm starts (untouched input around 33–36 dB at avg4–avg8, on FMD's
+  8-bit scale; the two scales aren't directly comparable). So BioSR+ shows the noisy end is safe; it can't say whether
+  FMD's shared-capture reference made part A look harsher than clean raw microscopy would.
 - **Disclosed: the first run crashed, before any score.** The 2D export filled the disk (these frames are 512 × 512,
   twice the pits', which the space estimate had missed). The fix was operational only: the raw Tribolium download was
   deleted (no gate reads it; its 2D export, which the scoreboard uses, stays, and `tools/fetch_ext.sh mdc25-tribolium`
