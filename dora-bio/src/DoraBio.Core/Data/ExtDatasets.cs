@@ -77,6 +77,13 @@ public static class ExtDatasets
             "10.5281/zenodo.7115540", "Qiao, \"BioSR+: Dataset Extension of biological images for super-resolution microscopy\", Zenodo (2022)",
             "train/low_SNR", "train/high_SNR", "test/low_SNR", "test/high_SNR", 2880, 576)
         { Source = "biosr-ccps" },
+        // Brick 44's sealed exam (pre-registered with its amendment, before the archive was downloaded): the last ⌈N/6⌉ cells
+        // by number are test. The counts follow from the manifest's published 43 cells × 8 levels × 9 frames: 35 cells train,
+        // 8 test. If the archive holds otherwise, Export stops here, and a dated note records the counts the rule gives.
+        new("biosr-microtubules-2d", "BioSR+ microtubules, raw SIM frames at every signal level: the last sixth of the cells by number test (brick 44's sealed exam)",
+            "10.5281/zenodo.7115540", "Qiao, \"BioSR+: Dataset Extension of biological images for super-resolution microscopy\", Zenodo (2022)",
+            "train/low_SNR", "train/high_SNR", "test/low_SNR", "test/high_SNR", 35 * 8 * 9, 8 * 8 * 9)
+        { Source = "biosr-microtubules" },
     ];
 
     /// <summary>The dataset called <paramref name="name"/> (downloaded or derived).</summary>

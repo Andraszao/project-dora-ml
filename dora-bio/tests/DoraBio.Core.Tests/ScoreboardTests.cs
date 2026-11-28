@@ -16,7 +16,8 @@ public class ScoreboardTests
     [Fact]
     public void DerivedSetsComeFromDownloadableStackSetsAndAreFoundByName()
     {
-        Assert.Equal(["mdc25-tribolium-2d", "biosr-ccps-2d"], ExtDatasets.Derived.Select(d => d.Name));
+        // The scoreboard's two, then brick 44's sealed exam set.
+        Assert.Equal(["mdc25-tribolium-2d", "biosr-ccps-2d", "biosr-microtubules-2d"], ExtDatasets.Derived.Select(d => d.Name));
         foreach (var d in ExtDatasets.Derived)
         {
             Assert.Contains(d.Source, ExtStacks.All.Select(s => s.Name));

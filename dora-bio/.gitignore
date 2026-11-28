@@ -13,3 +13,6 @@ data/
 runs/
 *.h5
 *.hdf5
+
+# Python bytecode (py_compile, imports)
+__pycache__/

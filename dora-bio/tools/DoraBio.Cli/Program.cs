@@ -124,6 +124,18 @@ public static class Program
                    CARE's protocol: reference normalized by its 0.1-99.9 percentiles, outputs matched by least squares.
           fmd-check --root data/fmd
                    Verify a downloaded FMD dataset: structure, test_mix, and no train/test leakage.
+          harm-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own W1.bin[+W2.bin]]
+                   [--adapt-steps 20] [--threshold T]
+                   Does DORA make cleaner images worse? (brick 44, pre-registered) Four paths on one test_mix level: A1 the
+                   bundled model, A2 the routed default, A3 the app's Adapt to sample on each image (from the bundled
+                   model), A4 a default trained on that level (--own); each image's change against the untouched input,
+                   harmed images, the no-harm rule, brightness against the truth; with --threshold, the clean-input warning.
+          harm-eval --root data/fmd --validation-seed 2026 --default W1.bin[+W2.bin] --choose-threshold
+                   The warning's threshold, from FMD's validation plan only (never test_mix): fires on at most 10% of raw images.
+          seed-bootstrap --set NAME --dora S1.tsv,S2.tsv,S3.tsv --n2v ... --n2v2 ...
+                   The three-seed scoreboard's reading for one set (brick 44, pre-registered): per-image scores from
+                   fmd-eval/ext-eval --scores, one file per seed; DORA against the better CAREamics variant, the two-level
+                   paired bootstrap and the seed-level t interval, the reading on the wider of the two.
           pair-eval --root data/fmd --models NAME=W.bin[+W2.bin],... [--per-pair]
                    The two-capture check against ground truth on FMD's FOV 19 raw captures (brick 43, pre-registered):
                    pairs (0, 1) … (8, 9) per category, truth from the other 48 captures; raw and bilateral always, then
@@ -192,6 +204,8 @@ public static class Program
                 "diagnose" => Diagnose(options),
                 "pair-check" => PairCheckCommand(options),
                 "pair-eval" => PairEvalCommand(options),
+                "harm-eval" => HarmEvalCommand(options),
+                "seed-bootstrap" => SeedBootstrapCommand(options),
                 "bench" => Bench(options),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
             };
@@ -417,6 +431,7 @@ public static class Program
         }
         string testMix = Path.Combine(o.Required("root"), "test_mix");
         var levels = o.String("levels", "raw").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (o.Has("scores") && levels.Length != 1) throw new ArgumentException("--scores writes one level's per-image scores: give one --levels value.");
         double sigmaScale = o.Double("sigma-scale", 1);
         if (!(sigmaScale > 0)) throw new ArgumentException("--sigma-scale must be positive.");
         int? validationSeed = o.Has("validation-seed") ? o.Int("validation-seed", 0) : null;
@@ -444,6 +459,7 @@ public static class Program
                 var all = FmdBenchmark.Summarize(scores)[^1].Mean;
                 Console.WriteLine($"all, unrounded: noisy {all.NoisyPsnr:0.0000} dB, bilateral {all.BilateralPsnr:0.0000} dB, DORA {all.DoraPsnr:0.0000} dB");
             }
+            if (o.StringOrNull("scores") is { } tsv) WriteScores(tsv, scores.Select(s => (s.Name, s.NoisyPsnr, s.BilateralPsnr, s.DoraPsnr)));
         }
         return 0;
     }
@@ -471,6 +487,7 @@ public static class Program
             var all = FmdBenchmark.Summarize(scores)[^1].Mean;
             Console.WriteLine($"all, unrounded: noisy {all.NoisyPsnr:0.0000} dB, bilateral {all.BilateralPsnr:0.0000} dB, method {all.DoraPsnr:0.0000} dB");
         }
+        if (o.StringOrNull("scores") is { } tsv) WriteScores(tsv, scores.Select(s => (s.Name, s.NoisyPsnr, s.BilateralPsnr, s.DoraPsnr)));
         return 0;
     }
 
@@ -724,6 +741,112 @@ public static class Program
         return 0;
     }
 
+    /// <summary>
+    /// <c>harm-eval</c> (brick 44, part A): <see cref="HarmBenchmark"/> on one FMD test_mix level for the four paths pilots run,
+    /// or, with <c>--validation-seed</c> and <c>--choose-threshold</c>, the clean-input warning's threshold from FMD's
+    /// validation plan alone. The output is recorded verbatim in docs/RESULTS.md and re-checked by gate 44.
+    /// </summary>
+    private static int HarmEvalCommand(Options o)
+    {
+        string root = o.Required("root");
+        var routed = LoadPair(o.Required("default"));
+        if (o.Has("choose-threshold"))
+        {
+            if (!o.Has("validation-seed")) throw new ArgumentException("--choose-threshold works on validation only: give --validation-seed (never test_mix).");
+            int seed = o.Int("validation-seed", 0);
+            var path = new HarmPath("A2 default (raw)", raw => routed.Denoise(raw).Output);
+            var perLevel = FmdDataset.Levels.Select(l => (Level: l, Entries: HarmBenchmark.Evaluate(FmdBenchmark.ValidationPlan(root, seed, [l]), [path]))).ToList();
+            double tau = HarmBenchmark.ChooseWarningThreshold(perLevel.Single(l => l.Level == "raw").Entries.Select(e => e.Sigma).ToList());
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"clean-input warning threshold, validation only (seed {seed}, FMD's validation plan, one frame per FOV and level): σ < {tau:0.00000}"));
+            Console.WriteLine($"{"level",-6} {"images",6} {"fires",6} {"A2 harmed",10} {"warned",7}");
+            foreach (var (validationLevel, entries) in perLevel)
+            {
+                var harmed = entries.Where(e => e.Change < -HarmBenchmark.HarmedBy).ToList();
+                Console.WriteLine($"{validationLevel,-6} {entries.Count,6} {entries.Count(e => HarmBenchmark.WarningFires(e.Sigma, tau)),6} {harmed.Count,10} {harmed.Count(e => HarmBenchmark.WarningFires(e.Sigma, tau)),7}");
+            }
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"chosen threshold: {tau:0.00000}"));
+            return 0;
+        }
+        string level = o.Required("level");
+        string bundledPath = o.Required("bundled");
+        byte[] bundledBytes = File.ReadAllBytes(bundledPath);
+        var bundled = new FrameDenoiser(WeightsFile.Load(bundledBytes).Net);
+        int adaptSteps = o.Int("adapt-steps", 20);
+        if (adaptSteps < 1) throw new ArgumentException("--adapt-steps must be at least 1.");
+        var paths = new List<HarmPath>
+        {
+            new("A1 bundled", raw => bundled.Denoise(raw).Output),
+            new("A2 default (raw)", raw => routed.Denoise(raw).Output),
+            new("A3 adapt (app)", raw =>
+            {
+                // The app's Adapt to sample, one click on this image, from a fresh copy of the bundled model: the plane normalized
+                // by its own percentiles, the noise check's verdict, RoutedAdaptation at the app's learning rate (1e-4).
+                var net = WeightsFile.Load(bundledBytes).Net;
+                var normalized = Normalization.Apply(raw, Normalization.FromPercentiles(raw.Pixels));
+                bool? correlated = null;
+                try { correlated = NoiseDiagnostics.Diagnose(normalized).Correlated; } catch (ArgumentException) { }
+                new RoutedAdaptation(net, null, 1e-4f).Adapt(normalized, correlated, adaptSteps);
+                return new FrameDenoiser(net).Denoise(raw).Output;
+            }),
+        };
+        if (o.StringOrNull("own") is { } own)
+        {
+            var ownPair = LoadPair(own);
+            paths.Add(new HarmPath($"A4 default ({level})", raw => ownPair.Denoise(raw).Output));
+        }
+        double? threshold = o.Has("threshold") ? o.Double("threshold", double.NaN) : null;
+        var entriesForLevel = HarmBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), paths);
+        foreach (string line in HarmBenchmark.Describe(level, entriesForLevel, threshold)) Console.WriteLine(line);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>seed-bootstrap</c> (brick 44, part B): one set's three-seed reading from per-image score files (one per seed and
+    /// method, as <c>--scores</c> writes them). The better CAREamics variant is the one with the higher mean over seeds and
+    /// images; the reading uses the wider of the bootstrap and seed-level t intervals (<see cref="SeedBootstrap"/>).
+    /// </summary>
+    private static int SeedBootstrapCommand(Options o)
+    {
+        string set = o.Required("set");
+        List<IReadOnlyList<double>> Load(string spec)
+        {
+            var files = spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            var rows = files.Select(f => File.ReadLines(f).Skip(1).Select(l => l.Split('\t'))
+                .Select(c => (Image: c[0], Psnr: double.Parse(c[3], CultureInfo.InvariantCulture))).ToList()).ToList();
+            var names = rows[0].Select(r => r.Image).ToList();
+            for (int i = 1; i < rows.Count; i++)
+                if (!rows[i].Select(r => r.Image).SequenceEqual(names)) throw new InvalidDataException($"{files[i]}: not the same images, in the same order, as {files[0]}.");
+            return rows.Select(r => (IReadOnlyList<double>)r.Select(x => x.Psnr).ToList()).ToList();
+        }
+        var dora = Load(o.Required("dora"));
+        var n2v = Load(o.Required("n2v"));
+        var n2v2 = Load(o.Required("n2v2"));
+        if (n2v[0].Count != dora[0].Count || n2v2[0].Count != dora[0].Count) throw new InvalidDataException("The methods' score files hold different numbers of images.");
+        double Mean(List<IReadOnlyList<double>> m) => m.SelectMany(x => x).Average();
+        var (betterName, better) = Mean(n2v2) > Mean(n2v) ? ("N2V2", n2v2) : ("N2V", n2v);
+        var perSeed = SeedBootstrap.PerSeedDifferences(dora, better);
+        var boot = SeedBootstrap.Difference(dora, better);
+        var t = SeedBootstrap.SeedT(perSeed);
+        var combined = SeedBootstrap.Combined(boot, t);
+        var ic = CultureInfo.InvariantCulture;
+        Console.WriteLine(string.Format(ic, "set {0}: {1} test images, {2} seeds; DORA {3:0.000}, CAREamics N2V {4:0.000}, N2V2 {5:0.000} dB (means over seeds and images); better: {6}",
+            set, dora[0].Count, dora.Count, Mean(dora), Mean(n2v), Mean(n2v2), betterName));
+        Console.WriteLine(string.Format(ic, "per-seed DORA − {0}: {1} (min {2:+0.000;-0.000;0.000}, max {3:+0.000;-0.000;0.000})", betterName,
+            string.Join(" ", perSeed.Select(d => d.ToString("+0.000;-0.000;0.000", ic))), perSeed.Min(), perSeed.Max()));
+        Console.WriteLine($"bootstrap {boot}; seed t {t}; wider {combined}");
+        Console.WriteLine($"reading: {combined.Reading}");
+        return 0;
+    }
+
+    /// <summary>A model or a routed pair, <c>W.bin</c> or <c>W1.bin+W2.bin</c> (the second for correlated noise), as one denoiser.</summary>
+    private static FrameDenoiser LoadPair(string spec)
+    {
+        var files = spec.Split('+');
+        if (files.Length > 2) throw new ArgumentException($"'{spec}': at most two weights files (independent+correlated).");
+        return new FrameDenoiser(WeightsFile.Load(files[0]).Net, files.Length == 2 ? WeightsFile.Load(files[1]).Net : null);
+    }
+
     private static int Diagnose(Options o)
     {
         var planes = DatasetLoader.Planes(o.Required("in"));
@@ -870,7 +993,22 @@ public static class Program
         if (o.Has("precise"))   // for margins that could sit within rounding of the 2-decimal mean (brick 38's reading)
             Console.WriteLine($"mean, unrounded: noisy {scores.Average(s => s.NoisyPsnr):0.0000} dB, bilateral {scores.Average(s => s.BilateralPsnr):0.0000} dB, " +
                               $"method {scores.Average(s => s.MethodPsnr):0.0000} dB");
+        if (o.StringOrNull("scores") is { } tsv)
+            WriteScores(tsv, scores.Select(s => (s.Name, s.NoisyPsnr, s.BilateralPsnr, s.MethodPsnr)));
         return 0;
+    }
+
+    /// <summary>
+    /// <c>--scores FILE.tsv</c> (brick 44): every test image's PSNR, unrounded (round-trip digits), for the seed bootstrap;
+    /// one header line, then image, noisy, bilateral, method, tab-separated, in the evaluation's image order.
+    /// </summary>
+    private static void WriteScores(string path, IEnumerable<(string Image, double Noisy, double Bilateral, double Method)> rows)
+    {
+        using var w = new StreamWriter(path);
+        w.WriteLine("image\tnoisy\tbilateral\tmethod");
+        foreach (var r in rows)
+            w.WriteLine(string.Join('\t', r.Image, r.Noisy.ToString("R", CultureInfo.InvariantCulture),
+                r.Bilateral.ToString("R", CultureInfo.InvariantCulture), r.Method.ToString("R", CultureInfo.InvariantCulture)));
     }
 
     /// <summary>
@@ -1291,14 +1429,14 @@ public static class Program
         /// </summary>
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
-        "arch", "augment", "axes", "baseline", "batch", "choose-threshold", "compare", "condition", "count", "data",
-        "dataset", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
-        "depth", "describe", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
+        "adapt-steps", "arch", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
+        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
+        "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "noise-threshold",
-        "offset", "only", "out", "out-correlated", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "second", "seed",
-        "select", "sequence", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tile",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-threshold",
+        "offset", "only", "out", "out-correlated", "own", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
+        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 

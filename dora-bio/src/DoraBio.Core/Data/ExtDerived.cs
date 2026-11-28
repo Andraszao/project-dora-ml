@@ -33,13 +33,36 @@ public static class ExtDerived
         return (nTrain, nTest);
     }
 
-    /// <summary>The pre-registered splits (PATHWAY.md, scoreboard): by patch index for Tribolium, by cell for BioSR+.</summary>
-    internal static (List<StackPair> Train, List<StackPair> Test) Select(string name, IReadOnlyList<StackPair> pairs) => name switch
+    /// <summary>
+    /// The pre-registered splits (PATHWAY.md): by patch index for Tribolium, by cell for BioSR+ (the scoreboard's pits:
+    /// cells 001–040 and 041–048; brick 44's sealed exam on microtubules: <see cref="LastSixthTestCells"/>, written before
+    /// that archive was downloaded).
+    /// </summary>
+    internal static (List<StackPair> Train, List<StackPair> Test) Select(string name, IReadOnlyList<StackPair> pairs)
     {
-        "mdc25-tribolium-2d" => (pairs.Take(2000).ToList(), pairs.Skip(15250).Take(250).ToList()),
-        "biosr-ccps-2d" => (pairs.Where(p => CellOf(p) <= 40).ToList(), pairs.Where(p => CellOf(p) is >= 41 and <= 48).ToList()),
-        _ => throw new ArgumentException($"No export rule for {name}."),
-    };
+        switch (name)
+        {
+            case "mdc25-tribolium-2d": return (pairs.Take(2000).ToList(), pairs.Skip(15250).Take(250).ToList());
+            case "biosr-ccps-2d": return (pairs.Where(p => CellOf(p) <= 40).ToList(), pairs.Where(p => CellOf(p) is >= 41 and <= 48).ToList());
+            case "biosr-microtubules-2d":
+                var test = LastSixthTestCells(pairs.Select(CellOf));
+                return (pairs.Where(p => !test.Contains(CellOf(p))).ToList(), pairs.Where(p => test.Contains(CellOf(p))).ToList());
+            default: throw new ArgumentException($"No export rule for {name}.");
+        }
+    }
+
+    /// <summary>
+    /// Brick 44's exam split (pre-registered, with the owner's amendment): the cells ordered by the number in their
+    /// <c>Cell_NNN</c> folder, as integers, and the last ⌈N/6⌉ of them are test; every level and frame of a cell goes with it.
+    /// On the pits' 48 cells this gives the scoreboard's 041–048.
+    /// </summary>
+    /// <param name="cells">Every pair's cell number (repeats allowed).</param>
+    internal static HashSet<int> LastSixthTestCells(IEnumerable<int> cells)
+    {
+        var ordered = cells.Distinct().Order().ToList();
+        int test = (ordered.Count + 5) / 6;
+        return ordered.Skip(ordered.Count - test).ToHashSet();
+    }
 
     /// <summary>The cell number of a BioSR+ file (…/Cell_017/Level_03/RawSIMData.mrc → 17).</summary>
     internal static int CellOf(StackPair pair)
@@ -52,7 +75,7 @@ public static class ExtDerived
     internal static string StemOf(string name, StackPair pair)
     {
         var parts = pair.Noisy.Replace('\\', '/').Split('/');
-        return name == "biosr-ccps-2d"
+        return name.StartsWith("biosr-", StringComparison.Ordinal)
             ? $"c{CellOf(pair):000}__{parts.First(s => s.StartsWith("Level_", StringComparison.Ordinal)).Replace("Level_", "L")}"
             : Path.GetFileNameWithoutExtension(parts[^1]) + "__";
     }
