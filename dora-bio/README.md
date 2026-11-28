@@ -50,7 +50,9 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 
 ## Quick start
 
-**Run the app.** Requires the **.NET build** of Godot 4.5.x and the .NET 8 SDK.
+**Run the app.** Pilot users: download the build for your system and follow [`docs/QUICKSTART.md`](docs/QUICKSTART.md)
+(nothing to install; the builds aren't code-signed yet, and it says how to open them). From source, it needs the
+**.NET build** of Godot 4.5.x and the .NET 8 SDK.
 
 ```bash
 cd dora-bio/godot

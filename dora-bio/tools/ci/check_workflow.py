@@ -12,7 +12,8 @@ properties DORA relies on:
          Windows and macOS and runs it there (job publish-smoke, tools/ci/publish_smoke.sh), after the gates.
   godot: the headless-Godot job pins the same Godot version as the Godot.NET.Sdk in godot/DoraBio.Godot.csproj,
          verifies the download against a pinned SHA-512, and makes gates 8 and 42 mandatory (REQUIRE_GODOT=1), so CI
-         can never report a skipped Godot test as success.
+         can never report a skipped Godot test as success; and (brick 42) exports the desktop app for three systems with
+         pinned templates (app-export) and self-checks the Windows and macOS builds on their own runners (app-selfcheck).
 Exit code 0 on success, 1 with one line per problem otherwise.
 """
 import re
@@ -119,6 +120,41 @@ def check_godot(doc, csproj_path, problems):
         problems.append("job 'godot-smoke' must run './bricks.sh --only 8'")
     if not re.search(r"\./bricks\.sh --only 42", script):
         problems.append("job 'godot-smoke' must run './bricks.sh --only 42' (the app test, brick 42)")
+
+    # Brick 42: the desktop app, exported for three systems and self-checked on each.
+    jobs = doc.get("jobs", {})
+    export = jobs.get("app-export")
+    if not export:
+        problems.append("missing job 'app-export' (the desktop app exported for Linux, Windows and macOS)")
+    else:
+        export_env = export.get("env", {})
+        if export.get("needs") != "godot-smoke":
+            problems.append("job 'app-export' must need 'godot-smoke' (no point exporting an app whose smoke test failed)")
+        if str(export_env.get("GODOT_VERSION")) != sdk_version:
+            problems.append(f"app-export's GODOT_VERSION ({export_env.get('GODOT_VERSION')}) must equal the Godot.NET.Sdk version ({sdk_version})")
+        if not re.fullmatch(r"[0-9a-f]{128}", str(export_env.get("GODOT_TEMPLATES_SHA512", ""))):
+            problems.append("GODOT_TEMPLATES_SHA512 must be a pinned 128-hex-digit SHA-512 of the export templates")
+        export_script = run_lines(export)
+        if export_script.count("sha512sum -c") < 2:
+            problems.append("app-export must verify both the Godot and the templates download with 'sha512sum -c'")
+        if "tools/ci/export_app.sh" not in export_script:
+            problems.append("job 'app-export' must run tools/ci/export_app.sh")
+        if not any(u.startswith("actions/upload-artifact@") for u in uses(export)):
+            problems.append("job 'app-export' must upload the exported apps")
+    check = jobs.get("app-selfcheck")
+    if not check:
+        problems.append("missing job 'app-selfcheck' (each exported app run on its own system)")
+    else:
+        if check.get("needs") != "app-export":
+            problems.append("job 'app-selfcheck' must need 'app-export'")
+        runners = [str(e.get("os", "")) for e in check.get("strategy", {}).get("matrix", {}).get("include", [])]
+        for system in ("windows-", "macos-"):
+            if not any(r.startswith(system) for r in runners):
+                problems.append(f"job 'app-selfcheck' must run on a {system.rstrip('-')} runner")
+        if check.get("runs-on") != "${{ matrix.os }}":
+            problems.append("job 'app-selfcheck' must run on each matrix runner (runs-on: ${{ matrix.os }})")
+        if "tools/ci/app_selfcheck.sh" not in run_lines(check):
+            problems.append("job 'app-selfcheck' must run tools/ci/app_selfcheck.sh")
 
 
 def main(argv):

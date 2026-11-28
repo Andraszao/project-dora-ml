@@ -5,7 +5,7 @@ config_version=5
 
 [application]
 
-config/name="Project DORA v2 (bio)"
+config/name="DORA"
 config/description="Self-supervised fluorescence microscopy denoising. ML core: DoraBio.Core (C#, ../src)."
 run/main_scene="res://scenes/Main.tscn"
 config/features=PackedStringArray("4.5", "C#", "GL Compatibility")
@@ -25,3 +25,4 @@ project/assembly_name="DoraBio.Godot"
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/canvas_textures/default_texture_filter=0
+textures/vram_compression/import_etc2_astc=true

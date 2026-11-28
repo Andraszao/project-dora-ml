@@ -164,6 +164,34 @@ func _ready() -> void:
 	_on_model_changed(bridge.DescribeModel())
 	_on_busy_changed(false, "")
 	log_line("🧬 DORA v2.0-bio ready. Load the sample, then Denoise.")
+	if "--selfcheck" in OS.get_cmdline_user_args():
+		_run_selfcheck()
+
+
+## `DORA --headless -- --selfcheck` (brick 42): proves an exported build works on the machine it runs on. Loads the
+## bundled sample with the bundled model, denoises it through the C# pipeline, prints one line and quits with 0, or with
+## 1 on any failure (a missing packaged file, a C# assembly that didn't load, a denoise that failed or hung). CI runs each
+## desktop export this way on its own system.
+func _run_selfcheck() -> void:
+	var fail := func(why: String):
+		printerr("DORA SELFCHECK FAILED: ", why)
+		get_tree().quit(1)
+	get_tree().create_timer(180.0).timeout.connect(fail.bind("timed out"))
+	bridge.JobFailed.connect(fail)
+	var model: String = bridge.DescribeModel()
+	if model.begins_with("untrained"):
+		fail.call("no model was packaged (%s)" % model)
+		return
+	load_path(SAMPLE_PATH)
+	if not bridge.HasImage():
+		fail.call("the bundled sample didn't load")
+		return
+	bridge.StartDenoise()
+	var result: Array = await bridge.DenoiseFinished
+	var denoised: Image = result[0]
+	print("DORA SELFCHECK PASSED: %s · %d×%d denoised in %.2f s · noise σ %.4f → %.4f · model %s" % [
+		OS.get_name(), denoised.get_width(), denoised.get_height(), result[5], result[2], result[3], bridge.ModelHash()])
+	get_tree().quit(0)
 
 
 ## Loads an image or stack (res://, user:// or absolute path) with the file's own axes, and clears the results from
