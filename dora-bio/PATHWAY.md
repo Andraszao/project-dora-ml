@@ -829,6 +829,32 @@ overall. Read by brick 38's rule and recorded whatever it says.
 split rule on the pits' 48 cells, the warning's threshold choice on validation only); every recorded block's reading
 recomputed from its own numbers by the rules above; with the data and runs present, the blocks reproduce.
 
+**Amendment 2026-11-28 (owner's review; written before any part B, C or D run or download, and before any of part A's
+output was read: part A's measurement had already started when the review arrived, and nothing below changes a part A
+rule).**
+- **A, restated, not changed:** the warning's metric is the σ of the image normalized by its own 0.1/99.9 percentiles,
+  so it is dimensionless and the same for 8-, 12- and 16-bit cameras and any offset; and the 80% bar applies to each
+  failing path separately (the original text's "each failing path"), never to their union. Reading note for the
+  results: FMD's ground truth averages 50 captures, and an avgN image averages N of them, so the untouched input shares
+  part of its noise with its reference (16 of 50 captures at avg16) and scores a little higher than an independent
+  capture would; a denoiser removes that shared part too. The 0.1 dB rule stays as written, a conservative bar.
+- **B, a second interval:** with three seeds the bootstrap's seed level has only ten distinct draws and can read too
+  narrow. So each set also gets the seed-level t interval: the three seeds' mean differences (each over every test
+  image), their mean ± 4.303 × their standard deviation / √3 (t at 97.5% with 2 degrees of freedom). **The reading uses
+  the wider of the two intervals** (lower end the lower of the two, upper end the higher), with the same rule. The
+  three per-seed mean differences, their minimum and maximum, are printed beside it.
+- **C, pinned:** both Noise2Void and N2V2, each its own run. A run stopped by the 4-hour rule is reported with its
+  observed seconds per epoch, its projected wall-clock for 100 epochs, the epochs it finished, and, where CAREamics
+  saved a checkpoint by then, that checkpoint's test score, labelled "at cutoff, not as documented" and not read.
+- **D, pinned before the archive is downloaded:** cells are ordered by the number in their `Cell_NNN` folder, as
+  integers, and the test cells are the last ⌈N/6⌉ of them in that order. Every signal level present for a cell is
+  used, each `Level_NN` as found, with no level chosen or dropped; each level's raw SIM file contributes each of its
+  frames as one 2D image, every frame, with no averaging or projection; each frame's reference is the matching frame of
+  the cell's high-SNR file, as for the pits. A cell missing a level just lacks it, with no stand-in. Brick 34's
+  manifest records this archive as 43 cells × 8 levels × 9 patterns (BioSR+, not the original BioSR's 55 × 9), so 8
+  test cells; if it holds otherwise, the rule above applies to what it holds. If the pits' reader can't read the layout
+  unchanged, the reader may be changed only to find the files, recorded in a dated note before any score is computed.
+
 ## Parking lot (deliberately not on the path)
 
 - **Web export:** not possible for C# Godot projects in 4.5. Revisit only if Godot adds it.
