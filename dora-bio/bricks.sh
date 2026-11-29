@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -73,6 +73,7 @@ CHECKS=(
   "the app at pilot level: stacks viewed a plane at a time on one display scale (residual on its own zero-centred one), adaptation routed by the plane's noise with a fresh optimizer per file, saves that never overwrite the input; headless (GODOT=…, else SKIPPED): open a calibrated time-lapse, step frames in place, denoise, adapt, save with the report beside it (header and pixel size kept, by Pillow), an OME-XML stack opened through the axes choice"
   "two-capture check (pre-registered, commit f9f148c): unbiased with honest sub-lattice error bars and paired differences on synthetic pairs, sub-pixel shift found, every guard fires or refuses; the recorded FMD verdict follows its own counts and the rules, the printed notice and the app follow the verdict; pair-check end to end; the Fiji macro round-trips an ImageJ hyperstack through a pinned ImageJ (tools/fetch_imagej.sh; REQUIRE_IMAGEJ=1 makes it mandatory); with FMD + runs the block reproduces"
   "pre-pilot safety (pre-registered, b96339a + amendment 1ac962c): the harm and brightness bookkeeping, the validation-only warning threshold, the two-level bootstrap with the seed-level t interval, the exam split; every recorded part A, B and D reading recomputed from its own numbers by the pre-registered rules, a failed warning never shipped; with data + runs/b44 the part A blocks and the B and D readings reproduce"
+  "posterior blend (quality pass Q3, pre-registered, 0bb414b): the weight stays near 0 on pure noise and goes to 1 without noise, N1 in the input's own units, tiled inference + whole-frame blend = whole frame, the trust threshold and the bars as written; the recorded selection, guard, verdict and trust readout recomputed from their blocks; the shipped defaults follow them; with data + runs/b44 the blocks reproduce"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1273,6 +1274,16 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
   [[ $skipped -eq 0 ]] || return 77
 }
 
+gate_45() {   # posterior-blend (quality pass Q3: the per-pixel posterior blend, pre-registered in PATHWAY.md, 0bb414b)
+  test_gate 45-posterior-blend || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local validation; validation="$(recorded_block q3-validation)"
+  if [[ -z "$validation" ]]; then
+    echo ">> Q3 not measured yet: docs/RESULTS.md has no q3-validation block (the unit tests above ran)"
+    return 77
+  fi
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1401,6 +1412,10 @@ MUTATIONS=(
   '44|src/DoraBio.Core/SeedBootstrap.cs|new(bootstrap.Mean, Math.Min(bootstrap.Low, seedT.Low), Math.Max(bootstrap.High, seedT.High));|new(bootstrap.Mean, Math.Max(bootstrap.Low, seedT.Low), Math.Min(bootstrap.High, seedT.High));'
   '44|src/DoraBio.Core/Data/ExtDerived.cs|int test = (ordered.Count + 5) / 6;|int test = ordered.Count / 6;'
   '44|docs/RESULTS.md|<!-- b44-warning: not-shipped -->|<!-- b44-warning: shipped -->'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|double yOrig = yNorm.Pixels[i] * scale + map.Low;|double yOrig = yNorm.Pixels[i];'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i] - noiseVariance[i]);|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i]);'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|for (int d = -r; d <= r; d++) s += src[yy * w + Mirror(xx + d, w)];|for (int d = -r; d < r; d++) s += src[yy * w + Mirror(xx + d, w)];'
+  '45|src/DoraBio.Core/BlendBenchmark.cs|return sorted[sorted.Length - allowed - 1];|return sorted[sorted.Length - allowed];'
 )
 
 self_test() {

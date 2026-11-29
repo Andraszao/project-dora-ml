@@ -50,6 +50,7 @@ internal static class Bricks
     public const string App = "42-app";                        // the Godot app to pilot level: the core pieces it shows and saves with
     public const string PairCheck = "43-pair-check";           // checking a result without ground truth from two captures; the Fiji bridge
     public const string PrePilot = "44-pre-pilot";             // pre-pilot safety and credibility: do no harm, seeds, CAREamics as documented, the exam
+    public const string PosteriorBlend = "45-posterior-blend"; // quality pass Q3: the per-pixel posterior blend and its trust map
 }
 
 [Trait(Bricks.Trait, Bricks.Scaffold)]
@@ -59,7 +60,7 @@ public class BrickWiringTests
         [Bricks.Scaffold, Bricks.Nn, Bricks.Data, Bricks.IO, Bricks.Inference, Bricks.Training, Bricks.Fmd, Bricks.FmdEval,
          Bricks.NoiseDiagnostic, Bricks.StructuredMask, Bricks.Vst, Bricks.Calibration,
          Bricks.PoolUpsample, Bricks.UNet, Bricks.UNetTiling, Bricks.ArchEval,
-         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot];
+         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot, Bricks.PosteriorBlend];
 
     /// <summary>An untagged test would silently run in no gate, so treat a missing or unknown brick as a build error.</summary>
     [Xunit.Fact]

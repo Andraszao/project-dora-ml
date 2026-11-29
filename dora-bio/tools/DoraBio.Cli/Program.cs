@@ -132,6 +132,14 @@ public static class Program
                    harmed images, the no-harm rule, brightness against the truth; with --threshold, the clean-input warning.
           harm-eval --root data/fmd --validation-seed 2026 --default W1.bin[+W2.bin] --choose-threshold
                    The warning's threshold, from FMD's validation plan only (never test_mix): fires on at most 10% of raw images.
+          blend-eval --root data/fmd --validation-seed 2026 --bundled B.bin --default W1.bin[+W2.bin]
+                   --own-pattern runs/b44/own_{level}.bin [--adapt-steps 20]
+                   Q3 (gate 45, pre-registered): part A's four paths with the posterior blend's eight arms on FMD's
+                   validation plan at every level (never test_mix): the guard, every arm's cells, the chosen arm, and the
+                   trust map's threshold. ({level} becomes avg2..avg16; a .correlated.bin beside it joins as the pair.)
+          blend-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own-pattern P]
+                   --arm N2,k9,smooth --tau T
+                   The chosen arm on one test_mix level: bars 1 and 2 per path, networks and modalities, the trust map.
           seed-bootstrap --set NAME --dora S1.tsv,S2.tsv,S3.tsv --n2v ... --n2v2 ...
                    The three-seed scoreboard's reading for one set (brick 44, pre-registered): per-image scores from
                    fmd-eval/ext-eval --scores, one file per seed; DORA against the better CAREamics variant, the two-level
@@ -205,6 +213,7 @@ public static class Program
                 "pair-check" => PairCheckCommand(options),
                 "pair-eval" => PairEvalCommand(options),
                 "harm-eval" => HarmEvalCommand(options),
+                "blend-eval" => BlendEvalCommand(options),
                 "seed-bootstrap" => SeedBootstrapCommand(options),
                 "bench" => Bench(options),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -798,6 +807,63 @@ public static class Program
         double? threshold = o.Has("threshold") ? o.Double("threshold", double.NaN) : null;
         var entriesForLevel = HarmBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), paths);
         foreach (string line in HarmBenchmark.Describe(level, entriesForLevel, threshold)) Console.WriteLine(line);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>blend-eval</c> (Q3, gate 45): <see cref="BlendBenchmark"/> on part A's four paths, built exactly as
+    /// <c>harm-eval</c> builds them. With <c>--validation-seed</c>, every level of FMD's validation plan and the selection;
+    /// with <c>--level</c>, <c>--arm</c> and <c>--tau</c>, one test_mix level with the chosen arm. The output is recorded
+    /// verbatim in docs/RESULTS.md and re-checked by gate 45.
+    /// </summary>
+    private static int BlendEvalCommand(Options o)
+    {
+        string root = o.Required("root");
+        var routed = LoadPair(o.Required("default"));
+        byte[] bundledBytes = File.ReadAllBytes(o.Required("bundled"));
+        var bundled = new FrameDenoiser(WeightsFile.Load(bundledBytes).Net);
+        int adaptSteps = o.Int("adapt-steps", 20);
+        if (adaptSteps < 1) throw new ArgumentException("--adapt-steps must be at least 1.");
+        string? ownPattern = o.StringOrNull("own-pattern");
+        List<BlendPath> PathsFor(string level)
+        {
+            var paths = new List<BlendPath>
+            {
+                new("A1 bundled", raw => bundled.Denoise(raw), Routed: false),
+                new("A2 default (raw)", raw => routed.Denoise(raw), Routed: true),
+                new("A3 adapt (app)", raw =>
+                {
+                    // As harm-eval's A3: one click of the app's Adapt to sample on this image, from a fresh bundled model.
+                    var net = WeightsFile.Load(bundledBytes).Net;
+                    var normalized = Normalization.Apply(raw, Normalization.FromPercentiles(raw.Pixels));
+                    bool? correlated = null;
+                    try { correlated = NoiseDiagnostics.Diagnose(normalized).Correlated; } catch (ArgumentException) { }
+                    new RoutedAdaptation(net, null, 1e-4f).Adapt(normalized, correlated, adaptSteps);
+                    return new FrameDenoiser(net).Denoise(raw);
+                }, Routed: false),
+            };
+            if (ownPattern is not null && level != "raw")
+            {
+                string own = ownPattern.Replace("{level}", level, StringComparison.Ordinal);
+                string correlated = Path.ChangeExtension(own, null) + ".correlated.bin";
+                var ownPair = LoadPair(File.Exists(correlated) ? own + "+" + correlated : own);
+                paths.Add(new BlendPath($"A4 default ({level})", raw => ownPair.Denoise(raw), Routed: true));
+            }
+            return paths;
+        }
+        if (o.Has("validation-seed"))
+        {
+            int seed = o.Int("validation-seed", 0);
+            var perLevel = FmdDataset.Levels.Select(l => (l, BlendBenchmark.Evaluate(FmdBenchmark.ValidationPlan(root, seed, [l]), PathsFor(l)))).ToList();
+            foreach (string line in BlendBenchmark.DescribeValidation(seed, perLevel, out _, out _)) Console.WriteLine(line);
+            return 0;
+        }
+        string level = o.Required("level");
+        int arm = BlendArm.All.ToList().IndexOf(BlendArm.Parse(o.Required("arm")));
+        double tau = o.Double("tau", double.NaN);
+        if (double.IsNaN(tau)) throw new ArgumentException("--tau is the threshold validation chose.");
+        var entries = BlendBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), PathsFor(level));
+        foreach (string line in BlendBenchmark.DescribeTest(level, entries, arm, tau)) Console.WriteLine(line);
         return 0;
     }
 
@@ -1436,14 +1502,14 @@ public static class Program
         /// </summary>
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
-        "adapt-steps", "arch", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
+        "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-threshold",
-        "offset", "only", "out", "out-correlated", "own", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
+        "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
         "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "threshold", "tile",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tau", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 
