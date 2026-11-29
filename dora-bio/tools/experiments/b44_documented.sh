@@ -5,7 +5,8 @@
 # 4 hours stops there; its timing.json records seconds per epoch, projected time and epochs done, and its scores are the
 # model's at the cutoff ("at cutoff, not as documented"). A measurement: nothing ships from it.
 #   CAREAMICS_PYTHON=VENV/bin/python tools/experiments/b44_documented.sh   (hours of CPU: small sets run all 100 epochs)
-# Output: runs/b44/documented/ (careamics_<variant>/<set>/, eval_<variant>_<set>.txt, summary.txt).
+# Output: runs/b44/documented/ (careamics_<variant>/<set>/timing.json, eval_<variant>_<set>.txt, scores_<variant>_<set>.tsv,
+# summary.txt).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 OUT=runs/b44/documented
@@ -15,34 +16,35 @@ dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
 CLI=(dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll)
 SETS=(deepbacs-nucleoid deepbacs-mreb zerocost-care2d fmd-raw biosr-ccps-2d mdc25-tribolium-2d)   # smallest first
 
+# Each run is trained, scored and cleared before the next starts (disk: the 100-epoch runs on Tribolium and the pits
+# write thousands of float32 predictions). A run without timing.json was stopped before it finished predicting: its
+# folder is removed and it runs again from the start. Each eval file is written to <file>.tmp and renamed once complete,
+# and each run's per-image scores (--scores) are written the same way, so a stopped run never leaves a partial file
+# under its final name for a resumed run to skip. The predictions go once both exist; checkpoints go inside
+# ext_careamics.py (--drop-checkpoints) as soon as the predictions are written.
 for d in "${SETS[@]}"; do
   for v in n2v n2v2; do
-    [[ -f "$OUT/careamics_$v/$d/timing.json" ]] && continue
-    flag=(); [[ "$v" == n2v2 ]] && flag=(--n2v2)
-    echo "=== CAREamics $v as documented on $d"
-    "$PY" tools/experiments/ext_careamics.py --algorithm n2v "${flag[@]}" --drop-checkpoints --documented --seed 2026 --dataset "$d" \
-      --root data/ext --out "$OUT" > "$OUT/careamics_${v}_$d.log" 2>&1
-    tail -1 "$OUT/careamics_${v}_$d.log"
-  done
-done
-
-for d in "${SETS[@]}"; do
-  for v in n2v n2v2; do
-    f="$OUT/eval_${v}_$d.txt"
-    [[ -f "$f" ]] && continue
-    label="CAREamics 0.3.5 $v as documented (BSD68 example: patch 64, batch 64, 100 epochs), CPU, seed 2026"
-    if [[ "$d" == fmd-raw ]]; then
-      "${CLI[@]}" fmd-eval --predictions "$OUT/careamics_$v/$d" --label "$label" --root data/fmd --precise > "$f"
-    else
-      "${CLI[@]}" ext-eval --dataset "$d" --predictions "$OUT/careamics_$v/$d" --label "$label" --precise > "$f"
+    run="$OUT/careamics_$v/$d" f="$OUT/eval_${v}_$d.txt" scores="$OUT/scores_${v}_$d.tsv"
+    if [[ ! -f "$run/timing.json" ]]; then
+      rm -rf "$run"
+      flag=(); [[ "$v" == n2v2 ]] && flag=(--n2v2)
+      echo "=== CAREamics $v as documented on $d"
+      "$PY" tools/experiments/ext_careamics.py --algorithm n2v "${flag[@]}" --drop-checkpoints --documented --seed 2026 --dataset "$d" \
+        --root data/ext --out "$OUT" > "$OUT/careamics_${v}_$d.log" 2>&1
+      tail -1 "$OUT/careamics_${v}_$d.log"
     fi
+    if [[ ! -s "$f" || ! -s "$scores" ]]; then
+      label="CAREamics 0.3.5 $v as documented (BSD68 example: patch 64, batch 64, 100 epochs), CPU, seed 2026"
+      if [[ "$d" == fmd-raw ]]; then
+        "${CLI[@]}" fmd-eval --predictions "$run" --label "$label" --root data/fmd --precise --scores "$scores" > "$f.tmp"
+      else
+        "${CLI[@]}" ext-eval --dataset "$d" --predictions "$run" --label "$label" --precise --scores "$scores" > "$f.tmp"
+      fi
+      mv "$f.tmp" "$f"
+    fi
+    find "$run" -maxdepth 1 -name "*.tif" -delete
   done
 done
-
-# Disk: the predictions go once their scores are written (each eval file keeps the per-image table).
-for d in "${SETS[@]}"; do for v in n2v n2v2; do
-  [[ -s "$OUT/eval_${v}_$d.txt" ]] && find "$OUT/careamics_$v/$d" -maxdepth 1 -name "*.tif" -delete
-done; done
 
 # One line per run: set, variant, unrounded mean PSNR, training seconds, epochs done, and whether the 4-hour rule stopped it.
 for d in "${SETS[@]}"; do
