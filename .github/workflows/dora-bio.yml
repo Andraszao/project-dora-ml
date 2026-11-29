@@ -1,0 +1,250 @@
+# CI for dora-bio/ (DORA v2.0-bio). It runs the same brick gates as a local `./bricks.sh`, so "green locally"
+# and "green in CI" mean the same thing. See dora-bio/PATHWAY.md (phase P1) and dora-bio/bricks.sh.
+# The v1 project at the repo root has no tests and is not built here.
+name: dora-bio gates
+
+# Spend policy (enforced by gate 9): CI runs where it adds information, not on every working-branch push.
+#   - PRs into main and pushes to main: the merge gate.
+#   - Manual "Run workflow" (workflow_dispatch) when a check on a working branch is wanted.
+#   - Never for docs-only changes. On working branches, the local ./bricks.sh is the gate (same gates).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "dora-bio/**"
+      - "!dora-bio/**/*.md"
+      - ".github/workflows/dora-bio.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "dora-bio/**"
+      - "!dora-bio/**/*.md"
+      - ".github/workflows/dora-bio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes an in-progress run obsolete.
+concurrency:
+  group: dora-bio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: "Bricks 0-10 + gate self-test (gate 8 runs in godot-smoke)"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: dora-bio
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      # Gate 43 runs the Fiji macro through a real ImageJ (pinned, below); a missing ImageJ must fail here, never SKIP.
+      REQUIRE_IMAGEJ: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML (gates 9-10 check this workflow file)
+        run: python -m pip install pyyaml==6.0.2 pillow==11.0.0
+      - name: Cache ImageJ
+        id: imagej-cache
+        uses: actions/cache@v4
+        with:
+          path: dora-bio/data/imagej
+          key: imagej-1.54p-a5a92898c88b0c1081e66e4676efe015cb4265b9c7152032bede11f85e36fd4a5f1be9ccf2c04d5254392c543752a9c87a43d02ff782626878e54a8df898a6cf
+      # ImageJ 1.54p (net.imagej:ij, public domain) from Maven Central, checked against the SHA-512 pinned in the script.
+      - name: Fetch ImageJ and a virtual display (gate 43's Fiji round trip)
+        run: |
+          tools/fetch_imagej.sh
+          command -v xvfb-run >/dev/null || sudo apt-get install -y xvfb
+          java -version
+      # The full run: gate 8 reports SKIPPED here (no Godot in this job), and gate 9 includes the self-test that
+      # plants one bug per gate 0-7 and requires each to turn red.
+      - name: All gates
+        run: ./bricks.sh
+
+  godot-smoke:
+    name: "Bricks 8 and 42: headless Godot smoke and app tests"
+    needs: gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dora-bio
+    env:
+      # Must equal the Godot.NET.Sdk version in dora-bio/godot/DoraBio.Godot.csproj (gate 10 checks this).
+      GODOT_VERSION: "4.5.1"
+      # SHA-512 of Godot_v4.5.1-stable_mono_linux_x86_64.zip, from SHA512-SUMS.txt of the official 4.5.1-stable release.
+      GODOT_SHA512: "3823b13bba75ab5be49acf995137fff4609baace1ffdfb9ed359e0f75ab6f6be31d587370930e98521d8754ac7b2728c31aae8e972cc6a88752657df72a8fe89"
+      # A missing Godot must fail here, never SKIP.
+      REQUIRE_GODOT: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-mono-linux-${{ env.GODOT_SHA512 }}
+      - name: Download Godot (verified against the pinned SHA-512)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          name="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${name}.zip"
+          echo "${GODOT_SHA512}  godot.zip" | sha512sum -c -
+          mkdir -p ~/godot && unzip -q godot.zip -d ~/godot
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Pillow (gate 42 reads the app's saved file with an independent reader)
+        run: python -m pip install pillow==11.0.0
+      - name: Gates 8 and 42 (import the project, then run the smoke test and the app test headless)
+        run: |
+          export GODOT="$HOME/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+          ./bricks.sh --only 8
+          ./bricks.sh --only 42
+
+  # What a pilot user downloads: the CLI as one self-contained executable per system, run end to end (info on the
+  # bundled model, synth, denoise --report) on the system it was built for. Gate 9 checks this job's shape.
+  publish-smoke:
+    name: "Single-file CLI on ${{ matrix.os }}"
+    needs: gates
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, rid: linux-x64 }
+          - { os: windows-2022, rid: win-x64 }
+          - { os: macos-15, rid: osx-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dora-bio
+        shell: bash
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Publish one self-contained executable and run it
+        run: tools/ci/publish_smoke.sh "${{ matrix.rid }}"
+
+  # The desktop app for the three systems (brick 42): exported on Linux with export_presets.cfg and the official .NET export
+  # templates (pinned by SHA-512, cached), the Linux build self-checked here, and the Windows and macOS builds self-checked
+  # on their own runners (app-selfcheck): the bundled sample through the bundled model. Gate 10 checks this shape.
+  app-export:
+    name: "Desktop app exports (Linux, Windows, macOS)"
+    needs: godot-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: dora-bio
+    env:
+      # Must equal the Godot.NET.Sdk version in dora-bio/godot/DoraBio.Godot.csproj (gate 10 checks this).
+      GODOT_VERSION: "4.5.1"
+      GODOT_SHA512: "3823b13bba75ab5be49acf995137fff4609baace1ffdfb9ed359e0f75ab6f6be31d587370930e98521d8754ac7b2728c31aae8e972cc6a88752657df72a8fe89"
+      # SHA-512 of Godot_v4.5.1-stable_mono_export_templates.tpz, from SHA512-SUMS.txt of the official 4.5.1-stable release.
+      GODOT_TEMPLATES_SHA512: "5f4379634ca1cfc176a30da1ca5cee4407cdce0da18e1f60de12a3e7bf497f91b7e525479d90a8c13feaa4bee6a592b4ea332c81ac31501bf76f01804afe76ba"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Cache Godot
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-mono-linux-${{ env.GODOT_SHA512 }}
+      - name: Download Godot (verified against the pinned SHA-512)
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          name="Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/${name}.zip"
+          echo "${GODOT_SHA512}  godot.zip" | sha512sum -c -
+          mkdir -p ~/godot && unzip -q godot.zip -d ~/godot
+      - name: Cache the export templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_VERSION }}-mono-${{ env.GODOT_TEMPLATES_SHA512 }}
+      - name: Download the export templates (verified against the pinned SHA-512; only the desktop ones kept)
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_mono_export_templates.tpz"
+          echo "${GODOT_TEMPLATES_SHA512}  templates.tpz" | sha512sum -c -
+          dir="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable.mono"
+          mkdir -p "$dir"
+          unzip -q -j templates.tpz templates/version.txt templates/linux_release.x86_64 templates/linux_debug.x86_64 \
+            templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe templates/windows_debug_x86_64.exe \
+            templates/macos.zip templates/icudt_godot.dat -d "$dir"
+          rm templates.tpz
+      - name: Export for the three systems, and self-check the Linux build
+        run: |
+          export GODOT="$HOME/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
+          tools/ci/export_app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dora-app-linux
+          path: dora-bio/bin/app/linux/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dora-app-windows
+          path: dora-bio/bin/app/windows/
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dora-app-macos
+          path: dora-bio/bin/app/macos/
+          retention-days: 14
+
+  app-selfcheck:
+    name: "Desktop app on ${{ matrix.os }}"
+    needs: app-export
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, artifact: dora-app-windows, exe: DORA.console.exe }
+          - { os: macos-15, artifact: dora-app-macos, exe: DORA.app/Contents/MacOS/DORA }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dora-bio
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dora-bio/bin/app/selfcheck
+      - name: Unpack the app bundle (macOS; the zip keeps its permissions and ad-hoc signature)
+        if: runner.os == 'macOS'
+        run: cd bin/app/selfcheck && unzip -q DORA.zip
+      - name: Self-check the exported app on this system
+        run: tools/ci/app_selfcheck.sh "bin/app/selfcheck/${{ matrix.exe }}"
