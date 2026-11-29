@@ -123,6 +123,10 @@ tools/experiments/p2_fmd.sh                          # every run in docs/RESULTS
 
 ## How it works
 
+A two-page architecture sheet (the system, and the routed Noise2Void default with both networks) is in
+[`docs/architecture.pdf`](docs/architecture.pdf). `tools/docs/make_arch.py` draws it with its numbers read from
+`dora-bio info` and stamps the commit it was generated from.
+
 ```
 Godot (UI, main thread)                          DoraBio.Core (pure net8.0, no Godot, no NuGet)
 ┌───────────────────────────────┐   calls      ┌───────────────────────────────────────────────┐
