@@ -118,8 +118,8 @@ tested on three systems, training memory 2.7 → 0.2 GB. Then, in the owner's or
 (done), 43 checking a result without ground truth plus a Fiji bridge (done; the check failed its FMD test and is flagged),
 44 pre-pilot safety (done: every path harms cleaner images and no warning passed its bar; three seeds; CAREamics as its
 documentation says, where MreB reads behind and FMD, Tribolium and the pits can't run within 4 hours). Next: the blind
-submission and the pilot, then (owner, 2026-11-29) Q3's posterior blend and NAFNet blocks (48–49), Track B (N2V2, 45–46)
-in its place, EMA (47) moved down. (PATHWAY.md's rows were renumbered on 2026-11-28 so they match `bricks.sh`'s gates one to one.) Owner decisions there: GPU training is
+submission and the pilot, then (owner, 2026-11-29) Q3's posterior blend (gate 45, pre-registered) and NAFNet blocks (49–50),
+Track B (N2V2, 46–47) in its place, EMA (48) moved down. (PATHWAY.md's rows were renumbered on 2026-11-28 so they match `bricks.sh`'s gates one to one.) Owner decisions there: GPU training is
 an optional offline step, GPU inference is approved only as an opt-in forward path in the Godot app (S10; the CPU
 engine stays the reference and the CLI's engine), and the shipped model is trained only on synthetic and
 CC BY / CC0 data, with FMD kept for evaluation.
