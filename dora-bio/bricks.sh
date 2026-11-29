@@ -1277,9 +1277,97 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
 gate_45() {   # posterior-blend (quality pass Q3: the per-pixel posterior blend, pre-registered in PATHWAY.md, 0bb414b)
   test_gate 45-posterior-blend || return 1
   dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
-  local validation; validation="$(recorded_block q3-validation)"
-  if [[ -z "$validation" ]]; then
-    echo ">> Q3 not measured yet: docs/RESULTS.md has no q3-validation block (the unit tests above ran)"
+  local validation level; validation="$(recorded_block q3-validation)"
+  [[ -n "$validation" ]] || { echo ">> docs/RESULTS.md needs the q3-validation block"; return 1; }
+  for level in raw avg2 avg4 avg8 avg16; do
+    [[ -n "$(recorded_block "q3-test-$level")" ]] || { echo ">> docs/RESULTS.md needs the q3-test-$level block"; return 1; }
+  done
+  # Validation, from its own lines: each arm's "cells passed" equals its cell line's count (bar 1 yes, bar 2 yes or n/a), the
+  # guard excludes an arm that didn't fall at every step or didn't run on every frame, the chosen arm has the most cells
+  # (ties: the higher mean PSNR), and tau is the largest of A1-A3's.
+  local picked
+  picked="$(awk '
+    / falls: / && /ran on/ { arm = $2; ran = $0; sub(/.*ran on /, "", ran); split(ran, rr, "/")
+      if (($0 ~ /falls: NO/ || rr[1] + 0 != rr[2] + 0) && $0 !~ /EXCLUDED/) bad = bad " guard:" arm
+      if ($0 ~ /EXCLUDED/) ex[arm] = 1 }
+    /^arm [^:]+: A1 / { arm = $2; sub(/:$/, "", arm); s = $0; sub(/^arm [^:]+: /, "", s); k = split(s, cells, "; "); c = 0
+      for (i = 1; i <= k; i++) { m = split(cells[i], f, " "); if (f[m - 1] == "yes" && (f[m] == "yes" || f[m] == "n/a")) c++ }
+      count[arm] = c }
+    /^arm [^:]+: cells passed / { arm = $2; sub(/:$/, "", arm); split($5, pp, "/"); passed[arm] = pp[1] + 0; mean[arm] = $NF + 0
+      if (passed[arm] != count[arm]) bad = bad " count:" arm; order[++n] = arm }
+    /^chosen arm: / { recorded = $3 }
+    /^trust threshold/ { s = $0; sub(/.*: tau /, "", s); tau = s; sub(/ .*/, "", tau); sub(/^[^(]*\(/, "", s); sub(/\).*$/, "", s)
+      k = split(s, pt, ", "); mx = ""; for (i = 1; i <= k; i++) { split(pt[i], q, " "); if (mx == "" || q[2] + 0 > mx + 0) mx = q[2] }
+      if (tau + 0 != mx + 0) bad = bad " tau" }
+    END { best = ""; for (i = 1; i <= n; i++) { a = order[i]; if (ex[a]) continue
+            if (best == "" || passed[a] > passed[best] || (passed[a] == passed[best] && mean[a] > mean[best])) best = a }
+          if (best != recorded) bad = bad " choice:" recorded "/" best
+          if (bad != "") print "BAD" bad; else print recorded, tau }' <<< "$validation")"
+  [[ "$picked" != BAD* && -n "$picked" ]] || { echo ">> Q3's validation block doesn't follow the rule:${picked#BAD}"; return 1; }
+  local arm="${picked% *}" tau="${picked#* }"
+  echo ">> validation: the guard, the cell counts and the choice follow the rule: $arm, tau $tau"
+  # Test, per level: the header names validation's arm and tau; each path's unblended mean and part A's rule equal part A's
+  # recorded block for that level; bars 1 and 2 follow from the row and its networks line (values within rounding of a
+  # boundary are taken as recorded); the trust map's counts are read against 80% and 10%.
+  local summary="" block
+  for level in raw avg2 avg4 avg8 avg16; do
+    block="$(recorded_block "q3-test-$level")"
+    summary+="$(PARTA="$(recorded_block "b44-harm-$level")" awk -v L="$level" -v arm="$arm" -v tau="$tau" '
+      BEGIN { n = split(ENVIRON["PARTA"], pl, "\n")
+              for (i = 1; i <= n; i++) if (pl[i] ~ /^A[1-4] /) { m = split(pl[i], f, " "); for (j = 2; j <= m; j++) if (f[j] ~ /^[0-9]+\/[0-9]+$/) break
+                pa_mean[f[1]] = f[j - 2]; pa_rule[f[1]] = f[j + 1] } }
+      function near(v, b) { return (v - b < 0.006 && b - v < 0.006) }
+      NR == 1 { if (index($0, "arm " arm ", tau " tau) == 0) print "BAD header " L }
+      /^A[1-4] / { p = $1; input = $(NF - 7); unb = $(NF - 6); bl = $(NF - 5); ch = $(NF - 4); split($(NF - 3), h, "/")
+        bar1 = $(NF - 2); bar2 = $(NF - 1); rule = $NF
+        if (unb != pa_mean[p] || rule != pa_rule[p]) print "BAD parta " L " " p " " unb "/" pa_mean[p] " " rule "/" pa_rule[p]
+        want1 = (ch + 0 >= -0.1 && h[1] + 0 <= int(h[2] * 5 / 48)) ? "yes" : "NO"
+        if (bar1 != want1 && !near(ch + 0, -0.1)) print "BAD bar1 " L " " p
+        if (L != "raw") { want2 = rule == "NO" ? "n/a" : ((bl - unb >= -0.1) ? "yes" : "NO")
+          if (bar2 != want2 && !near(bl - unb, -0.1)) print "BAD bar2 " L " " p }
+        cur = p; curbar2 = bar2; ok[p] = (bar1 == "yes" && bar2 != "NO"); fails[p] = (rule == "NO"); print "CELL " p " " L " " (ok[p] ? 1 : 0) }
+      /^    networks: / && L == "raw" { s = $0; sub(/^    networks: /, "", s); k = split(s, nets, "; "); want2 = (bl - unb >= -0.05) ? "yes" : "NO"
+        amb = near(bl - unb, -0.05)
+        for (i = 1; i <= k; i++) { split(nets[i], q, " "); d = q[5] - q[3]; if (d < -0.05) want2 = "NO"; if (near(d, -0.05)) amb = 1 }
+        if (curbar2 != want2 && !amb) print "BAD bar2 raw " cur }
+      /^    trust: raw tiles flagged / { split($NF, t, "/"); if (cur != "A4") print "TRUSTRAW " cur " " (t[1] <= 0.10 * t[2] ? 1 : 0) }
+      /^    trust: harmed tiles flagged / { split($NF, t, "/"); if (fails[cur]) print "TRUSTCATCH " cur " " L " " (t[1] >= 0.80 * t[2] ? 1 : 0) }
+    ' <<< "$block")"$'\n'
+  done
+  ! grep -q "^BAD" <<< "$summary" || { echo ">> Q3's test blocks don't follow the rules or part A's blocks:"; grep "^BAD" <<< "$summary" | head; return 1; }
+  local verdict trust recorded_verdict recorded_trust
+  verdict="$(awk '$1 == "CELL" { seen[$2] = 1; if ($4 == 0) bad[$2] = 1 } END { for (p in seen) if (bad[p]) { print "not-adopted"; exit } print "adopted" }' <<< "$summary")"
+  trust="$(awk '$1 ~ /^TRUST/ && $NF == 0 { bad = 1 } END { print bad ? "not-shipped" : "shipped" }' <<< "$summary")"
+  recorded_verdict="$(sed -n 's/.*<!-- q3-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  recorded_trust="$(sed -n 's/.*<!-- q3-trust: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  [[ "$verdict" == "$recorded_verdict" ]] || { echo ">> the blocks give Q3 '$verdict', RESULTS.md records '$recorded_verdict'"; return 1; }
+  [[ "$trust" == "$recorded_trust" ]] || { echo ">> the blocks give the trust map '$trust', RESULTS.md records '$recorded_trust'"; return 1; }
+  # The shipped defaults follow the verdicts: nothing of the blend or the trust map in the pipeline, the report or the app
+  # unless its bar held.
+  if [[ "$verdict" == not-adopted ]]; then
+    ! grep -q "PosteriorBlend" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs src/DoraBio.Core/DenoiseReport.cs godot/scripts/*.cs \
+      || { echo ">> Q3 wasn't adopted, so the blend must not run in the pipeline, the report or the app"; return 1; }
+  fi
+  if [[ "$trust" == not-shipped ]]; then
+    ! grep -qiE "trust map|TileMeans" src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/Pipeline.cs godot/scripts/*.cs \
+      || { echo ">> the trust map failed its bars, so the report and the app must not show it"; return 1; }
+  fi
+  echo ">> test: every bar follows its row and part A's blocks; Q3 $verdict, the trust map $trust, and the defaults agree"
+  # With the data and part A's models: every block reproduces (validation and the five test levels, about 30 minutes).
+  local m skipped=0
+  for m in godot/models/dora_bio_weights.bin runs/q19/fmd_unet_indep.bin runs/p3/n2v_corr.bin runs/b44/own_avg2.bin runs/b44/own_avg16.bin; do
+    [[ -f "$m" ]] || skipped=1
+  done
+  if [[ $skipped -eq 0 && -f "$FMD/test_mix/.complete" ]]; then
+    local common=(--root "$FMD" --bundled godot/models/dora_bio_weights.bin --default runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin
+                  --own-pattern "runs/b44/own_{level}.bin")
+    reproduces q3-validation blend-eval "${common[@]}" --validation-seed 2026 || return 1
+    for level in raw avg2 avg4 avg8 avg16; do
+      reproduces "q3-test-$level" blend-eval "${common[@]}" --level "$level" --arm "$arm" --tau "$tau" || return 1
+    done
+    echo ">> Q3's validation and test blocks reproduce"
+  else
+    echo "Q3's reproduction skipped (needs data/fmd and part A's models)"
     return 77
   fi
 }
@@ -1416,6 +1504,8 @@ MUTATIONS=(
   '45|src/DoraBio.Core/PosteriorBlend.cs|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i] - noiseVariance[i]);|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i]);'
   '45|src/DoraBio.Core/PosteriorBlend.cs|for (int d = -r; d <= r; d++) s += src[yy * w + Mirror(xx + d, w)];|for (int d = -r; d < r; d++) s += src[yy * w + Mirror(xx + d, w)];'
   '45|src/DoraBio.Core/BlendBenchmark.cs|return sorted[sorted.Length - allowed - 1];|return sorted[sorted.Length - allowed];'
+  '45|docs/RESULTS.md|<!-- q3-verdict: not-adopted -->|<!-- q3-verdict: adopted -->'
+  '45|docs/RESULTS.md|<!-- q3-trust: not-shipped -->|<!-- q3-trust: shipped -->'
 )
 
 self_test() {

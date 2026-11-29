@@ -1707,6 +1707,196 @@ its score exists; the score is added once the leaderboard shows it.
   same executable run outside the container. 0.69 s per plane on this CPU, about 300 MB peak memory.
 - **Score:** not yet uploaded.
 
+## Quality pass Q3: a per-pixel posterior blend (gate 45)
+
+Pre-registered in PATHWAY.md (`0bb414b`) before any of its code existed; the code (`7207df3`) was committed before
+anything was measured and pushed before the test ran. Reproduce: `tools/experiments/q3_blend.sh`. **Question:** brick 44
+part A found that every path pilots run harms cleaner images. Does leaning the Noise2Void output back toward the input,
+wherever it disagrees with the input by more than noise explains, remove that harm without costing the noisy images?
+**Candidate:** out = ŷ + w (x − ŷ), w = σ²_prior / (σ²_prior + σ²_n), σ²_prior = max(0, mean_k((x − ŷ)²) − σ²_n), on the
+whole frame after inference; eight arms (σ²_n from NoiseCalibration, N1, or the frame's Immerkær σ², N2; k = 5 or 9;
+with or without one 3 × 3 edge-aware pass). **Bars, per path, on test_mix:** (1) part A's rule at every level; (2) at most
+0.05 dB lost at raw (all 48 images and each network's), at most 0.10 dB elsewhere where the path already passed part A's
+rule. Adopted only if all four paths pass both. The trust map (per 64 × 64 tile, the mean weight w̄ above one global τ)
+ships on its own: at least 80% of each failing path's harmed tiles flagged at avg4–avg16, at most 10% of A1–A3's raw tiles.
+
+**Validation** (FMD's validation plan, seed 2026, 46 images per level; never test_mix): the guard, every arm's cells
+(path level: blended − input, harmed of 46, bar 1, bar 2), the choice by the rule, and τ with the chosen arm:
+
+<!-- q3-validation -->
+```text
+Q3 validation (seed 2026, FMD's validation plan, one frame per FOV and level): 8 arms, FMD's protocol
+guard: each arm's median noise variance over every image and path per level (raw, avg2, avg4, avg8, avg16), ratio to raw
+arm N1,k5,plain    3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k5,smooth   3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k9,plain    3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k9,smooth   3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N2,k5,plain    1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k5,smooth   1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k9,plain    1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k9,smooth   1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+cells (path level: blended - input, harmed, bar 1, bar 2): per arm
+arm N1,k5,plain: A1 raw: +4.68 0/46 yes NO; A2 raw: +5.51 0/46 yes NO; A3 raw: +5.06 0/46 yes NO; A1 avg2: +3.68 1/46 yes NO; A2 avg2: +4.40 0/46 yes NO; A3 avg2: +3.92 0/46 yes NO; A4 avg2: +4.35 0/46 yes NO; A1 avg4: +2.13 9/46 NO n/a; A2 avg4: +2.84 3/46 yes yes; A3 avg4: +2.29 4/46 yes yes; A4 avg4: +2.80 3/46 yes yes; A1 avg8: +0.22 18/46 NO n/a; A2 avg8: +1.08 9/46 NO n/a; A3 avg8: +0.41 14/46 NO n/a; A4 avg8: +1.19 5/46 NO n/a; A1 avg16: -2.33 34/46 NO n/a; A2 avg16: -1.23 30/46 NO n/a; A3 avg16: -2.05 36/46 NO n/a; A4 avg16: -0.85 22/46 NO n/a
+arm N1,k5,plain: cells passed 3/19, mean PSNR 35.5831
+arm N1,k5,smooth: A1 raw: +4.84 0/46 yes NO; A2 raw: +5.67 0/46 yes NO; A3 raw: +5.20 0/46 yes NO; A1 avg2: +3.79 1/46 yes yes; A2 avg2: +4.52 0/46 yes NO; A3 avg2: +4.02 0/46 yes yes; A4 avg2: +4.46 0/46 yes NO; A1 avg4: +2.20 9/46 NO n/a; A2 avg4: +2.92 3/46 yes yes; A3 avg4: +2.37 4/46 yes yes; A4 avg4: +2.87 3/46 yes yes; A1 avg8: +0.27 18/46 NO n/a; A2 avg8: +1.14 8/46 NO n/a; A3 avg8: +0.49 14/46 NO n/a; A4 avg8: +1.24 5/46 NO n/a; A1 avg16: -2.29 34/46 NO n/a; A2 avg16: -1.16 30/46 NO n/a; A3 avg16: -1.98 36/46 NO n/a; A4 avg16: -0.79 21/46 NO n/a
+arm N1,k5,smooth: cells passed 5/19, mean PSNR 35.6699
+arm N1,k9,plain: A1 raw: +4.78 0/46 yes NO; A2 raw: +5.81 0/46 yes NO; A3 raw: +5.25 0/46 yes NO; A1 avg2: +3.72 1/46 yes yes; A2 avg2: +4.57 0/46 yes NO; A3 avg2: +4.02 0/46 yes yes; A4 avg2: +4.51 0/46 yes yes; A1 avg4: +2.11 9/46 NO n/a; A2 avg4: +2.86 3/46 yes yes; A3 avg4: +2.28 4/46 yes yes; A4 avg4: +2.83 3/46 yes yes; A1 avg8: +0.13 18/46 NO n/a; A2 avg8: +0.98 9/46 NO n/a; A3 avg8: +0.30 14/46 NO n/a; A4 avg8: +1.13 5/46 NO n/a; A1 avg16: -2.46 34/46 NO n/a; A2 avg16: -1.42 32/46 NO n/a; A3 avg16: -2.27 37/46 NO n/a; A4 avg16: -0.97 24/46 NO n/a
+arm N1,k9,plain: cells passed 6/19, mean PSNR 35.5843
+arm N1,k9,smooth: A1 raw: +4.90 0/46 yes NO; A2 raw: +5.93 0/46 yes NO; A3 raw: +5.35 0/46 yes NO; A1 avg2: +3.80 1/46 yes yes; A2 avg2: +4.65 0/46 yes yes; A3 avg2: +4.10 0/46 yes yes; A4 avg2: +4.58 0/46 yes yes; A1 avg4: +2.15 9/46 NO n/a; A2 avg4: +2.91 3/46 yes yes; A3 avg4: +2.33 4/46 yes yes; A4 avg4: +2.86 3/46 yes yes; A1 avg8: +0.16 18/46 NO n/a; A2 avg8: +1.02 8/46 NO n/a; A3 avg8: +0.34 14/46 NO n/a; A4 avg8: +1.16 5/46 NO n/a; A1 avg16: -2.43 34/46 NO n/a; A2 avg16: -1.39 31/46 NO n/a; A3 avg16: -2.23 37/46 NO n/a; A4 avg16: -0.95 24/46 NO n/a
+arm N1,k9,smooth: cells passed 7/19, mean PSNR 35.6432
+arm N2,k5,plain: A1 raw: +2.03 0/46 yes NO; A2 raw: +2.18 0/46 yes NO; A3 raw: +2.06 0/46 yes NO; A1 avg2: +1.71 0/46 yes NO; A2 avg2: +1.86 0/46 yes NO; A3 avg2: +1.75 0/46 yes NO; A4 avg2: +1.82 0/46 yes NO; A1 avg4: +1.35 0/46 yes n/a; A2 avg4: +1.46 0/46 yes NO; A3 avg4: +1.37 0/46 yes NO; A4 avg4: +1.49 0/46 yes NO; A1 avg8: +0.99 0/46 yes n/a; A2 avg8: +1.08 0/46 yes n/a; A3 avg8: +1.00 0/46 yes n/a; A4 avg8: +1.11 0/46 yes n/a; A1 avg16: +0.64 0/46 yes n/a; A2 avg16: +0.71 1/46 yes n/a; A3 avg16: +0.65 0/46 yes n/a; A4 avg16: +0.73 1/46 yes n/a
+arm N2,k5,plain: cells passed 9/19, mean PSNR 34.9443
+arm N2,k5,smooth: A1 raw: +2.04 0/46 yes NO; A2 raw: +2.18 0/46 yes NO; A3 raw: +2.06 0/46 yes NO; A1 avg2: +1.71 0/46 yes NO; A2 avg2: +1.86 0/46 yes NO; A3 avg2: +1.75 0/46 yes NO; A4 avg2: +1.82 0/46 yes NO; A1 avg4: +1.36 0/46 yes n/a; A2 avg4: +1.46 0/46 yes NO; A3 avg4: +1.38 0/46 yes NO; A4 avg4: +1.49 0/46 yes NO; A1 avg8: +1.00 0/46 yes n/a; A2 avg8: +1.09 0/46 yes n/a; A3 avg8: +1.00 0/46 yes n/a; A4 avg8: +1.11 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.74 1/46 yes n/a
+arm N2,k5,smooth: cells passed 9/19, mean PSNR 34.9502
+arm N2,k9,plain: A1 raw: +2.13 0/46 yes NO; A2 raw: +2.29 0/46 yes NO; A3 raw: +2.15 0/46 yes NO; A1 avg2: +1.77 0/46 yes NO; A2 avg2: +1.94 0/46 yes NO; A3 avg2: +1.82 0/46 yes NO; A4 avg2: +1.90 0/46 yes NO; A1 avg4: +1.40 0/46 yes n/a; A2 avg4: +1.51 0/46 yes NO; A3 avg4: +1.41 0/46 yes NO; A4 avg4: +1.54 0/46 yes NO; A1 avg8: +1.01 0/46 yes n/a; A2 avg8: +1.10 0/46 yes n/a; A3 avg8: +1.02 0/46 yes n/a; A4 avg8: +1.13 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.74 1/46 yes n/a
+arm N2,k9,plain: cells passed 9/19, mean PSNR 34.9921
+arm N2,k9,smooth: A1 raw: +2.13 0/46 yes NO; A2 raw: +2.29 0/46 yes NO; A3 raw: +2.16 0/46 yes NO; A1 avg2: +1.78 0/46 yes NO; A2 avg2: +1.94 0/46 yes NO; A3 avg2: +1.82 0/46 yes NO; A4 avg2: +1.90 0/46 yes NO; A1 avg4: +1.40 0/46 yes n/a; A2 avg4: +1.51 0/46 yes NO; A3 avg4: +1.42 0/46 yes NO; A4 avg4: +1.54 0/46 yes NO; A1 avg8: +1.01 0/46 yes n/a; A2 avg8: +1.11 0/46 yes n/a; A3 avg8: +1.02 0/46 yes n/a; A4 avg8: +1.13 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.75 1/46 yes n/a
+arm N2,k9,smooth: cells passed 9/19, mean PSNR 34.9946
+chosen arm: N2,k9,smooth (9/19 cells, mean PSNR 34.9946)
+trust threshold (chosen arm; the smallest tau flagging at most 10% of each of A1-A3's raw validation tiles): tau 0.9050 (A1 0.8769, A2 0.9023, A3 0.9050)
+```
+<!-- /q3-validation -->
+
+**Test** (test_mix, 48 images per level, the chosen arm once; per path the means, harmed images, bars 1 and 2 and part A's
+rule without the blend, then the networks', modalities' and the trust map's lines):
+
+<!-- q3-test-raw -->
+```text
+Q3 test level raw (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             27.22     32.15    29.79   +2.57    0/48  yes  NO   yes
+    networks: single 48: 32.15 -> 29.79
+    modalities: Confocal 20: 32.70 -> 31.29; TwoPhoton 16: 31.98 -> 30.68; WideField 12: 31.45 -> 26.08
+    trust: raw tiles flagged 39/3072
+A2 default (raw)       27.22     33.24    30.02   +2.80    0/48  yes  NO   yes
+    networks: U-Net 36: 33.74 -> 31.37; structured 12: 31.76 -> 25.96
+    modalities: Confocal 20: 34.45 -> 31.64; TwoPhoton 16: 32.86 -> 31.04; WideField 12: 31.76 -> 25.96
+    trust: raw tiles flagged 195/3072
+A3 adapt (app)         27.22     32.62    29.85   +2.63    0/48  yes  NO   yes
+    networks: single 48: 32.62 -> 29.85
+    modalities: Confocal 20: 33.30 -> 31.42; TwoPhoton 16: 32.26 -> 30.79; WideField 12: 31.96 -> 25.97
+    trust: raw tiles flagged 245/3072
+```
+<!-- /q3-test-raw -->
+
+<!-- q3-test-avg2 -->
+```text
+Q3 test level avg2 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             30.08     33.21    32.09   +2.01    0/48  yes  NO   yes
+    networks: single 48: 33.21 -> 32.09
+    modalities: Confocal 20: 33.66 -> 33.97; TwoPhoton 16: 32.20 -> 32.05; WideField 12: 33.81 -> 29.00
+A2 default (raw)       30.08     34.13    32.31   +2.23    0/48  yes  NO   yes
+    networks: U-Net 36: 34.44 -> 33.45; structured 12: 33.19 -> 28.90
+    modalities: Confocal 20: 35.57 -> 34.36; TwoPhoton 16: 33.04 -> 32.32; WideField 12: 33.19 -> 28.90
+A3 adapt (app)         30.08     33.51    32.14   +2.07    0/48  yes  NO   yes
+    networks: single 48: 33.51 -> 32.14
+    modalities: Confocal 20: 34.49 -> 34.15; TwoPhoton 16: 32.41 -> 32.09; WideField 12: 33.35 -> 28.87
+A4 default (avg2)      30.08     34.27    32.33   +2.25    0/48  yes  NO   yes
+    networks: U-Net 36: 34.52 -> 33.46; structured 12: 33.53 -> 28.92
+    modalities: Confocal 20: 35.60 -> 34.34; TwoPhoton 16: 33.18 -> 32.36; WideField 12: 33.53 -> 28.92
+```
+<!-- /q3-test-avg2 -->
+
+<!-- q3-test-avg4 -->
+```text
+Q3 test level avg4 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             32.86     34.18    34.49   +1.63    0/48  yes  n/a  NO
+    networks: single 48: 34.18 -> 34.49
+    modalities: Confocal 20: 34.19 -> 36.26; TwoPhoton 16: 33.11 -> 34.14; WideField 12: 35.59 -> 32.02
+    trust: harmed tiles flagged 0/702
+A2 default (raw)       32.86     34.77    34.66   +1.80    0/48  yes  n/a  NO
+    networks: U-Net 32: 35.75 -> 35.71; structured 16: 32.82 -> 32.57
+    modalities: Confocal 20: 35.28 -> 36.48; TwoPhoton 16: 34.28 -> 34.46; WideField 12: 34.58 -> 31.91
+    trust: harmed tiles flagged 27/424
+A3 adapt (app)         32.86     34.28    34.53   +1.66    0/48  yes  n/a  NO
+    networks: single 48: 34.28 -> 34.53
+    modalities: Confocal 20: 34.75 -> 36.35; TwoPhoton 16: 33.52 -> 34.23; WideField 12: 34.52 -> 31.88
+    trust: harmed tiles flagged 18/516
+A4 default (avg4)      32.86     35.14    34.72   +1.86    0/48  yes  NO   yes
+    networks: U-Net 32: 36.13 -> 35.79; structured 16: 33.14 -> 32.60
+    modalities: Confocal 20: 35.80 -> 36.57; TwoPhoton 16: 34.59 -> 34.52; WideField 12: 34.77 -> 31.92
+    trust: harmed tiles flagged 0/285
+```
+<!-- /q3-test-avg4 -->
+
+<!-- q3-test-avg8 -->
+```text
+Q3 test level avg8 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             36.03     34.86    37.07   +1.04    0/48  yes  n/a  NO
+    networks: single 48: 34.86 -> 37.07
+    modalities: Confocal 20: 34.46 -> 38.92; TwoPhoton 16: 33.44 -> 35.85; WideField 12: 37.41 -> 35.60
+    trust: harmed tiles flagged 1/1468
+A2 default (raw)       36.03     35.33    37.25   +1.23    0/48  yes  n/a  NO
+    networks: U-Net 32: 36.32 -> 37.91; structured 16: 33.36 -> 35.94
+    modalities: Confocal 20: 35.78 -> 39.20; TwoPhoton 16: 34.85 -> 36.16; WideField 12: 35.23 -> 35.46
+    trust: harmed tiles flagged 114/963
+A3 adapt (app)         36.03     34.81    37.10   +1.07    0/48  yes  n/a  NO
+    networks: single 48: 34.81 -> 37.10
+    modalities: Confocal 20: 35.19 -> 39.04; TwoPhoton 16: 34.11 -> 35.93; WideField 12: 35.11 -> 35.43
+    trust: harmed tiles flagged 182/1415
+A4 default (avg8)      36.03     36.16    37.36   +1.33    0/48  yes  n/a  NO
+    networks: U-Net 32: 37.03 -> 38.04; structured 16: 34.44 -> 36.00
+    modalities: Confocal 20: 36.52 -> 39.27; TwoPhoton 16: 35.53 -> 36.35; WideField 12: 36.40 -> 35.52
+    trust: harmed tiles flagged 31/586
+```
+<!-- /q3-test-avg8 -->
+
+<!-- q3-test-avg16 -->
+```text
+Q3 test level avg16 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             39.70     35.50    40.26   +0.56    0/48  yes  n/a  NO
+    networks: single 48: 35.50 -> 40.26
+    modalities: Confocal 20: 34.52 -> 41.40; TwoPhoton 16: 34.49 -> 39.35; WideField 12: 38.49 -> 39.59
+    trust: harmed tiles flagged 52/2198
+A2 default (raw)       39.70     35.81    40.40   +0.69    1/48  yes  n/a  NO
+    networks: U-Net 28: 37.70 -> 41.21; structured 20: 33.17 -> 39.26
+    modalities: Confocal 20: 35.92 -> 41.67; TwoPhoton 16: 35.44 -> 39.53; WideField 12: 36.13 -> 39.42
+    trust: harmed tiles flagged 293/2157
+A3 adapt (app)         39.70     35.30    40.29   +0.59    0/48  yes  n/a  NO
+    networks: single 48: 35.30 -> 40.29
+    modalities: Confocal 20: 35.37 -> 41.54; TwoPhoton 16: 34.82 -> 39.39; WideField 12: 35.81 -> 39.39
+    trust: harmed tiles flagged 432/2286
+A4 default (avg16)     39.70     36.85    40.48   +0.78    1/48  yes  n/a  NO
+    networks: U-Net 28: 38.95 -> 41.37; structured 20: 33.91 -> 39.24
+    modalities: Confocal 20: 37.17 -> 41.79; TwoPhoton 16: 36.44 -> 39.64; WideField 12: 36.85 -> 39.42
+    trust: harmed tiles flagged 247/2038
+```
+<!-- /q3-test-avg16 -->
+
+**Reading, by the pre-registered rules.**
+- **Not adopted** <!-- q3-verdict: not-adopted -->: bar 1 holds for every path at every level (0 or 1 of 48 images
+  harmed, the blended mean above the untouched input everywhere), but bar 2 fails for all four: at raw the blend costs
+  2.36 to 3.22 dB (A2 33.24 → 30.02), at avg2 1.12 to 1.94 dB, and A4 loses 0.42 dB at avg4. The safety comes from
+  retreating toward the input. Nothing ships; the README's limitation stays.
+- **Where it helps:** on the cleaner frames it lifts every path above both the input and its own unblended output: at
+  avg16 A2 goes from 35.81 to 40.40 dB (input 39.70), at avg8 from 35.33 to 37.25 (input 36.03). That is the harm part A
+  found, removed, at the price of raw.
+- **Why the chosen arm retreats.** Validation picked N2,k9,smooth by the rule (every N2 arm passes 9 of 19 cells, the
+  higher mean PSNR breaks the tie; N1's arms pass 3 to 7). Wherever the local residual power r² exceeds σ²_n, the weight
+  is 1 − σ²_n / r², so the blend follows σ²_n's bias directly. N2's Immerkær σ² is the smaller (median 1.55e-3 at raw,
+  N1 3.43e-3): on noisy frames the residual exceeds it even where ŷ is right, w stays high, and the output keeps much of
+  the noise. N1 kept the denoising but overestimates the noise on clean frames (its median falls only to 0.271 of raw by
+  avg16, N2 to 0.130, where averaging 16 captures predicts 0.0625), so it blends too little where the harm is (its best arm
+  fails bar 1 at avg8 and avg16 in validation, 24 to 37 of 46 images harmed at avg16). Neither source falls as averaging
+  predicts.
+- **Per network** (test, A2 at raw): the U-Net's images go from 33.74 to 31.37 dB (−2.37), the structured network's (the
+  12 widefield images) from 31.76 to 25.96 (−5.80). The correlated-noise images lose most, consistent with Immerkær
+  underestimating correlated noise; σ²_n wasn't recorded per network, so that remains an explanation, not a measurement.
+- **Trust map: not shipped** <!-- q3-trust: not-shipped -->. τ = 0.905 kept the raw false flags inside the cap (39, 195
+  and 245 of 3,072 tiles for A1–A3: 1.3%, 6.3%, 8.0%), but it caught at most 18.9% of a failing path's harmed tiles (A3 at
+  avg16, 432 of 2,286; A1 at avg4, 0 of 702), far from 80%. N2's weight is already high on raw tiles, so their 90th
+  percentile leaves no room above it to tell harmed tiles apart.
+- **Disclosed:** the pre-registration was silent on a frame N1 can't calibrate; the code excludes such an arm from
+  selection (the conservative reading, stated in `7207df3` before the run). It never applied: N1 calibrated all 874
+  validation frame-path pairs. Validation ran on its own first; then the full gate set ran and the code was pushed; then
+  the test ran once. Gate 45 recomputes the selection, the bars, the verdict and the trust readout from these blocks,
+  checks each path's unblended mean and rule against part A's recorded blocks (they match), and, with the data and part A's
+  models, reproduces every block.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
