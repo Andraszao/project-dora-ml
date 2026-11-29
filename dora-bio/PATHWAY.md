@@ -309,8 +309,8 @@ zstd-compressed, which DORA doesn't decode.
 | — | external | **A blind score, then the lab pilot.** One pre-registered submission per AI4Life board (MDC24 recommended first: it scores what DORA ships; CIDC25 once a temporal mode passes its guards), recipe and success bar fixed before upload, no tuning on leaderboard feedback; then pilot outreach with the 41b app | the owner uploads from their account. MDC24: [pre-registered](#blind-submission-pre-registration-ai4life-mdc24) 2026-11-29 (DORA's default, one shot per board, bar: the best published CAREamics entry − 0.3 dB SI-PSNR) |
 | 45 ✅ | quality | **Q3: a per-pixel posterior blend** (do no harm on cleaner inputs; owner order 2026-11-29: first after brick 44 and the submission): the Noise2Void output leans back toward the input wherever it disagrees with it by more than noise explains, so clean and bright pixels keep their own information without a threshold; the same blend weight, per tile, is the report's trust map | [pre-registered](#q3-pre-registration-a-per-pixel-posterior-blend): chosen on FMD's validation plan; on test_mix every Part A path must pass Part A's rule at every level, at most 0.05 dB lost at raw. **Done 2026-11-29** ([results](docs/RESULTS.md#quality-pass-q3-a-per-pixel-posterior-blend-gate-45)): **not adopted**. Validation chose N2,k9,smooth (the frame's Immerkær σ², k = 9, smoothed; 9 of 19 cells). On test_mix it does no harm on any path at any level (0–1 of 48 harmed; avg16 A2 35.81 → 40.40 dB, input 39.70), but costs 2.36–3.22 dB at raw and 1.12–1.94 at avg2, so bar 2 fails on all four paths: Immerkær's σ² is too small on noisy frames, so the output keeps much of the noise; NoiseCalibration's (N1) is too large on clean ones, so it blends too little. The trust map isn't shipped either: raw false flags 1.3–8.0% (cap 10%), harmed tiles caught at most 18.9% (bar 80%) |
 | **Stage 2, continued** | | **Better blind spots and frame pairs** | |
-| 46 | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file |
-| 47 | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse |
+| 46 | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29 |
+| 47 | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29 ("45" there is brick 46 since the renumbering): MreB ≥ B0 + 0.10 dB with fidelity bounds, guards FMD raw, Tribolium and the BioSR+ pits |
 | 48 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged |
 | 49 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference |
 | 50 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered |
@@ -994,6 +994,57 @@ normalized σ²_n), tiled inference with the whole-frame blend equals whole-fram
 the blend switched off is bit for bit today's output; the recorded validation selection, guard, verdict and trust-map
 readout follow the rules above, computed from their own blocks; the shipped defaults follow the verdict; with the data
 and runs the blocks reproduce.
+
+### Bricks 46–47 pre-registration: N2V2's pieces and their ablation (Track B)
+
+Written 2026-11-29, before any of their code exists or anything below is run; the owner fixed the MreB bar, the fidelity
+tolerances, the stop-on-B0 rule, the BioSR+ pits as a third guard, the order-independent median and the reuse of
+structured-only runs the same day, before this was committed. Row 47's "to be pre-registered before 45's code is measured"
+predates the 2026-11-29 renumbering: it means brick 46's code.
+
+**Brick 46 (build): N2V2's two pieces** (Höck et al. 2022). DORA's U-Net already downsamples by 2 × 2 average pooling, a
+blurred pool, so N2V2's third change (max-blur pooling instead of max pooling) has nothing to replace here.
+- **Median replacement of masked pixels.** A plain blind spot's input value becomes the median of the other 24 pixels of
+  its 5 × 5 window; a structured one's, the median of the 12 pixels at |dx| + |dy| = 3 (just outside diamond-2). Sources
+  are read from the original, unreplaced patch, and only pixels that no blind spot in the patch hides count (pixels
+  outside the patch are left out; an even count takes the mean of the two middle values), so the result doesn't depend on
+  the order the blind spots are processed in, and no replacement carries a hidden pixel's value. A window with no
+  eligible pixel falls back to today's rule for that pixel. Today a plain blind spot copies a random neighbour within
+  radius 2, and a structured one a random pixel no footprint hides.
+- **A U-Net without the global residual and without the top (level-0) skip.** Without the residual the network predicts
+  the signal directly (denoised = net(x), not x − net(x)); the option lives in `NetConfig`, so inference, tiling, the
+  trainer's loss and Adapt to sample all follow it from one place. An untrained network without the residual outputs about
+  0 in normalized units, not about the input, so its untrained score is not comparable to the residual network's. Networks
+  with the option write weights format 6; formats 1–5 load, and are written, byte for byte as before.
+- **Gate 46:** finite-difference gradients for the option (unaligned shapes too); tiled = whole frame; FrameDenoiser,
+  TiledInference, the trainer and OnlineAdapter give the option's output with no residual subtraction; median replacement
+  never reads a pixel any footprint hides, doesn't depend on the order of blind spots, and is deterministic for a seed;
+  format 6 round-trips and older formats are unchanged.
+
+**Brick 47 (quality pass): the ablation.**
+- **Arms:** B0 the routed default as shipped; B1 median replacement in both routed networks; B2 the U-Net option (the
+  independent-noise network only; the structured dilated network has no skip and keeps its residual); B3 both.
+- **Data and budget:** brick 44 part B's sets, splits, protocols and budget (30 × 50 steps, batch 16, 64 px), seeds 2026,
+  2027 and 2028. B0 is part B's runs, reused. **MreB is primary.** **Guards:** FMD raw, Tribolium and the BioSR+ pits.
+  Reported: the nucleoid set and CARE 2D. On a set whose training images all route to the structured network (Tribolium),
+  B2's runs are B0's and B3's are B1's (the U-Net option can't reach them): each training log's routing line is checked,
+  and one such run per set is retrained to confirm it is bit-identical.
+- **Selection, validation only:** each set's validation split (the trainer's held-out images per seed; FMD's validation
+  plan), three-seed means. The chosen arm has the highest MreB mean among the arms that lose no more than 0.10 dB to B0 on
+  any guard. If B0 is chosen, nothing changes and the test splits are not used.
+- **Test bar** (once, the chosen arm against B0, three-seed means on the test splits):
+  1. MreB PSNR ≥ B0 + 0.10 dB (part B: DORA's seed sd on MreB 0.087 dB, so the three-seed mean is good to about ±0.05);
+  2. MreB fidelity (brick 32's `fidelity`, three-seed means): spots real (precision) at least B0's; spots found (recall)
+     at least B0's − 2.0 points; slope within ±0.05 of B0's; ratio error at most B0's + 0.5 points (row 47's "offset" read
+     as the ratio error, which `fidelity` reports);
+  3. Guards: FMD raw, Tribolium and the BioSR+ pits each at least B0 − 0.10 dB.
+  All three hold: the arm becomes `train --mode n2v`'s default (the app's training follows through `Pipeline`).
+  Otherwise nothing changes, and the numbers are recorded.
+- **Q28 readout (reported, not a gate):** the chosen arm's MreB three-seed mean against CAREamics N2V2's part B mean
+  (27.004 dB), with part B's interval (the wider of the two-level bootstrap and the seed-level t) and its 0.3 dB reading;
+  and each arm's untrained network on MreB (seed 2026), as row 47 asks.
+- **Gate 47:** the recorded selection follows the rule from its block; the test verdict follows bars 1–3 from their
+  blocks; `train --mode n2v`'s default follows the verdict; with the data and runs the blocks reproduce.
 
 ## Parking lot (deliberately not on the path)
 
