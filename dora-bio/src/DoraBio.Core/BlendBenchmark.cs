@@ -257,6 +257,59 @@ public static class BlendBenchmark
         return lines;
     }
 
+    /// <summary>
+    /// Post hoc, after Q3's verdict, on validation only (the Q3b note): for one image, the noise variance measured against FMD's
+    /// truth and N1's and N2's estimates of it, all in the input's normalized units, and the network the routed default sends
+    /// the image to. The truth averages 50 captures and an avgN input shares N of them, so the measured variance is
+    /// σ²(1/N − 1/50), not σ²/N: it reads low by σ²/50 at every level.
+    /// </summary>
+    /// <param name="noisy">The input, original units.</param>
+    /// <param name="clean">FMD's truth for it.</param>
+    /// <param name="routed">The routed default's result on the input (its output for N1, its routing for the network).</param>
+    public static (double Measured, double N1, double N2, string Network) NoiseReadout(GrayImage noisy, GrayImage clean, FrameResult routed)
+    {
+        var map = Normalization.FromPercentiles(noisy.Pixels);
+        var x = Normalization.Apply(noisy, map);
+        var truth = Normalization.Apply(clean, map);
+        var y = Normalization.Apply(routed.Output, map);
+        double ss = 0;
+        for (int i = 0; i < x.Length; i++) ss += (x.Pixels[i] - truth.Pixels[i]) * (double)(x.Pixels[i] - truth.Pixels[i]);
+        double n1;
+        try { n1 = MedianOf(PosteriorBlend.NoiseVariance(noisy, map, x, y, BlendNoise.Calibration).Select(v => (double)v)); }
+        catch (ArgumentException) { n1 = double.NaN; }
+        double n2 = PosteriorBlend.NoiseVariance(noisy, map, x, y, BlendNoise.Immerkaer)[0];
+        return (ss / x.Length, n1, n2, routed.UsedCorrelatedModel ? "structured" : "U-Net");
+    }
+
+    /// <summary>
+    /// The post-hoc readout's table (Q3b): per level, modality and network, the images, the median measured variance, and the
+    /// median ratio of N1's and N2's estimates to it; then each level's median measured variance against raw's.
+    /// </summary>
+    /// <param name="seed">The validation seed.</param>
+    /// <param name="rows">Per image: level, modality and <see cref="NoiseReadout"/>'s values.</param>
+    public static List<string> DescribeNoiseReadout(int seed, IReadOnlyList<(string Level, string Modality, double Measured, double N1, double N2, string Network)> rows)
+    {
+        var ic = CultureInfo.InvariantCulture;
+        var lines = new List<string>
+        {
+            string.Format(ic, "Q3b, post hoc after Q3's verdict (validation only, seed {0}): noise variance measured against FMD's truth (normalized units;", seed),
+            "an avgN input shares N of the truth's 50 captures, so this is sigma^2 (1/N - 1/50)) and N1's and N2's estimates over it (medians)",
+            string.Format(ic, "{0,-6} {1,-10} {2,-10} {3,6} {4,12} {5,9} {6,9}", "level", "modality", "network", "images", "measured", "N1/meas", "N2/meas"),
+        };
+        foreach (var level in rows.Select(r => r.Level).Distinct())
+            foreach (var g in rows.Where(r => r.Level == level).GroupBy(r => (r.Modality, r.Network)).OrderBy(g => g.Key.Modality, StringComparer.Ordinal).ThenBy(g => g.Key.Network, StringComparer.Ordinal))
+                lines.Add(string.Format(ic, "{0,-6} {1,-10} {2,-10} {3,6} {4,12:0.000e+00} {5,9:0.000} {6,9:0.000}", level, g.Key.Modality, g.Key.Network, g.Count(),
+                    MedianOf(g.Select(r => r.Measured)), MedianOf(g.Where(r => !double.IsNaN(r.N1)).Select(r => r.N1 / r.Measured)), MedianOf(g.Select(r => r.N2 / r.Measured))));
+        double raw = MedianOf(rows.Where(r => r.Level == "raw").Select(r => r.Measured));
+        lines.Add("measured variance against raw's (medians; averaging N captures with this truth predicts (1/N - 1/50) / (1 - 1/50)): " +
+            string.Join(", ", rows.Select(r => r.Level).Distinct().Select(l =>
+            {
+                int n = l == "raw" ? 1 : int.Parse(l[3..], ic);
+                return string.Format(ic, "{0} {1:0.000} (predicted {2:0.000})", l, MedianOf(rows.Where(r => r.Level == l).Select(r => r.Measured)) / raw, (1.0 / n - 1.0 / 50) / (1 - 1.0 / 50));
+            })));
+        return lines;
+    }
+
     private static double Psnr(float[] output, GrayImage clean)
     {
         var clipped = new float[output.Length];

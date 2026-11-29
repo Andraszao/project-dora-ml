@@ -137,6 +137,8 @@ public static class Program
                    Q3 (gate 45, pre-registered): part A's four paths with the posterior blend's eight arms on FMD's
                    validation plan at every level (never test_mix): the guard, every arm's cells, the chosen arm, and the
                    trust map's threshold. ({level} becomes avg2..avg16; a .correlated.bin beside it joins as the pair.)
+                   With --noise-readout instead (post hoc, the Q3b note): the noise variance against FMD's truth and
+                   N1's and N2's estimates of it, per level, modality and the network the routed default picks.
           blend-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own-pattern P]
                    --arm N2,k9,smooth --tau T
                    The chosen arm on one test_mix level: bars 1 and 2 per path, networks and modalities, the trust map.
@@ -851,6 +853,21 @@ public static class Program
             }
             return paths;
         }
+        if (o.Has("validation-seed") && o.Has("noise-readout"))
+        {
+            // Post hoc, after Q3's verdict (the Q3b note): the noise variance against FMD's truth and N1's and N2's estimates.
+            int seed = o.Int("validation-seed", 0);
+            var rows = new List<(string, string, double, double, double, string)>();
+            foreach (string l in FmdDataset.Levels)
+                foreach (var pair in FmdBenchmark.ValidationPlan(root, seed, [l]))
+                {
+                    var noisy = ImageLoader.Load(pair.NoisyPath);
+                    var (measured, n1, n2, network) = BlendBenchmark.NoiseReadout(noisy, ImageLoader.Load(pair.CleanPath), routed.Denoise(noisy));
+                    rows.Add((l, FmdBenchmark.ModalityOf(pair.GroupId.Split('/')[0]), measured, n1, n2, network));
+                }
+            foreach (string line in BlendBenchmark.DescribeNoiseReadout(seed, rows)) Console.WriteLine(line);
+            return 0;
+        }
         if (o.Has("validation-seed"))
         {
             int seed = o.Int("validation-seed", 0);
@@ -1506,7 +1523,7 @@ public static class Program
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-threshold",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
         "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tau", "threshold", "tile",

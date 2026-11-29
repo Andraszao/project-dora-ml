@@ -1890,6 +1890,44 @@ A4 default (avg16)     39.70     36.85    40.48   +0.78    1/48  yes  n/a  NO
   and 245 of 3,072 tiles for A1–A3: 1.3%, 6.3%, 8.0%), but it caught at most 18.9% of a failing path's harmed tiles (A3 at
   avg16, 432 of 2,286; A1 at avg4, 0 of 702), far from 80%. N2's weight is already high on raw tiles, so their 90th
   percentile leaves no room above it to tell harmed tiles apart.
+- **After the verdict (post hoc, the owner's request; validation only, test_mix untouched; nothing ships from it):** per level,
+  modality and the network the routed default picks, the noise variance measured against FMD's truth and N1's and N2's
+  estimates of it (`blend-eval --validation-seed 2026 --noise-readout`):
+
+<!-- q3-noise-readout -->
+```text
+Q3b, post hoc after Q3's verdict (validation only, seed 2026): noise variance measured against FMD's truth (normalized units;
+an avgN input shares N of the truth's 50 captures, so this is sigma^2 (1/N - 1/50)) and N1's and N2's estimates over it (medians)
+level  modality   network    images     measured   N1/meas   N2/meas
+raw    Confocal   U-Net          22    3.256e-03     0.701     0.589
+raw    TwoPhoton  U-Net           7    4.058e-03     0.754     0.785
+raw    WideField  structured     17    1.094e-02     0.871     0.080
+avg2   Confocal   U-Net          22    2.055e-03     0.712     0.561
+avg2   TwoPhoton  U-Net           7    2.283e-03     0.785     0.756
+avg2   WideField  structured     17    5.932e-03     0.841     0.086
+avg4   Confocal   U-Net          18    1.057e-03     0.630     0.529
+avg4   Confocal   structured      4    1.474e-03     1.744     0.595
+avg4   TwoPhoton  U-Net           7    1.336e-03     0.831     0.734
+avg4   WideField  structured     17    3.196e-03     0.970     0.098
+avg8   Confocal   U-Net          16    4.688e-04     0.673     0.442
+avg8   Confocal   structured      6    1.177e-03     2.281     0.526
+avg8   TwoPhoton  U-Net           7    9.461e-04     0.775     0.777
+avg8   WideField  structured     17    1.623e-03     1.131     0.122
+avg16  Confocal   U-Net          16    2.516e-04     0.580     0.427
+avg16  Confocal   structured      6    6.719e-04     3.647     0.570
+avg16  TwoPhoton  U-Net           5    2.175e-04     1.158     1.102
+avg16  TwoPhoton  structured      2    5.224e-04     4.909     1.317
+avg16  WideField  structured     17    7.102e-04     1.531     0.182
+measured variance against raw's (medians; averaging N captures with this truth predicts (1/N - 1/50) / (1 - 1/50)): raw 1.000 (predicted 1.000), avg2 0.685 (predicted 0.490), avg4 0.431 (predicted 0.235), avg8 0.264 (predicted 0.107), avg16 0.122 (predicted 0.043)
+```
+<!-- /q3-noise-readout -->
+
+  Immerkær (N2) reads low everywhere: about half the measured variance on confocal, three quarters on two-photon, and
+  0.08–0.18 on widefield, whose correlated noise its 3 × 3 Laplacian barely sees. NoiseCalibration (N1) reads low at raw
+  (0.70–0.87) and climbs with averaging, overestimating 1.7–4.9× on the images routed to the structured network at
+  avg4–avg16. The measured variance itself falls only to 0.122 of raw by avg16, where 16 of 50 shared captures predict
+  0.043, so at the clean levels it holds more than noise (FMD's captures bleach, brick 43) and its ratios there are upper
+  bounds on the estimators' bias. This goes to the backlog as Q3b; no estimator is built from it.
 - **Disclosed:** the pre-registration was silent on a frame N1 can't calibrate; the code excludes such an arm from
   selection (the conservative reading, stated in `7207df3` before the run). It never applied: N1 calibrated all 874
   validation frame-path pairs. Validation ran on its own first; then the full gate set ran and the code was pushed; then

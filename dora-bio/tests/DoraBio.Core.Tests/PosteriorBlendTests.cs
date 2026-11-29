@@ -128,6 +128,22 @@ public class PosteriorBlendTests
     }
 
     [Fact]
+    public void TheNoiseReadoutMeasuresAPlantedNoiseAgainstTheTruth()
+    {
+        // A smooth scene in sensor units with white noise of known σ: the variance measured against the truth equals σ²
+        // in the input's normalized units, and Immerkær (N2) reads it within 15% on a smooth scene.
+        var truth = Scene(160, 160);
+        var clean = new GrayImage(160, 160, truth.Pixels.Select(v => 1000 * v + 100).ToArray());
+        var noisy = AddNoise(clean, 20, seed: 8);
+        var map = Normalization.FromPercentiles(noisy.Pixels);
+        var (measured, _, n2, network) = BlendBenchmark.NoiseReadout(noisy, clean, new FrameResult(clean, null, false, null, 0, 0, null));
+        double planted = 20.0 * 20.0 / (map.Scale * (double)map.Scale);
+        Assert.InRange(measured / planted, 0.97, 1.03);
+        Assert.InRange(n2 / measured, 0.85, 1.15);
+        Assert.Equal("U-Net", network);
+    }
+
+    [Fact]
     public void TheBoxMeanMirrorsItsEdges()
     {
         var rng = new Random(1);

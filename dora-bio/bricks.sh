@@ -1365,7 +1365,8 @@ gate_45() {   # posterior-blend (quality pass Q3: the per-pixel posterior blend,
     for level in raw avg2 avg4 avg8 avg16; do
       reproduces "q3-test-$level" blend-eval "${common[@]}" --level "$level" --arm "$arm" --tau "$tau" || return 1
     done
-    echo ">> Q3's validation and test blocks reproduce"
+    reproduces q3-noise-readout blend-eval "${common[@]}" --validation-seed 2026 --noise-readout || return 1
+    echo ">> Q3's validation and test blocks and the post-hoc noise readout reproduce"
   else
     echo "Q3's reproduction skipped (needs data/fmd and part A's models)"
     return 77
