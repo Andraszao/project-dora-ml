@@ -72,6 +72,9 @@ tools/experiments/timelapse.sh   brick 40: the four time-lapse arms on DeepCAD-R
 tools/experiments/b44_*.sh       brick 44: harm (A, `HarmBenchmark.cs`, CLI `harm-eval`), seeds (B, `SeedBootstrap.cs`, CLI
                                `seed-bootstrap`), documented (C, CAREamics as its docs say), exam (D, single shot); the
                                `b44_*.py` readers write the recorded blocks gate 44 checks and reproduces
+tools/mdc24/                   the AI4Life-MDC24 blind submission (pre-registered in PATHWAY.md): train.sh (DORA's default on a
+                               board's noisy file), predict.sh (the container's entrypoint), Dockerfile, build.sh (image and
+                               archive), test_run.sh (the container without network, byte-identical to the executable outside it)
 docs/RESULTS.md                measured results on real microscope data (FMD), with reproducible blocks
 godot/                         Godot 4.5 .NET project (open THIS folder in Godot)
   DoraBio.Godot.csproj         Godot.NET.Sdk/4.5.1, ProjectReference → src/DoraBio.Core
@@ -233,6 +236,8 @@ tools/experiments/b44_seeds.sh                            # brick 44 B: seeds 20
 CAREAMICS_PYTHON=VENV/bin/python tools/experiments/b44_documented.sh   # brick 44 C: CAREamics as documented (~20 h CPU; resumable)
 python3 -I tools/experiments/b44_documented_reading.py runs/b44/documented runs/b44/seeds/scores runs/scoreboard \
   runs/b44/seeds/s2027 runs/b44/seeds/s2028                # part C's recorded block from its run files
+tools/fetch_ext.sh mdc24-hagen && tools/mdc24/train.sh hagen   # MDC24: DORA's default on one board (weights in runs/, never committed)
+tools/mdc24/build.sh hagen && tools/mdc24/test_run.sh hagen    # its container (needs a Docker daemon) and the offline check
 dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll seq-eval --stack LOW.tif --reference HIGH.tif --frames 1370-1669 --weights W.bin
 dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll fmd-noise --root data/fmd   # is the real noise pixel-independent?
 dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll diagnose --in IMAGE          # the same question, without ground truth
