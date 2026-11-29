@@ -275,29 +275,34 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   None of the v1 scripts, MNIST data or `.dat` weights are used. v1 weights are rejected by v2's loader.
 - **Isolation:** `dora-bio/.gdignore` stops v1's Godot project from importing it, and `dora-bio/godot/project.godot`
   is a separate Godot project. Open that folder, not the repo root, to run v2.
-- **Built brick by brick:** `cd dora-bio && ./bricks.sh` runs 44 ordered gates (scaffold → nn → data → io →
+- **Built brick by brick:** `cd dora-bio && ./bricks.sh` runs 45 ordered gates (scaffold → nn → data → io →
   inference → training → cli → godot-build → godot-smoke → ci-core → ci-godot → fmd-fetch → fmd-loader → fmd-eval →
   n2v-diagnostic → structured-mask → vst → calibration → pool-upsample → unet → unet-tiling → arch-eval → bench →
-  blocked-conv → perf-budget → q1-recipe → tiff-stack-write → q10-routing → cli-batch → q13-conditioning → ext-data → q18-ext-bench → quant-fidelity → q12-n2v-recipe → ext-data-2 → q2-n2v-stop → roofline-wide → q19-routed → scoreboard → temporal → timelapse-modes → pilot-core → app → pair-check) and stops at the first failure. Gates 11–13 check the real FMD dataset when `dora-bio/tools/fetch_fmd.sh` has
+  blocked-conv → perf-budget → q1-recipe → tiff-stack-write → q10-routing → cli-batch → q13-conditioning → ext-data → q18-ext-bench → quant-fidelity → q12-n2v-recipe → ext-data-2 → q2-n2v-stop → roofline-wide → q19-routed → scoreboard → temporal → timelapse-modes → pilot-core → app → pair-check → pre-pilot) and stops at the first failure. Gates 11–13 check the real FMD dataset when `dora-bio/tools/fetch_fmd.sh` has
   downloaded it (about 9 GB, gitignored); without it, their data checks report SKIPPED.
   CI (`.github/workflows/dora-bio.yml`) runs them all, with headless Godot, on PRs into `main`, pushes to `main`
   and manual runs (not on working-branch pushes or docs-only changes). Work on one brick at a time
   and commit only on green (rules in `dora-bio/CLAUDE.md`). In the cloud container the .NET 8 SDK comes from
   `apt install dotnet-sdk-8.0`. Gate 8 needs the Godot 4.5 .NET binary (`GODOT=…`), otherwise it is reported SKIPPED.
 - **Roadmap:** `dora-bio/PATHWAY.md` (phases P0–P10; P0–P5 done, P6 in progress). From brick 25 on, build bricks alternate with
-  pre-registered quality passes (backlog Q1–Q17 at the end of PATHWAY.md).
+  pre-registered quality passes (backlog Q1–Q28 at the end of PATHWAY.md).
 - **Real-data results:** `dora-bio/docs/RESULTS.md`. On FMD's 48 held-out images, supervised DORA scores 33.75 dB
   against 30.22 for a bilateral filter (34.73 with the U-Net, `--arch unet`; the dilated network stays the default). Plain Noise2Void fails on widefield, whose noise is correlated between
   pixels; two Noise2Void networks routed by DORA's own noise check reach 32.97 dB without any ground truth, and 33.24 dB
   with the U-Net for independent noise (Q19). Since Q20 that routed design is `train --mode n2v`'s default. Brick 38's
-  scoreboard puts that default within 0.3 dB of CAREamics' Noise2Void and N2V2 on all five scorable sets at the same CPU
-  budget, 1.76 dB ahead on FMD; by its pre-registered reading Noise2Noise comes before N2V2. A post-hoc check
+  scoreboard put that default within 0.3 dB of CAREamics' Noise2Void and N2V2 on all five scorable sets at the same CPU
+  budget with one seed, 1.76 dB ahead on FMD; with three seeds (brick 44) that holds as an interval on FMD (+1.45 dB) and
+  Tribolium only, the other sets unresolved and none behind; by brick 38's pre-registered reading Noise2Noise comes before N2V2. A post-hoc check
   (`dora-bio noise-residual`) showed why every Tribolium slice is routed to the structured network: its noise correlates
   0.75 between neighbouring rows. On real two-photon time-lapses (brick 40, DeepCAD-RT), skip-centre Noise2Noise won the
   pre-registered comparison (+0.71 / +1.24 dB over single-frame Noise2Void) but flickers frame to frame, so no
   time-lapse mode is a default (owner veto after post-hoc readouts, disclosed in RESULTS.md). Brick 43's two-capture check (`dora-bio pair-check`, no ground truth needed) failed its pre-registered FMD test, because
   FMD's repeated captures bleach and drift, so it ships with that notice and the app doesn't offer it; its Fiji macro
-  (`dora-bio/tools/fiji/`) is tested through a real ImageJ in CI.
+  (`dora-bio/tools/fiji/`) is tested through a real ImageJ in CI. Brick 44 (pre-pilot safety) found that every path a pilot
+  runs makes FMD's cleaner averaged frames worse and that no noise-level warning passed its bar (none ships; the README
+  says so); with CAREamics trained as its documentation says (11–14× DORA's time), MreB reads behind (−0.46 dB), the
+  nucleoid set competitive, and FMD, Tribolium and the pits couldn't run within 4 hours; the sealed BioSR+ microtubules
+  exam put DORA 3.16 dB ahead of CAREamics at the same budget.
 - **Rules, file map and gotchas:** `dora-bio/CLAUDE.md`. **Limitations:** `dora-bio/README.md`.
   The bundled sample and weights are **synthetic**. FMD data and FMD-trained weights are never committed.
   Every external dataset (licence, pins, whether it may train a shipped model) is in `dora-bio/tools/ext_manifest.json`;

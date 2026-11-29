@@ -1190,9 +1190,12 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
       || { echo ">> the warning failed its test bar, so it must not ship (pre-registered)"; return 1; }
   fi
   echo ">> part A: verdicts follow the rule at every level; the warning is $recorded, as its bar says"
-  # Parts B and D: each recorded reading from its own numbers (when recorded).
-  local bootstrap exam
-  bootstrap="$(recorded_block b44-seeds)"
+  # Parts B, C and D: each recorded reading from its own numbers.
+  local bootstrap exam documented
+  bootstrap="$(recorded_block b44-seeds)" documented="$(recorded_block b44-documented)" exam="$(recorded_block b44-exam)"
+  for b in b44-seeds b44-documented b44-exam; do
+    [[ -n "$(recorded_block "$b")" ]] || { echo ">> docs/RESULTS.md needs the $b block"; return 1; }
+  done
   if [[ -n "$bootstrap" ]]; then
     awk '/^set / { set = $2 } /^bootstrap / { s = $0; sub(/.*wider [-+0-9.]* \[/, "", s); sub(/\].*/, "", s); split(s, iv, ", ")
            r = (iv[1] + 0 >= -0.3 - 1e-9) ? "competitive" : (iv[2] + 0 < -0.3) ? "behind" : "unresolved"; want[set] = r }
@@ -1200,7 +1203,24 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
          END { exit bad }' <<< "$bootstrap" || { echo ">> part B's readings don't follow the rule"; return 1; }
     echo ">> part B: every set's reading follows the wider interval"
   fi
-  exam="$(recorded_block b44-exam)"
+  # Part C: a run finished its 100 epochs or was stopped by the 4-hour rule (projected past 4 h, scored at the cutoff); a
+  # set with a stopped run isn't read; CARE 2D is reported, not read (Q20); any other set reads competitive when
+  # DORA - better documented variant >= -0.3 dB and behind below. All six sets need a reading.
+  awk '/^[a-z0-9-]+ +N2V2? +[0-9]+ / { run = $1 " " $2
+         if ($3 == 100) { if ($8 != "run" || $NF == "cutoff") { print "run " run ": 100 epochs but marked stopped"; bad = 1 } }
+         else { stopped[$1] = 1
+                if ($8 + 0 <= 4 || $9 != "h" || $NF != "cutoff") { print "run " run ": stopped at " $3 " epochs without a projection past 4 h scored at cutoff"; bad = 1 } } }
+       /^set / { set = $2; sub(/:$/, "", set); gap = "" }
+       /^documented .*DORA - N2V2? = / { gap = $(NF - 1) }
+       /^reading: / { n++; r = substr($0, 10)
+         if (set in stopped) want = (r ~ /^not run as documented \(projected .*\), not read$/) ? r : "not run as documented (...), not read"
+         else if (set == "zerocost-care2d") want = "reported, not read (Q20)"
+         else if (gap == "") want = "a DORA - better line"
+         else want = (gap + 0 >= -0.3 - 1e-9) ? "competitive" : "behind"
+         if (r != want) { print "set " set ": recorded \"" r "\", its runs and the rule give \"" want "\""; bad = 1 } }
+       END { if (n != 6) { print n " readings, 6 needed"; bad = 1 } exit bad }' <<< "$documented" \
+    || { echo ">> part C's readings don't follow its runs and the rule"; return 1; }
+  echo ">> part C: every run is complete or stopped by the 4-hour rule, and every set's reading follows the rule"
   if [[ -n "$exam" ]]; then
     # "reading (brick 38's rule): competitive (DORA - N2V = +3.1648 dB)": the verdict is field 5, the gap the next to last.
     awk '/^reading / { gap = $(NF - 1); want = (gap + 0 >= -0.3 - 1e-9) ? "competitive" : "behind"
@@ -1242,7 +1262,15 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
       || { echo ">> part D's recorded block differs from its score files"; return 1; }
     echo ">> part D's block reproduces from its score files"
   fi
-  [[ $skipped -eq 0 && -n "$bootstrap" && -n "$exam" ]] || return 77
+  local documented_runs=(runs/b44/documented runs/b44/seeds/scores runs/scoreboard runs/b44/seeds/s2027 runs/b44/seeds/s2028)
+  if [[ -f runs/b44/documented/summary.txt && -d runs/b44/seeds/scores/s2028 ]]; then
+    [[ "$(python3 -I tools/experiments/b44_documented_reading.py "${documented_runs[@]}")" == "$documented" ]] \
+      || { echo ">> part C's recorded block differs from its run files"; return 1; }
+    echo ">> part C's block reproduces from its run files"
+  else
+    skipped=1
+  fi
+  [[ $skipped -eq 0 ]] || return 77
 }
 
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.

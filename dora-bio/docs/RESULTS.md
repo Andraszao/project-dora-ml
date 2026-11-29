@@ -687,6 +687,11 @@ CARE 2D is Q18's run (same script and protocol); everything else was run for thi
   references (and on CARE 2D), so no targeted quality pass is triggered. <!-- sb-next-pass: none --> CAREamics' N2V2
   beats its Noise2Void by 0.3 dB or more on one of the five (Tribolium, +0.49), not two, so **Noise2Noise from
   neighbouring frames goes first in brick 39**, ahead of N2V2. <!-- sb-next-brick: noise2noise -->
+- **Later (brick 44, added after its runs; this reading stands as recorded):** with three seeds (part B) the 0.3 dB
+  claim holds as an interval on FMD (+1.45 dB) and Tribolium only; MreB, the nucleoid set and the pits are unresolved,
+  and none reads behind. With CAREamics run as its documentation says (part C, seed 2026), MreB reads behind
+  (−0.46 dB) and the nucleoid set competitive (−0.18); FMD, Tribolium and the pits couldn't be run that way within
+  4 hours on this CPU. See [brick 44](#pre-pilot-safety-and-credibility-brick-44).
 - **FMD: DORA leads by 1.76 dB at this budget.** Most of it is widefield (31.76 against 27.20 and 28.06), whose
   correlated noise a plain blind spot can't remove; DORA routes those 12 images to its structured-blind-spot network.
   DORA is also ahead on confocal (+0.99) and two-photon (+0.63, both against N2V). This is a comparison at equal, small
@@ -1531,6 +1536,98 @@ biosr-ccps-2d          576    N2V     0.009    0.160     17.43       0.089      
 - **Owner decision (2026-11-29, after this readout): no quality pass before the blind submission.** By part B's rule
   none is required (no set reads behind), and chasing MreB's −0.27 dB on five images first would undercut the gate set
   in advance. Brick 44 finishes with part C, then the blind submission; EMA moves down the backlog (PATHWAY.md).
+
+### C. CAREamics as its documentation says
+
+Part B gave CAREamics DORA's budget. Part C runs it the way its documentation's multi-image 2D example does
+(`create_n2v_config(patch_size=(64, 64), batch_size=64, num_epochs=100)`, everything else at its defaults, so the
+steps per epoch come from the data; prediction tiled 128 with overlap 48), Noise2Void and N2V2 each its own run,
+CAREamics 0.3.5 on this 4-thread CPU, seed 2026 only, part B's sets and scoring. A run whose first epoch projected
+100 epochs past 4 hours stopped after it; its test score is the model's at that point, at cutoff and not read. Each
+set's reading is DORA's three-seed mean from part B minus the better documented variant, by part B's 0.3 dB rule
+without an interval. A measurement: nothing ships from it. `tools/experiments/b44_documented.sh` ran it;
+`tools/experiments/b44_documented_reading.py` wrote this block from its timing and score files, part B's score files
+and DORA's training logs:
+
+<!-- b44-documented -->
+```text
+part C: CAREamics 0.3.5 as documented (BSD68 example: patch 64, batch 64, 100 epochs, steps per epoch from the
+data; prediction tiled 128, overlap 48), seed 2026, this CPU; a run whose first epoch projects 100 epochs past
+4 h stops after it, and its score is at cutoff, not as documented, and not read
+set                  run   epochs  train s epoch 1 s median 2+  ratio 100 epochs  PSNR dB
+deepbacs-nucleoid    N2V      100   2074.0      28.2      20.4   1.38        run  34.5958
+deepbacs-nucleoid    N2V2     100   1906.8      23.8      18.9   1.26        run  34.7720
+deepbacs-mreb        N2V      100   2509.6      28.2      25.0   1.13        run  27.1488
+deepbacs-mreb        N2V2     100   2177.8      24.1      21.7   1.11        run  27.2031
+zerocost-care2d      N2V      100   6175.7      86.9      60.8   1.43        run  19.2936
+zerocost-care2d      N2V2     100   7268.5      81.8      71.7   1.14        run  19.3135
+fmd                  N2V        1    766.4     754.2         -      -     21.0 h  31.1699 at cutoff
+fmd                  N2V2       1    827.6     815.8         -      -     22.7 h  29.9976 at cutoff
+biosr-ccps-2d        N2V        1   1371.5    1350.4         -      -     37.5 h  28.8596 at cutoff
+biosr-ccps-2d        N2V2       1   1319.1    1298.2         -      -     36.1 h  29.1077 at cutoff
+mdc25-tribolium-2d   N2V        1    572.1     439.5         -      -     12.2 h  17.7788 at cutoff
+mdc25-tribolium-2d   N2V2       1    543.7     411.6         -      -     11.4 h  18.1412 at cutoff
+
+per set: DORA's three-seed mean (part B's score files) - the better documented variant; competitive at -0.3 dB
+or more, behind below, no interval
+set deepbacs-nucleoid: 2 test images; DORA 34.5933 (seed 2026: 34.4197)
+training: DORA 173 s (three-seed mean); documented N2V 2074 s (12.0x), N2V2 1907 s (11.0x)
+documented N2V 34.5958, N2V2 34.7720; better: N2V2; DORA - N2V2 = -0.1787 dB
+reading: competitive
+set deepbacs-mreb: 5 test images; DORA 26.7384 (seed 2026: 26.7967)
+training: DORA 176 s (three-seed mean); documented N2V 2510 s (14.2x), N2V2 2178 s (12.4x)
+documented N2V 27.1488, N2V2 27.2031; better: N2V2; DORA - N2V2 = -0.4647 dB
+reading: behind
+set zerocost-care2d: 2 test images; DORA 19.1302 (seed 2026: 19.1208)
+training: DORA 155 s (three-seed mean); documented N2V 6176 s (39.9x), N2V2 7268 s (47.0x)
+documented N2V 19.2936, N2V2 19.3135; better: N2V2; DORA - N2V2 = -0.1833 dB
+reading: reported, not read (Q20)
+set fmd: 48 test images; DORA 33.3396 (seed 2026: 33.2439)
+training: DORA 334 s (three-seed mean); documented N2V 766 s (stopped after 1 epoch), N2V2 828 s (stopped after 1 epoch)
+documented N2V 31.1699 (at cutoff, 1 of 100 epochs), N2V2 29.9976 (at cutoff, 1 of 100 epochs)
+reading: not run as documented (projected N2V 21.0 h, N2V2 22.7 h), not read
+set biosr-ccps-2d: 576 test images; DORA 28.7243 (seed 2026: 28.8241)
+training: DORA 174 s (three-seed mean); documented N2V 1372 s (stopped after 1 epoch), N2V2 1319 s (stopped after 1 epoch)
+documented N2V 28.8596 (at cutoff, 1 of 100 epochs), N2V2 29.1077 (at cutoff, 1 of 100 epochs)
+reading: not run as documented (projected N2V 37.5 h, N2V2 36.1 h), not read
+set mdc25-tribolium-2d: 4000 test images; DORA 18.4844 (seed 2026: 18.3813)
+training: DORA 157 s (three-seed mean); documented N2V 572 s (stopped after 1 epoch), N2V2 544 s (stopped after 1 epoch)
+documented N2V 17.7788 (at cutoff, 1 of 100 epochs), N2V2 18.1412 (at cutoff, 1 of 100 epochs)
+reading: not run as documented (projected N2V 12.2 h, N2V2 11.4 h), not read
+```
+<!-- /b44-documented -->
+
+**Reading, by the pre-registered rule.**
+- **Two sets are read: the nucleoid set competitive (−0.18 dB), MreB behind (−0.46 dB).** Run as documented, N2V2 is
+  the better CAREamics variant on both, and on both it took 11–12 times DORA's training time (Noise2Void 12–14 times).
+- **MreB is behind under part C and unresolved under part B.** Part B, at DORA's budget with three seeds, put DORA
+  −0.27 dB behind N2V2 with the interval [−0.47, −0.06]. Here N2V2 run as documented scores 27.20 dB, +0.16 dB over
+  its own seed-2026 run at part B's budget (Noise2Void +0.14). CAREamics' N2V2 seeds spread 0.30 dB on MreB in part B
+  (sd 0.15), so one documented run's shift is within its seed spread. Whatever the shift is, it comes from the whole
+  documented recipe (batch 64, steps per epoch from the data, 100 epochs, tiled prediction), not from the longer
+  budget alone; part C changes them together. Both readings stand side by side; per the owner's decision (part B) no
+  quality pass comes before the blind submission, and part C ships nothing.
+- **The nucleoid set:** N2V2 as documented scores +0.19 dB over its part B seed-2026 run, Noise2Void −0.10 (part B's
+  N2V2 seed spread there: 0.45 dB).
+- **CARE 2D, reported, not read (Q20):** DORA − N2V2 = −0.18 dB. Neither variant does more than the noisy input
+  (19.28 dB): Noise2Void +0.015, N2V2 +0.035. Against part B's seed 2026, Noise2Void moved +0.004 dB and N2V2 −0.04.
+  These two runs took 40 and 47 times DORA's training time.
+- **FMD, the pits and Tribolium have no part C reading.** On all six of their runs the first epoch alone took
+  412–1,350 s, projecting 11.4–37.5 hours for 100 epochs, so each stopped after it. Their scores at the cutoff are
+  in the block and aren't read in either direction.
+- **Training times, as context.** DORA's are part B's and brick 38's runs (146–193 s per set, FMD 321–348 s), made in
+  other sessions of this kind of 4-thread container, so the ratios are approximate. For the completed runs, epoch 1
+  took 1.11–1.43 times the median of epochs 2–100 (warm-up included in epoch 1). Between the variants: N2V2 trained
+  8% and 13% faster than Noise2Void on the two DeepBacs sets and 18% slower on CARE 2D; its first epoch was 8% slower
+  on FMD and 4% and 6% faster on the pits and Tribolium. One run each, measured, with no cause claimed.
+- **Disclosed: two runs restarted from scratch, none rerun that had a score.** The first runner was tied to a 2-hour
+  background task limit, which would have cut the longer runs, so once nucleoid Noise2Void was scored it was stopped
+  and the committed script relaunched as a detached process; the nucleoid N2V2 run it had begun seconds before started
+  again from the beginning. Later a container restart killed CARE 2D's Noise2Void run about 40 minutes into training;
+  the script (which reruns any run without a timing file from the start) was relaunched unchanged. The four finished
+  runs were untouched. Each recorded time covers one uninterrupted run. After the runs, the script's eval label was
+  changed to mark a run the 4-hour rule stopped (the six stopped runs' eval files in `runs/b44/documented/` carry the
+  old label; their `summary.txt` lines and this block always marked them).
 
 ### D. The sealed exam: BioSR+ microtubules
 

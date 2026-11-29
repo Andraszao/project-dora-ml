@@ -35,6 +35,11 @@ for d in "${SETS[@]}"; do
     fi
     if [[ ! -s "$f" || ! -s "$scores" ]]; then
       label="CAREamics 0.3.5 $v as documented (BSD68 example: patch 64, batch 64, 100 epochs), CPU, seed 2026"
+      # A run the 4-hour rule stopped is scored at the cutoff, and its eval file says so (added after part C's runs,
+      # whose six stopped runs' eval files carry the label above; summary.txt and the recorded block always said it).
+      if python3 -I -c 'import json, sys; sys.exit(0 if json.load(open(sys.argv[1]))["stopped_at_cap"] else 1)' "$run/timing.json"; then
+        label="$label; STOPPED by the 4-hour rule: at cutoff, not as documented"
+      fi
       if [[ "$d" == fmd-raw ]]; then
         "${CLI[@]}" fmd-eval --predictions "$run" --label "$label" --root data/fmd --precise --scores "$scores" > "$f.tmp"
       else
