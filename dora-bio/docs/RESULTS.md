@@ -1683,6 +1683,30 @@ prediction 3 (at least 2 dB above bilateral overall): held (+3.16 dB)
   `runs/b44/exam/` (`run1_fetch.log`, `run1_crash.log`). After scoring, the raw microtubules files were deleted too;
   the 2D export and the score files stay, and gate 44 re-derives this block from them.
 
+## The AI4Life-MDC24 blind submission
+
+Pre-registered in PATHWAY.md (`cbd0f5e`) before any MDC24 data was downloaded; the scripts and the container
+(`tools/mdc24/`, `9aa1ec1`) were committed and pushed before any board was trained. One upload per board, the owner's;
+the bar per board is the best published CAREamics entry − 0.3 dB SI-PSNR. Each board's record below is written before
+its score exists; the score is added once the leaderboard shows it.
+
+**Structured noise 1: Hagen et al.** (Zenodo 10925855, 79 uint16 images of 1024², pinned as `mdc24-hagen`; bar
+**30.5962**)
+- **Trained** 2026-11-29 by `tools/mdc24/train.sh hagen` in 331 s on this 4-thread CPU. The noise check called 4 of
+  the 79 training images correlated, so the routed default trained both networks: the U-Net (content hash
+  `sha256:c356e79b850cbf5c91b2e3a5bfbbdda56ec538fef965fd0b60cb4690c4e835fa`) and the structured-blind-spot dilated
+  network (`sha256:9f5c4676a5dc6e5b1fea21032b52aaef76e058b3b8d4cb9ef8fc6e5cd31ab7fa`). The challenge calls this board
+  structured noise; DORA's check sees mostly independent noise, and, as shipped, decides routing once per stack: on the
+  denoised stack it found 0 of 9 sampled planes correlated, so every plane went through the U-Net (the output's
+  Software tag records it). A post-hoc note, not a change: the recipe is fixed.
+- **Container:** `tools/mdc24/build.sh hagen` at `9aa1ec1`: image `sha256:f3fe3a979c559b74311be50dc92be443c9d278b656e9772aadd862f1be4ff216`
+  (279 MB), archive `dora-mdc24-hagen.tar.gz` (77,968,363 bytes, SHA-256
+  `fe2ca5860b946b87b07df51c3dec504ef1d9926271a6a02b6f5a128aeda177ab`). `tools/mdc24/test_run.sh hagen` passed: with no
+  network, a read-only input and a `/tmp` volume, it wrote `image-stack-denoised/noisy.tif` (IYX, 79 planes of 1024²,
+  float32, the input's resolution tags: ResolutionUnit 1, as the challenge's inputs carry), byte-identical to the
+  same executable run outside the container. 0.69 s per plane on this CPU, about 300 MB peak memory.
+- **Score:** not yet uploaded.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
