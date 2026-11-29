@@ -310,7 +310,7 @@ zstd-compressed, which DORA doesn't decode.
 | **Stage 2, continued** | | **Better blind spots and frame pairs** | |
 | 45 | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file |
 | 46 | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse |
-| 47 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged |
+| 47 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged |
 | 48 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference |
 | 49 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered |
 | **Stage 3** | | **Context: 3D and time** | |
@@ -854,6 +854,14 @@ rule).**
   manifest records this archive as 43 cells × 8 levels × 9 patterns (BioSR+, not the original BioSR's 55 × 9), so 8
   test cells; if it holds otherwise, the rule above applies to what it holds. If the pits' reader can't read the layout
   unchanged, the reader may be changed only to find the files, recorded in a dated note before any score is computed.
+
+**Owner decision 2026-11-29 (after part B's readout; nothing above is changed):** no quality pass before the blind
+submission. Part B's rule requires none (no set reads behind; MreB, the closest, is −0.27 dB on five images, unresolved),
+and chasing it first would undercut the gate set in advance. Brick 44 finishes with part C, then the blind submission.
+EMA weights (row 47) move down the backlog: part B's post-hoc split (docs/RESULTS.md) puts DORA's set-level seed sd at
+about 0.09 dB on FMD, Tribolium, the pits and MreB, and halving it would change no reading. After brick 44 and the
+submission, Q3's posterior blend (part A's harm from avg4 on) and the NAFNet blocks (Q17, rows 48–49) come first.
+Track B (rows 45–46) keeps its place until the owner says otherwise.
 
 ## Parking lot (deliberately not on the path)
 

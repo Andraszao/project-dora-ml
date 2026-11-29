@@ -1230,6 +1230,12 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
       dotnet "../../../$CLI_DLL" seed-bootstrap --set "$d" --dora "$(f dora "$d")" --n2v "$(f n2v "$d")" --n2v2 "$(f n2v2 "$d")"; done)"
     [[ "$fresh" == "$bootstrap" ]] || { echo ">> part B's recorded block differs from its score files:"; diff <(echo "$bootstrap") <(echo "$fresh") | head; return 1; }
     echo ">> part B's block reproduces from its score files"
+    local spread; spread="$(recorded_block b44-seed-spread)"
+    if [[ -n "$spread" ]]; then
+      [[ "$(python3 -I tools/experiments/b44_seed_spread.py runs/b44/seeds/scores)" == "$spread" ]] \
+        || { echo ">> part B's post-hoc seed-spread block differs from its score files"; return 1; }
+      echo ">> part B's post-hoc seed-spread block reproduces from its score files"
+    fi
   fi
   if [[ -n "$exam" && -f runs/b44/exam/scores_dora.tsv ]]; then
     [[ "$(python3 -I tools/experiments/b44_exam_reading.py runs/b44/exam/scores_dora.tsv runs/b44/exam/scores_n2v.tsv runs/b44/exam/scores_n2v2.tsv)" == "$exam" ]] \

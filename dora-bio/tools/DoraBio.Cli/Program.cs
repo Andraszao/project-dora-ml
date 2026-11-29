@@ -1001,14 +1001,21 @@ public static class Program
     /// <summary>
     /// <c>--scores FILE.tsv</c> (brick 44): every test image's PSNR, unrounded (round-trip digits), for the seed bootstrap;
     /// one header line, then image, noisy, bilateral, method, tab-separated, in the evaluation's image order.
+    /// Written to <c>FILE.tsv.tmp</c> beside the target and renamed over it once complete (added during brick 44, part B,
+    /// after a time limit stopped a scoring run): the rename stays in one directory, so on one file system, where it is
+    /// atomic, and a run stopped mid-write leaves no partial file under the final name for a resumed run to skip.
     /// </summary>
     private static void WriteScores(string path, IEnumerable<(string Image, double Noisy, double Bilateral, double Method)> rows)
     {
-        using var w = new StreamWriter(path);
-        w.WriteLine("image\tnoisy\tbilateral\tmethod");
-        foreach (var r in rows)
-            w.WriteLine(string.Join('\t', r.Image, r.Noisy.ToString("R", CultureInfo.InvariantCulture),
-                r.Bilateral.ToString("R", CultureInfo.InvariantCulture), r.Method.ToString("R", CultureInfo.InvariantCulture)));
+        string temporary = path + ".tmp";
+        using (var w = new StreamWriter(temporary))
+        {
+            w.WriteLine("image\tnoisy\tbilateral\tmethod");
+            foreach (var r in rows)
+                w.WriteLine(string.Join('\t', r.Image, r.Noisy.ToString("R", CultureInfo.InvariantCulture),
+                    r.Bilateral.ToString("R", CultureInfo.InvariantCulture), r.Method.ToString("R", CultureInfo.InvariantCulture)));
+        }
+        File.Move(temporary, path, overwrite: true);
     }
 
     /// <summary>

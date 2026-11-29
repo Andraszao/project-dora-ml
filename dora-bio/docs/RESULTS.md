@@ -1401,6 +1401,137 @@ clean-input warning (σ < 0.01507): fires on 20/48 images at this level
   untouched it shares part of its noise with its reference (16 of 50 at avg16) and scores a little higher than an
   independent capture would. The 0.1 dB bar stays as written; at avg16 the harm is large enough not to hinge on it.
 
+### B. The scoreboard with three seeds
+
+Brick 38's sets, splits, protocols and budget (30 × 50 steps, batch 16, 64 px patches) for DORA's default and CAREamics
+0.3.5 Noise2Void and N2V2. Seed 2026 is brick 38's own runs (and Q18's Noise2Void on MreB, nucleoid and CARE 2D);
+`tools/experiments/b44_seeds.sh` trained every run again with seeds 2027 and 2028 and wrote each run's per-image PSNRs
+unrounded (`--scores`). All 54 score files (3 seeds × 3 methods × 6 sets) were checked complete before reading: a
+header, exactly the set's test count (48, 5, 2, 2, 4,000, 576), four finite numbers per row, and the same images for
+every method and seed. Per set, `dora-bio seed-bootstrap` gives the two-level paired bootstrap (seeds, then images, with
+replacement; 10,000 resamples, generator seed 44) and the amendment's seed-level t interval (2 degrees of freedom); the
+reading uses the wider of the two: competitive when its lower end is at least −0.3 dB, behind when its upper end is
+below −0.3 dB, unresolved otherwise.
+
+<!-- b44-seeds -->
+```text
+set fmd: 48 test images, 3 seeds; DORA 33.340, CAREamics N2V 31.552, N2V2 31.886 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: +1.806 +1.096 +1.459 (min +1.096, max +1.806)
+bootstrap +1.453 [+0.919, +2.038]; seed t +1.453 [+0.571, +2.336]; wider +1.453 [+0.571, +2.336]
+reading: competitive
+set deepbacs-mreb: 5 test images, 3 seeds; DORA 26.738, CAREamics N2V 26.894, N2V2 27.004 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: -0.245 -0.197 -0.355 (min -0.355, max -0.197)
+bootstrap -0.266 [-0.355, -0.190]; seed t -0.266 [-0.467, -0.064]; wider -0.266 [-0.467, -0.064]
+reading: unresolved
+set deepbacs-nucleoid: 2 test images, 3 seeds; DORA 34.593, CAREamics N2V 34.473, N2V2 34.533 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: -0.161 +0.091 +0.249 (min -0.161, max +0.249)
+bootstrap +0.060 [-0.161, +0.369]; seed t +0.060 [-0.454, +0.574]; wider +0.060 [-0.454, +0.574]
+reading: unresolved
+set zerocost-care2d: 2 test images, 3 seeds; DORA 19.130, CAREamics N2V 19.263, N2V2 19.348 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: -0.231 -0.227 -0.197 (min -0.231, max -0.197)
+bootstrap -0.218 [-0.244, -0.197]; seed t -0.218 [-0.264, -0.172]; wider -0.218 [-0.264, -0.172]
+reading: competitive
+set mdc25-tribolium-2d: 4000 test images, 3 seeds; DORA 18.484, CAREamics N2V 17.784, N2V2 18.233 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: +0.123 +0.230 +0.402 (min +0.123, max +0.402)
+bootstrap +0.252 [+0.127, +0.399]; seed t +0.252 [-0.098, +0.602]; wider +0.252 [-0.098, +0.602]
+reading: competitive
+set biosr-ccps-2d: 576 test images, 3 seeds; DORA 28.724, CAREamics N2V 28.555, N2V2 27.720 dB (means over seeds and images); better: N2V
+per-seed DORA − N2V: -0.064 +0.476 +0.096 (min -0.064, max +0.476)
+bootstrap +0.169 [-0.056, +0.473]; seed t +0.169 [-0.518, +0.857]; wider +0.169 [-0.518, +0.857]
+reading: unresolved
+```
+<!-- /b44-seeds -->
+
+**Reading, by the pre-registered rule.**
+- **No set reads behind, so the rule puts no quality pass ahead of the next build brick.** FMD reads competitive with
+  room to spare (DORA − N2V2 +1.45 dB, wider interval [+0.57, +2.34]), and so does Tribolium (+0.25 [−0.10, +0.60]).
+  CARE 2D reads competitive too, but is reported, not read (Q20): DORA trails N2V2 there by 0.22 dB on every seed, on
+  two images.
+- **Three sets are unresolved.** The five-image MreB set and the two-image nucleoid set were expected to be. The
+  576-image BioSR+ pits set wasn't: on the bootstrap alone it would read competitive ([−0.06, +0.47]), but its per-seed
+  differences run from −0.06 to +0.48 dB, so the seed t interval (the amendment's) widens it to [−0.52, +0.86].
+- **MreB is the closest to the line.** DORA is behind N2V2 there on every seed (−0.245, −0.197 and −0.355 dB for seeds
+  2026–2028; mean −0.27), and the upper end of its interval (−0.06) is below zero. It is shown neither competitive nor behind.
+- **Against brick 38's single seed:** brick 38 read all five scorable sets competitive with seed 2026 alone, and FMD's
+  lead was +1.76 dB; on three seeds FMD's lead is +1.45 dB, and the 0.3 dB claim holds as an interval on FMD and
+  Tribolium only (and on CARE 2D, which isn't read).
+- **Disclosed: two interruptions, nothing rerun that had a score.** A container restart stopped seed 2027's N2V2 run on
+  Tribolium while it trained. Its partial outputs were deleted, and it ran again from the start with the full budget
+  (30 × 50 steps, 390 s). Later the scoring step hit a 2-hour background time limit before it had written seed 2027's
+  N2V2 pits file. The committed script was run again unchanged; it skips only finished files. Before that rerun, the
+  score writer was made atomic: it writes `FILE.tsv.tmp` beside the target and renames it over the target once
+  complete, so a stopped run can't leave a partial file under the final name. The 35 files written before the change
+  were checked like the rest. The new seeds' prediction TIFFs were deleted once every score file existed; seed 2026's
+  stay, because gate 38 re-scores them. Gate 44 re-derives the block above from the 54 score files.
+
+**Post hoc (the owner's question, asked before the runs finished): whose seeds widen the intervals?**
+`tools/experiments/b44_seed_spread.py` gives each method's mean per seed from the same score files, then (the
+owner's follow-up) splits each set's standard error of DORA − better CAREamics into its image part (the
+seed-averaged per-image differences, sd / √n) and its seed part (the three per-seed mean differences, sd / √3):
+
+<!-- b44-seed-spread -->
+```text
+post-hoc: each method's mean PSNR per seed (2026 / 2027 / 2028), its spread and sd over the seeds (dB)
+set                  method     2026     2027     2028  spread     sd
+fmd                  DORA     33.244   33.348   33.427   0.183  0.092
+fmd                  N2V      31.482   31.604   31.570   0.122  0.063
+fmd                  N2V2     31.438   32.252   31.969   0.814  0.413
+deepbacs-mreb        DORA     26.797   26.639   26.780   0.158  0.087
+deepbacs-mreb        N2V      27.007   26.590   27.086   0.495  0.266
+deepbacs-mreb        N2V2     27.041   26.836   27.135   0.299  0.153
+deepbacs-nucleoid    DORA     34.420   34.828   34.532   0.408  0.211
+deepbacs-nucleoid    N2V      34.695   34.614   34.111   0.584  0.316
+deepbacs-nucleoid    N2V2     34.581   34.737   34.283   0.453  0.230
+zerocost-care2d      DORA     19.121   19.147   19.123   0.026  0.015
+zerocost-care2d      N2V      19.290   19.237   19.263   0.053  0.026
+zerocost-care2d      N2V2     19.352   19.374   19.320   0.054  0.027
+mdc25-tribolium-2d   DORA     18.381   18.540   18.532   0.159  0.089
+mdc25-tribolium-2d   N2V      17.772   17.805   17.776   0.033  0.018
+mdc25-tribolium-2d   N2V2     18.259   18.310   18.130   0.180  0.093
+biosr-ccps-2d        DORA     28.824   28.693   28.655   0.169  0.089
+biosr-ccps-2d        N2V      28.888   28.218   28.559   0.670  0.335
+biosr-ccps-2d        N2V2     28.955   25.959   28.246   2.995  1.565
+
+post-hoc: DORA - better CAREamics, its standard error from the images and from the seeds; DORA's seed sd for
+the set's mean and for a single image (averaged over images) (dB)
+set                      n better SE images SE seeds seeds/img DORA sd set DORA sd image
+fmd                     48   N2V2     0.231    0.205      0.89       0.092         0.300
+deepbacs-mreb            5   N2V2     0.022    0.047      2.13       0.087         0.087
+deepbacs-nucleoid        2   N2V2     0.116    0.119      1.03       0.211         0.211
+zerocost-care2d          2   N2V2     0.005    0.011      2.26       0.015         0.015
+mdc25-tribolium-2d    4000   N2V2     0.009    0.081      8.69       0.089         0.127
+biosr-ccps-2d          576    N2V     0.009    0.160     17.43       0.089         0.093
+```
+<!-- /b44-seed-spread -->
+
+- **DORA's seeds are the steadier side.** On all six sets, DORA's seed sd is at most the better CAREamics variant's
+  (0.015–0.211 dB). On FMD it is 0.09 dB against N2V2's 0.41. On Tribolium (0.09 against 0.09) and the nucleoid set
+  (0.21 against 0.23) the two are about equal. An sd from three seeds is itself uncertain by a factor of several, so
+  read the ordering, not the values.
+- **On the pits, one CAREamics run sets the interval.** N2V2's seed-2027 run scored 25.96 dB against 28.96 and
+  28.25 for its other seeds. It is more than 1 dB below seed 2028 on 475 of the 576 test images, so the whole run is
+  low, not a few images. It trained its full budget normally (30 × 50 steps, 283 s, no errors in its log), after the
+  restart, not during it. Noise2Void's seed 2027 was its lowest too (28.22 dB). N2V2's low mean makes Noise2Void the
+  comparison there, and Noise2Void's own 0.67 dB spread sets the t interval. Seeds are part of the pre-registration, so
+  nothing was rerun.
+- **Where the width comes from.** On the two large sets, the seeds set it: the image part of the standard error is
+  0.009 dB on Tribolium and on the pits, its seed part 9 and 17 times that. On FMD the two are about equal (0.23 and
+  0.21). On the two large sets DORA's seed effect moves the whole set together: its sd is 0.09 dB for the set's mean
+  on both, against 0.09 (the pits) and 0.13 (Tribolium) for a single image. On FMD single images move 0.30 dB between
+  seeds and average out to 0.09 over 48 images. On the two-image sets the image part is small too, but it is an sd from one degree of
+  freedom: those intervals describe those two images, not other images of their kind.
+- **What this says about variance reduction on DORA's side (an exponential moving average of the weights, row 47):
+  little room.** DORA's set-level seed sd is at most 0.21 dB, and about 0.09 on FMD, Tribolium, the pits and MreB.
+  Halving it would move the seed part of the standard error from 0.16 to about 0.15 dB on the pits, where CAREamics'
+  Noise2Void seeds spread 0.67 dB, and from 0.08 to about 0.06 on Tribolium, and would change no reading. (That takes
+  DORA's and CAREamics' seed effects as independent: the same seed number drives unrelated generators in the two
+  tools, so the covariance three seeds show is chance.) The intervals
+  are wide because of the t multiplier at 2 degrees of freedom (4.303) and CAREamics' seed spread; more seeds would
+  narrow them, a steadier DORA hardly would.
+- **Owner decision (2026-11-29, after this readout): no quality pass before the blind submission.** By part B's rule
+  none is required (no set reads behind), and chasing MreB's −0.27 dB on five images first would undercut the gate set
+  in advance. Brick 44 finishes with part C, then the blind submission; EMA moves down the backlog (PATHWAY.md).
+
 ### D. The sealed exam: BioSR+ microtubules
 
 A set this project had never downloaded, fixed with its split, its scoring and three predictions before the download
