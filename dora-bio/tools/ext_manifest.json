@@ -62,6 +62,14 @@
       "files": [{"file": "noisy.tiff", "size": 2412483494, "md5": "8d99076940b3bbdeb869ac3fa29fc1b5", "sha256": null, "unpack": "file"}]
     },
     {
+      "name": "mdc24-hagen", "tier": "full", "licence": "CC-BY-4.0", "use": "train",
+      "doi": "10.5281/zenodo.10925855", "creators": "Guy M. Hagen, Justin Bendesky, Rosa Machado, Tram-Anh Nguyen, Tanmay Kumar, Jonathan Ventura",
+      "title": "AI4Life-MDC24 challenge data: Fluorescence Microscopy Datasets for Training Deep Neural Networks (structured noise)",
+      "citation": "Hagen et al., \"Fluorescence microscopy datasets for training deep neural networks\", GigaScience 10(5), giab032 (2021); AI4Life Microscopy Denoising Challenge 2024 (unsupervised)",
+      "content": "79 images from the paper's Data Set 4 with structured noise, noisy only (the challenge holds the references); one TIFF, uint16 1024x1024. The record's licence is CC BY 4.0 and it holds this one file (checked 2026-11-29)",
+      "files": [{"file": "noisy.tiff", "size": 165689212, "md5": "311f22614cb8b5a8fc92e00c568119ab", "sha256": "ff12ee5566f443d58976757c037ecef8bf53a00794fa822fe7bcd0dd776a9c0f", "unpack": "file"}]
+    },
+    {
       "name": "mdc25-tribolium", "tier": "full", "licence": "CC-BY-4.0", "use": "train",
       "doi": "10.5281/zenodo.15615943", "creators": "Martin Weigert, Uwe Schmidt, Tobias Boothe, et al.",
       "title": "AI4Life-MDC25 challenge data: Tribolium (supervised training set)",
@@ -172,6 +180,6 @@
      "reason": "the record is CC BY 4.0, but its file list gives per-file terms (CC BY-SA 4.0 for the OpenCell volumes, 'PI-confirmed redistribution' for several others), and its TIFFs are zstd-compressed, which DORA's reader doesn't decode"},
     {"name": "deepcad-rt-demo", "doi": null, "reason": "the DeepCAD-RT demo data is GPL-licensed"},
     {"name": "hagen-structured-noise", "doi": null,
-     "reason": "Convallaria, mouse actin and mouse nuclei (the 2024 challenge's structured-noise sets): no licence found yet"}
+     "reason": "Convallaria, mouse actin and mouse nuclei (structured-noise sets outside the challenge records): no licence found; the 2024 challenge's own structured-noise record is pinned as mdc24-hagen (CC BY 4.0)"}
   ]
 }

@@ -59,6 +59,8 @@ public static class ExtStacks
             [new("noisy.tiff", null, null, "ZYX", 1, 1001)]),
         new("mdc24-jump", "JUMP Cell Painting: 517 fields of view × 4 channels, added Gaussian noise, noisy only (float32 540²)",
             [new("noisy.tiff", null, null, "SCYX", 1, 2068)]),
+        new("mdc24-hagen", "Hagen et al. (structured noise): 79 images from the paper's Data Set 4, noisy only (uint16 1024²)",
+            [new("noisy.tiff", null, null, "SYX", 1, 79)]),
         new("mdc25-tribolium", "Tribolium: 15,500 paired 3D patches of 16 × 64² (float32)",
             [new("noisy/*.tif", "noisy/", "gt/", "ZYX", 15500, 15500L * 16)]),
         new("mdc25-planaria", "Planaria: 17,900 paired 3D patches of 16 × 64² and 45 paired volumes",
