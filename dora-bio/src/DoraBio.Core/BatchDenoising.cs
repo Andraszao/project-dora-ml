@@ -34,7 +34,7 @@ public sealed class FrameDenoiser
     {
         (Net, CorrelatedNet, Stabilize, TileCore) = (net, correlatedNet, stabilize, tileCore);
         if (correlatedNet is not null && (correlatedNet.Config.InputFrames != net.Config.InputFrames
-            || correlatedNet.Config.ResidualBase != net.Config.ResidualBase))
+            || correlatedNet.Config.SkipsCentre != net.Config.SkipsCentre))   // whether either predicts the signal doesn't matter (brick 46)
             throw new ArgumentException("Both models of a routed pair must take the same frames.");
         if (stabilize && net.Config.WindowFrames > 1)
             throw new ArgumentException("Variance stabilization works with single-frame models only.");

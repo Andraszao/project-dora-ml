@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -74,6 +74,7 @@ CHECKS=(
   "two-capture check (pre-registered, commit f9f148c): unbiased with honest sub-lattice error bars and paired differences on synthetic pairs, sub-pixel shift found, every guard fires or refuses; the recorded FMD verdict follows its own counts and the rules, the printed notice and the app follow the verdict; pair-check end to end; the Fiji macro round-trips an ImageJ hyperstack through a pinned ImageJ (tools/fetch_imagej.sh; REQUIRE_IMAGEJ=1 makes it mandatory); with FMD + runs the block reproduces"
   "pre-pilot safety (pre-registered, b96339a + amendment 1ac962c): the harm and brightness bookkeeping, the validation-only warning threshold, the two-level bootstrap with the seed-level t interval, the exam split; every recorded part A, B and D reading recomputed from its own numbers by the pre-registered rules, a failed warning never shipped; with data + runs/b44 the part A blocks and the B and D readings reproduce"
   "posterior blend (quality pass Q3, pre-registered, 0bb414b): the weight stays near 0 on pure noise and goes to 1 without noise, N1 in the input's own units, tiled inference + whole-frame blend = whole frame, the trust threshold and the bars as written; the recorded selection, guard, verdict and trust readout recomputed from their blocks; the shipped defaults follow them; with data + runs/b44 the blocks reproduce"
+  "N2V2's pieces (pre-registered, 5f18f10): without the residual the output is the network's own in Predict, tiling, the denoiser, the trainer's loss and Adapt to sample, with finite-difference gradients; without the top skip e₀ feeds only the pool; format 6 round-trips and formats 2-5 are unchanged; median replacement reads only pixels no blind spot hides, from the original patch, whatever the order, and the neighbour rule draws as before; both options train from the CLI with routing on, and the misuses are refused"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1373,6 +1374,36 @@ gate_45() {   # posterior-blend (quality pass Q3: the per-pixel posterior blend,
   fi
 }
 
+gate_46() {   # n2v2-pieces (brick 46: N2V2's pieces, pre-registered in PATHWAY.md, 5f18f10)
+  test_gate 46-n2v2-pieces || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/n2v2" code log info first
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 5 >/dev/null || return 1
+  first="$(ls "$t/data/noisy/"*.tif | head -1)"
+  # Both options train with routing still on (neither is a recipe option): the independent-noise network is N2V2's U-Net,
+  # written as format 6, with the replacement in its provenance, and it denoises.
+  log="$(dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --replacement median --n2v2-unet --out "$t/n2v2.bin" \
+         --epochs 1 --steps 2 --batch 2 --patch 32 2>&1)" || { echo "$log"; return 1; }
+  grep -q "routed Noise2Void" <<<"$log" || { echo ">> --replacement and --n2v2-unet must leave Noise2Void's routing on"; return 1; }
+  info="$(dotnet "$CLI_DLL" info --weights "$t/n2v2.bin")" || return 1
+  grep -q "no residual (predicts the signal), no top skip" <<<"$info" || { echo ">> info doesn't show N2V2's U-Net:"; echo "$info"; return 1; }
+  grep -q "median blind-spot replacement (N2V2)" <<<"$info" || { echo ">> the provenance doesn't name the median replacement"; return 1; }
+  [[ "$(od -An -tu2 -j8 -N2 "$t/n2v2.bin" | tr -d ' ')" == 6 ]] || { echo ">> N2V2's U-Net must be written as weights format 6"; return 1; }
+  dotnet "$CLI_DLL" denoise --weights "$t/n2v2.bin" --in "$first" --out "$t/n2v2.tif" >/dev/null || return 1
+  # Without them, nothing changes: the routed U-Net keeps its residual and top skip, in format 2.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --out "$t/plain.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  [[ "$(od -An -tu2 -j8 -N2 "$t/plain.bin" | tr -d ' ')" == 2 ]] || { echo ">> the default routed U-Net must still be weights format 2"; return 1; }
+  ! dotnet "$CLI_DLL" info --weights "$t/plain.bin" | grep -qE "no residual|no top skip|median" || { echo ">> the default picked up an N2V2 option"; return 1; }
+  # Refused: N2V2's U-Net on the dilated network, an unknown replacement, a replacement outside Noise2Void.
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch dilated --n2v2-unet --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --n2v2-unet on the dilated network must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --replacement mean --out "$t/y.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --replacement mean must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode supervised --replacement median --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --replacement outside Noise2Void must be refused: exit 2, got $code"; return 1; }
+  echo ">> N2V2's U-Net and median replacement train from the CLI with routing on, denoise, and the defaults are unchanged"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1507,6 +1538,16 @@ MUTATIONS=(
   '45|src/DoraBio.Core/BlendBenchmark.cs|return sorted[sorted.Length - allowed - 1];|return sorted[sorted.Length - allowed];'
   '45|docs/RESULTS.md|<!-- q3-verdict: not-adopted -->|<!-- q3-verdict: adopted -->'
   '45|docs/RESULTS.md|<!-- q3-trust: not-shipped -->|<!-- q3-trust: shipped -->'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.cs|            if (direct) { residual.CopyTo(output); return; }|'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.cs|gradResidual[i] = 2f * scale * m * diff;|gradResidual[i] = -2f * scale * m * diff;'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.UNet.cs|                MaskRelu(gOut, ws.Activations[Enc(l, 1)]);|                if (HasSkip(l)) MaskRelu(gOut, ws.Activations[Enc(l, 1)]);'
+  '46|src/DoraBio.Core/IO/WeightsFile.cs|: UsesN2v2Format(net.Config) ? N2v2Format|: false ? N2v2Format'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|if (lossMask[ny * size + nx] != 0f) continue;   // another blind spot: hidden, never a source|'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|if (hidden[ny * size + nx]) continue;   // under a footprint: never a source|'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|return n % 2 == 1 ? values[n / 2] : 0.5f * (values[n / 2 - 1] + values[n / 2]);|return values[n / 2];'
+  '46|src/DoraBio.Core/Training/ValidationSet.cs|                replacement: config.Replacement);|                replacement: BlindSpotReplacement.Neighbour);'
+  '46|src/DoraBio.Core/Training/RoutedNoise2Void.cs|return new(NoiseKind.Independent, n2v2UNet ? NetConfig.N2v2(unet) : unet,|return new(NoiseKind.Independent, unet,'
+  '46|tools/DoraBio.Cli/Program.cs|            N2v2Unet = o.Has("n2v2-unet"),|            N2v2Unet = false,'
 )
 
 self_test() {

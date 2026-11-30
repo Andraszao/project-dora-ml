@@ -65,7 +65,7 @@ public sealed class Trainer
         CheckFrames(trainImages.Concat(valImages));
         if (trainImages.Count == 0 || valImages.Count == 0) throw new ArgumentException("Training and validation images are both needed.");
         var rng = new Random(cfg.Seed);
-        var sampler = new PatchSampler(trainImages, cfg.PatchSize, cfg.Mode, cfg.MaskRatio, rng, cfg.Augmentation);
+        var sampler = new PatchSampler(trainImages, cfg.PatchSize, cfg.Mode, cfg.MaskRatio, rng, cfg.Augmentation, cfg.Replacement);
         var validation = new ValidationSet(valImages, cfg);
         var optimizer = new AdamOptimizer(_net.ParameterCount, cfg.LearningRate) { ClipNorm = cfg.GradientClipNorm };
         var targets = cfg.EnableProgressiveTargets && validation.HasClean

@@ -309,10 +309,17 @@ public static class Pipeline
             },
             PatchSize = r.Patch ?? 64,
             MaskRatio = (float)(r.MaskRatio ?? 0.02),
+            Replacement = (r.Replacement ?? "neighbour") switch
+            {
+                "neighbour" or "neighbor" => BlindSpotReplacement.Neighbour,
+                "median" => BlindSpotReplacement.Median,
+                var p => throw new ArgumentException($"Unknown --replacement '{p}' (use neighbour or median)."),
+            },
             LearningRate = (float)(r.LearningRate ?? 1e-3),
             Seed = r.Seed ?? 1234,
         };
         bool n2vMode = mode == TrainingMode.Noise2Void;
+        if (r.Replacement is not null && !n2vMode) throw new ArgumentException("--replacement is for Noise2Void's blind spots.");
         int patience = r.Patience ?? (n2vMode ? Recipes.DefaultN2v.Patience : 6);
         if (patience < 0) throw new ArgumentException("--patience must be 0 (never stop early) or more.");
         config = config with
@@ -344,6 +351,8 @@ public static class Pipeline
             string routedDescription = r.Describe ?? $"{dataset.Count} images from '{source}'";
             Log($"🔀 routed Noise2Void (Q20): independent noise → U-Net under rule C, correlated noise → dilated network with " +
                 $"structured blind spots; {config.MaxEpochs} epochs × {config.StepsPerEpoch} steps × batch {config.BatchSize} @ {config.PatchSize}px");
+            if (r.N2v2Unet) Log("🧩 N2V2's U-Net for the independent-noise network: no residual, no top skip");
+            if (config.Replacement == BlindSpotReplacement.Median) Log("🧩 median replacement of blind spots (N2V2) in both networks");
             var routedClock = Stopwatch.StartNew();
             var trained = RoutedNoise2Void.Train(dataset, config, r.Out, $"{routedDescription}; {TrainingRecord(config, route, dataset)}", r.Journey,
                 (kind, report) =>
@@ -351,7 +360,7 @@ public static class Pipeline
                     Log($"[{kind.ToString().ToLowerInvariant()}] {FormatEpoch(report)}");
                     onEpoch?.Invoke(kind, report);
                 },
-                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation);
+                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation, n2v2UNet: r.N2v2Unet);
             var models = trained.Select(t => new TrainedModel(t.Kind, t.WeightsPath, t.Images, t.Result, t.Kind == NoiseKind.Independent)).ToList();
             foreach (var t in models)
                 Log($"💾 {t.Kind.ToString()!.ToLowerInvariant()} noise: {t.Images} images, " +
@@ -393,6 +402,11 @@ public static class Pipeline
                 var c => throw new ArgumentException($"Unknown --condition '{c}' (use none or noise)."),
             };
             architecture = skipCentre ? NetConfig.SkipCentre(architecture) : architecture with { InputFrames = frames };
+            if (r.N2v2Unet)
+            {
+                if (architecture.Architecture != NetArchitecture.UNet) throw new ArgumentException("--n2v2-unet needs a U-Net (--arch unet).");
+                architecture = NetConfig.N2v2(architecture);
+            }
             architecture.Validate();
             net = DenoisingNet.Create(architecture, config.Seed);
         }
@@ -483,7 +497,9 @@ public static class Pipeline
     internal static string TrainingRecord(TrainerConfig c, string route, IReadOnlyList<ImagePair> data) =>
         string.Create(CultureInfo.InvariantCulture,
             $"trained by DORA {Version}: {c.Mode}, route {route}, up to {c.MaxEpochs} epochs × {c.StepsPerEpoch} steps × batch {c.BatchSize} " +
-            $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}, {c.Augmentation} augmentation, seed {c.Seed}; " +
+            $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}" +
+            $"{(c.Replacement == BlindSpotReplacement.Median ? ", median blind-spot replacement (N2V2)" : "")}" +
+            $", {c.Augmentation} augmentation, seed {c.Seed}; " +
             $"data {DataFingerprint(data)} ({data.Count} images)");
 
     /// <summary>

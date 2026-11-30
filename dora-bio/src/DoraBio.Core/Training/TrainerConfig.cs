@@ -89,6 +89,12 @@ public sealed record TrainerConfig
     /// </remarks>
     public float MaskRatio { get; init; } = 0.02f;
 
+    /// <summary>
+    /// What fills a blind spot in Noise2Void mode: a random neighbour (the default, as before brick 46) or N2V2's local
+    /// median (<see cref="BlindSpotReplacement.Median"/>). Training patches and the Noise2Void validation loss use the same.
+    /// </summary>
+    public BlindSpotReplacement Replacement { get; init; } = BlindSpotReplacement.Neighbour;
+
     /// <summary>Share of fields of view held out for validation (by FOV group; spatial split if there is only one).</summary>
     public double ValidationFraction { get; init; } = 0.2;
 

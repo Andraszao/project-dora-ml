@@ -31,6 +31,9 @@ public static class Program
                    [--condition none|noise]  (noise: tell the network each frame's noise level, FiLM; quality pass Q13)
                    [--init WEIGHTS.bin]   (fine-tune existing weights instead of starting fresh)
                    [--mask-ratio 0.02]    (Noise2Void: fraction of pixels hidden per patch)
+                   [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
+                   [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
+                    network only. Neither option turns routing off)
                    [--route auto|off] [--out-correlated FILE.bin]  (Noise2Void default since Q20: route each image by the noise
                     check to a U-Net (independent noise) or a structured-blind-spot network (correlated); a mixed set writes
                     two files, the second for denoise --weights-correlated. Any recipe option below means --route off)
@@ -324,6 +327,8 @@ public static class Program
             Augment = o.StringOrNull("augment"),
             Patch = o.IntOrNull("patch"),
             MaskRatio = o.DoubleOrNull("mask-ratio"),
+            Replacement = o.StringOrNull("replacement"),
+            N2v2Unet = o.Has("n2v2-unet"),
             LearningRate = o.DoubleOrNull("lr"),
             Seed = o.IntOrNull("seed"),
             Patience = o.IntOrNull("patience"),
@@ -1523,9 +1528,9 @@ public static class Program
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-readout", "noise-threshold",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
+        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tau", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };

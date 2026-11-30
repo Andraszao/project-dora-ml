@@ -21,7 +21,7 @@ public sealed record ModelInfo(NetConfig Config, string ModelVersion, string Pro
 /// Layout, little-endian:
 ///   "DORABIO\0"                         8-byte magic
 ///   u16      format version (2; 3 for a noise-conditioned network; 4 for a 3-frame network; 5 for a skip-centre network;
-///            format 1 is still read)
+///            6 for a network without the residual or the top skip; format 1 is still read)
 ///   string   model version, e.g. "2.0.0-bio"   (BinaryWriter length-prefixed UTF-8)
 ///   string   provenance: free text saying what the weights were trained on
 ///   i64      saved time, UTC ticks
@@ -31,19 +31,24 @@ public sealed record ModelInfo(NetConfig Config, string ModelVersion, string Pro
 ///   format 3 only: u8 conditioning (1 = noise level, FiLM), u16 generator hidden units (16)
 ///   format 4 only: u8 input frames (3; brick 39's spatiotemporal blind spot)
 ///   format 5 only: u8 input frames (2), u8 residual base (1 = the neighbours' mean; brick 40's skip-centre Noise2Noise)
+///   format 6 only: u8 residual base (0 = the frame itself, 2 = none), u8 top skip (0 = removed, 1 = kept); at least one
+///            of the two differs from the default (brick 46, N2V2's changes)
 ///   i32      parameter count, f32[parameter count] parameters
 ///   u32      CRC-32 of every preceding byte
 /// Format 1 is format 2 without the architecture byte, so it always describes a dilated network (the bundled model,
 /// and every file written before P4). Plain networks keep writing format 2, so their files are unchanged by Q13 and by
 /// brick 39 (single-frame networks never write format 4), and 3-frame networks keep writing format 4 after brick 40: format 5
 /// is written only when the residual base isn't the centre frame, so an older reader refuses such a file rather than
-/// loading it as a centre-frame network that would subtract its output from the wrong plane.
+/// loading it as a centre-frame network that would subtract its output from the wrong plane. Format 6 follows the same
+/// rule (brick 46): it is written only for a network without the residual or without the U-Net's top skip, so every
+/// earlier file, and every network written without those options, is byte for byte what it was, and an older reader
+/// refuses a format-6 file rather than subtracting a predicted signal from the input.
 /// </summary>
 public static class WeightsFile
 {
     /// <summary>Model version written into new files. Readers accept any "2.x" version.</summary>
     public const string ModelVersion = "2.0.0-bio";
-    private const ushort FormatVersion = 2, ConditionedFormat = 3, MultiFrameFormat = 4, ResidualBaseFormat = 5;
+    private const ushort FormatVersion = 2, ConditionedFormat = 3, MultiFrameFormat = 4, ResidualBaseFormat = 5, N2v2Format = 6;
     private static ReadOnlySpan<byte> Magic => "DORABIO\0"u8;
 
     /// <summary>Serializes the network to a stream (timestamped now).</summary>
@@ -91,7 +96,7 @@ public static class WeightsFile
         reader.ReadBytes(Magic.Length);
 
         ushort format = reader.ReadUInt16();
-        if (format is not (1 or FormatVersion or ConditionedFormat or MultiFrameFormat or ResidualBaseFormat)) throw new InvalidDataException($"Unsupported weights format version {format}.");
+        if (format is not (1 or FormatVersion or ConditionedFormat or MultiFrameFormat or ResidualBaseFormat or N2v2Format)) throw new InvalidDataException($"Unsupported weights format version {format}.");
 
         string modelVersion = reader.ReadString();
         if (!modelVersion.StartsWith("2.", StringComparison.Ordinal))
@@ -137,6 +142,17 @@ public static class WeightsFile
                 throw new InvalidDataException($"A format-5 weights file must name a residual base other than the centre frame; it says {(int)residualBase}.");
             config = config with { InputFrames = frames, ResidualBase = residualBase };
         }
+        if (format == N2v2Format)
+        {
+            var residualBase = (NetResidualBase)reader.ReadByte();
+            int topSkip = reader.ReadByte();
+            if (residualBase is not (NetResidualBase.CentreFrame or NetResidualBase.None))
+                throw new InvalidDataException($"A format-6 weights file names residual base {(int)residualBase}; it must be 0 (the frame) or 2 (none).");
+            if (topSkip is not (0 or 1)) throw new InvalidDataException($"A format-6 weights file says top skip {topSkip}; it must be 0 or 1.");
+            if (residualBase == NetResidualBase.CentreFrame && topSkip == 1)
+                throw new InvalidDataException("A format-6 weights file must remove the residual or the top skip; this one removes neither.");
+            config = config with { ResidualBase = residualBase, TopSkip = topSkip == 1 };
+        }
         try { config.Validate(); }
         catch (ArgumentException e) { throw new InvalidDataException($"Invalid architecture in weights file: {e.Message}"); }
 
@@ -161,6 +177,9 @@ public static class WeightsFile
     public static string ContentHash(DenoisingNet net) =>
         "sha256:" + Convert.ToHexString(SHA256.HashData(Serialize(net, "", DateTime.UnixEpoch))).ToLowerInvariant();
 
+    /// <summary>Format 6 (brick 46): a network without the residual or without the top skip.</summary>
+    private static bool UsesN2v2Format(NetConfig config) => config.PredictsSignal || !config.TopSkip;
+
     /// <summary>Builds the complete file contents, CRC included. Internal so tests can pin the timestamp.</summary>
     internal static byte[] Serialize(DenoisingNet net, string provenance, DateTime savedUtc)
     {
@@ -170,6 +189,7 @@ public static class WeightsFile
             writer.Write(Magic);
             writer.Write(net.Config.IsConditioned ? ConditionedFormat
                 : net.Config.SkipsCentre ? ResidualBaseFormat
+                : UsesN2v2Format(net.Config) ? N2v2Format
                 : net.Config.InputFrames > 1 ? MultiFrameFormat : FormatVersion);
             writer.Write(ModelVersion);
             writer.Write(provenance ?? "");
@@ -189,6 +209,11 @@ public static class WeightsFile
             }
             if (net.Config.InputFrames > 1) writer.Write((byte)net.Config.InputFrames);
             if (net.Config.SkipsCentre) writer.Write((byte)net.Config.ResidualBase);
+            if (UsesN2v2Format(net.Config))
+            {
+                writer.Write((byte)net.Config.ResidualBase);
+                writer.Write((byte)(net.Config.TopSkip ? 1 : 0));
+            }
             writer.Write(net.ParameterCount);
             foreach (float p in net.Parameters) writer.Write(p);
         }

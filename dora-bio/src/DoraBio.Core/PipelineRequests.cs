@@ -156,6 +156,19 @@ public sealed record TrainRequest
     /// <summary>Noise2Void mask ratio (default 0.02).</summary>
     public double? MaskRatio { get; init; }
 
+    /// <summary>
+    /// What fills a Noise2Void blind spot: neighbour (the default) or median (N2V2's, brick 46). Not a recipe option: with
+    /// routing it applies to both networks, and routing stays on.
+    /// </summary>
+    public string? Replacement { get; init; }
+
+    /// <summary>
+    /// N2V2's U-Net (brick 46): no global residual and no top skip. With routing it applies to the independent-noise
+    /// U-Net only (the correlated-noise dilated network has no skip and keeps its residual); without, the network must be a
+    /// U-Net. Not a recipe option, so routing stays on.
+    /// </summary>
+    public bool N2v2Unet { get; init; }
+
     /// <summary>Learning rate (default 1e-3).</summary>
     public double? LearningRate { get; init; }
 
