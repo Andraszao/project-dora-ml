@@ -34,6 +34,8 @@ public static class Program
                    [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
                    [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
                     network only. Neither option turns routing off)
+                   [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
+                    validated, checkpointed and saved on the average; both routed networks; routing stays on)
                    [--route auto|off] [--out-correlated FILE.bin]  (Noise2Void default since Q20: route each image by the noise
                     check to a U-Net (independent noise) or a structured-blind-spot network (correlated); a mixed set writes
                     two files, the second for denoise --weights-correlated. Any recipe option below means --route off)
@@ -80,7 +82,7 @@ public static class Program
                     for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
-                   |   info --default-n2v-pieces   (brick 47's defaults: unet=residual|n2v2 replacement=neighbour|median)
+                   |   info --default-n2v-pieces   (bricks 47-48's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
@@ -333,6 +335,7 @@ public static class Program
             Patch = o.IntOrNull("patch"),
             MaskRatio = o.DoubleOrNull("mask-ratio"),
             Replacement = o.StringOrNull("replacement"),
+            Ema = o.DoubleOrNull("ema"),
             N2v2Unet = o.Has("n2v2-unet") ? true : null,
             LearningRate = o.DoubleOrNull("lr"),
             Seed = o.IntOrNull("seed"),
@@ -1553,7 +1556,7 @@ public static class Program
         {
         "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
-        "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
+        "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",

@@ -321,6 +321,8 @@ public static class Pipeline
         bool n2vMode = mode == TrainingMode.Noise2Void;
         if (r.Replacement is not null && !n2vMode) throw new ArgumentException("--replacement is for Noise2Void's blind spots.");
         if (!n2vMode) config = config with { Replacement = BlindSpotReplacement.Neighbour };   // no blind spots to fill
+        if (r.Ema is { } ema && !(ema >= 0 && ema < 1)) throw new ArgumentException($"--ema must be at least 0 and below 1 (e.g. 0.99), not {ema}.");
+        config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };
         bool n2v2Unet = r.N2v2Unet ?? (n2vMode && Recipes.DefaultN2vUNet == "n2v2");
         int patience = r.Patience ?? (n2vMode ? Recipes.DefaultN2v.Patience : 6);
         if (patience < 0) throw new ArgumentException("--patience must be 0 (never stop early) or more.");
@@ -501,6 +503,7 @@ public static class Pipeline
             $"trained by DORA {Version}: {c.Mode}, route {route}, up to {c.MaxEpochs} epochs × {c.StepsPerEpoch} steps × batch {c.BatchSize} " +
             $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}" +
             $"{(c.Replacement == BlindSpotReplacement.Median ? ", median blind-spot replacement (N2V2)" : "")}" +
+            $"{(c.EmaDecay is { } d ? $", weight average (EMA) decay {d:0.####}, bias-corrected" : "")}" +
             $", {c.Augmentation} augmentation, seed {c.Seed}; " +
             $"data {DataFingerprint(data)} ({data.Count} images)");
 

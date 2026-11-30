@@ -73,6 +73,10 @@ public sealed class Trainer
             : null;
 
         var stepper = new BatchStepper(_net, cfg.BatchSize, cfg.PatchSize);
+        // Brick 48: with a weight average, each epoch is judged, checkpointed and kept on the averaged weights, while the
+        // optimizer goes on from the last step's (held in `live` during the epoch's evaluation).
+        var average = cfg.EmaDecay is { } decay ? new WeightAverage(_net.ParameterCount, decay) : null;
+        var live = average is null ? null : new float[_net.ParameterCount];
         var bestParameters = (float[])_net.Parameters.Clone();
         double bestScore = double.NegativeInfinity;
         int bestEpoch = 0, epochsSinceBest = 0;
@@ -83,14 +87,29 @@ public sealed class Trainer
         for (int epoch = 1; epoch <= cfg.MaxEpochs; epoch++)
         {
             // 1. Train: StepsPerEpoch mini-batch updates (cancellation is checked between steps).
+            if (average is not null && epoch > 1) Array.Copy(live!, _net.Parameters, live!.Length);   // back to the live weights
             double lossSum = 0;
             int steps = 0;
             for (; steps < cfg.StepsPerEpoch && !cancellation.IsCancellationRequested; steps++)
+            {
                 lossSum += stepper.Step(sampler, optimizer);
-            if (cancellation.IsCancellationRequested && steps == 0) { stopReason = "cancelled"; break; }
+                average?.Update(_net.Parameters);
+            }
+            if (cancellation.IsCancellationRequested && steps == 0)
+            {
+                if (average is { Steps: > 0 }) average.Average(_net.Parameters);   // leave the averaged weights, as each epoch did
+                stopReason = "cancelled";
+                break;
+            }
 
             // 2. Score on the fixed validation patches. With ground truth, PSNR is the score. Without it,
             //    the blind-spot loss is the only signal (negated so that higher is better in both cases).
+            //    With a weight average, the network holds the averaged weights from here to the end of the epoch.
+            if (average is not null)
+            {
+                Array.Copy(_net.Parameters, live!, live!.Length);
+                average.Average(_net.Parameters);
+            }
             var score = validation.Evaluate(_net);
             double primary = cfg.Selection == ValidationSignal.Loss ? -score.Loss : score.Psnr ?? -score.Loss;
             var events = new List<string>();

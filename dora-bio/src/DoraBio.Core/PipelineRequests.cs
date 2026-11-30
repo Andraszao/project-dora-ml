@@ -169,6 +169,13 @@ public sealed record TrainRequest
     /// </summary>
     public bool? N2v2Unet { get; init; }
 
+    /// <summary>
+    /// The decay of a bias-corrected moving average of the weights (brick 48), at least 0 and below 1; null:
+    /// <see cref="Recipes.DefaultEma"/> in Noise2Void, none otherwise. Not a recipe option: with routing it applies to both
+    /// networks, and routing stays on.
+    /// </summary>
+    public double? Ema { get; init; }
+
     /// <summary>Learning rate (default 1e-3).</summary>
     public double? LearningRate { get; init; }
 

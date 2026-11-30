@@ -40,8 +40,18 @@ public static class Recipes
     /// </summary>
     public static readonly string DefaultReplacement = "neighbour";
 
-    /// <summary>Brick 47's two defaults, as <c>info --default-n2v-pieces</c> prints them.</summary>
-    public static string DescribeN2vPieces() => $"unet={DefaultN2vUNet} replacement={DefaultReplacement}";
+    /// <summary>
+    /// <c>train --mode n2v</c>'s default <c>--ema</c> (brick 48; gate 48 checks it follows the recorded verdict): null, no
+    /// weight average, or the decay of the bias-corrected average (<see cref="Training.WeightAverage"/>).
+    /// </summary>
+    public static readonly float? DefaultEma = null;
+
+    /// <summary>
+    /// Bricks 47 and 48's defaults, as <c>info --default-n2v-pieces</c> prints them: "unet=… replacement=… ema=…" (ema "off"
+    /// or the decay).
+    /// </summary>
+    public static string DescribeN2vPieces() =>
+        $"unet={DefaultN2vUNet} replacement={DefaultReplacement} ema={(DefaultEma is { } d ? d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "off")}";
 
     /// <summary>What <see cref="DefaultN2vRoute"/> trains, as <c>info --default-n2v-route</c> prints it.</summary>
     public static string DescribeN2vRoute() => DefaultN2vRoute == "auto"

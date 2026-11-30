@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -76,6 +76,7 @@ CHECKS=(
   "posterior blend (quality pass Q3, pre-registered, 0bb414b): the weight stays near 0 on pure noise and goes to 1 without noise, N1 in the input's own units, tiled inference + whole-frame blend = whole frame, the trust threshold and the bars as written; the recorded selection, guard, verdict and trust readout recomputed from their blocks; the shipped defaults follow them; with data + runs/b44 the blocks reproduce"
   "N2V2's pieces (pre-registered, 5f18f10): without the residual the output is the network's own in Predict, tiling, the denoiser, the trainer's loss and Adapt to sample, with finite-difference gradients; without the top skip e₀ feeds only the pool; format 6 round-trips and formats 2-5 are unchanged; median replacement reads only pixels no blind spot hides, from the original patch, whatever the order, and the neighbour rule draws as before; both options train from the CLI with routing on, and the misuses are refused"
   "N2V2's ablation (pre-registered, 5f18f10): the recorded selection follows the rule from its block (means, guards, the chosen arm), the test block's bars and verdict follow its numbers, B0's test means are part B's, train --mode n2v's defaults follow the verdict; init writes the network routed training starts from; with data + runs/b47 every block reproduces and spot checks rescore to the same bits"
+  "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; train --mode n2v's defaults follow the recorded verdict (none yet: ema=off)"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1442,8 +1443,8 @@ gate_47() {   # n2v2-ablation (brick 47: N2V2's pieces against the routed defaul
       B3) want="unet=n2v2 replacement=median" ;;
     esac
   fi
-  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces)" == "$want" ]] \
-    || { echo ">> brick 47 is '$verdict' ($chosen), so the defaults must be '$want', not '$(dotnet "$CLI_DLL" info --default-n2v-pieces)'"; return 1; }
+  local pieces; pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1, $2 }')"   # brick 47's two fields
+  [[ "$pieces" == "$want" ]] || { echo ">> brick 47 is '$verdict' ($chosen), so the defaults must be '$want', not '$pieces'"; return 1; }
   echo ">> validation chose $chosen; test: $verdict; defaults: $want"
   # init: the untrained network routed training starts from, N2V2's with --n2v2-unet.
   local t="$LOG_DIR/b47" h1 h2 h3
@@ -1484,6 +1485,29 @@ gate_47() {   # n2v2-ablation (brick 47: N2V2's pieces against the routed defaul
   reproduces n2v2-untrained-residual ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$t/r.bin" --precise || return 1
   reproduces n2v2-untrained-n2v2 ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$t/n.bin" --precise || return 1
   echo ">> brick 47's blocks reproduce, and B2's spot checks rescore to the same bits"
+}
+
+gate_48() {   # ema (brick 48: a bias-corrected weight average, pre-registered in PATHWAY.md, de6c1bf)
+  test_gate 48-ema || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/ema" code info verdict want pieces
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 6 >/dev/null || return 1
+  # --ema trains with routing on, and the weights record it.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --ema 0.99 --out "$t/ema.bin" --epochs 2 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  info="$(dotnet "$CLI_DLL" info --weights "$t/ema.bin")" || return 1
+  grep -q "routed (Q20)" <<<"$info" || { echo ">> --ema must leave Noise2Void's routing on"; return 1; }
+  grep -q "weight average (EMA) decay 0.99, bias-corrected" <<<"$info" || { echo ">> the provenance doesn't record the average"; return 1; }
+  for bad in 1 -0.1 abc; do
+    code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --ema "$bad" --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+    [[ $code -eq 2 ]] || { echo ">> --ema $bad must be refused: exit 2, got $code"; return 1; }
+  done
+  # train --mode n2v's default follows the recorded verdict; until brick 48 is measured there is none, and the average is off.
+  verdict="$(sed -n 's/.*<!-- ema-verdict: \([a-z0-9.-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  want="ema=off"
+  [[ "$verdict" == adopted-* ]] && want="ema=${verdict#adopted-}"
+  pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $3 }')"
+  [[ "$pieces" == "$want" ]] || { echo ">> brick 48's verdict is '${verdict:-not recorded}', so the default must be '$want', not '$pieces'"; return 1; }
+  echo ">> --ema trains routed and is recorded; the default average: $pieces (verdict: ${verdict:-not yet measured})"
 }
 
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
@@ -1637,6 +1661,11 @@ MUTATIONS=(
   '47|tools/experiments/n2v2_check.awk|mean[s, arm] - mean[s, "B0"] < -0.10 - 1e-9) ok = 0|mean[s, arm] - mean[s, "B0"] < -5.0) ok = 0'
   '47|tools/DoraBio.Cli/Program.cs|        bool n2v2 = o.Has("n2v2-unet");|        bool n2v2 = false;'
   '47|src/DoraBio.Core/Training/RoutedNoise2Void.cs|var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet);|var recipe = Independent(new TrainerConfig { Seed = seed + 1 }, 1, n2v2UNet);'
+  '48|src/DoraBio.Core/Training/WeightAverage.cs|float scale = (float)(1.0 / (1.0 - Math.Pow(Decay, Steps)));|float scale = 1f;'
+  '48|src/DoraBio.Core/Training/Trainer.cs|                average?.Update(_net.Parameters);|'
+  '48|src/DoraBio.Core/Training/Trainer.cs|            if (average is not null && epoch > 1) Array.Copy(live!, _net.Parameters, live!.Length);   // back to the live weights|'
+  '48|src/DoraBio.Core/Pipeline.cs|config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };|config = config with { EmaDecay = null };'
+  '48|src/DoraBio.Core/Recipes.cs|public static readonly float? DefaultEma = null;|public static readonly float? DefaultEma = 0.99f;'
 )
 
 self_test() {
