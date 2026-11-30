@@ -311,7 +311,7 @@ zstd-compressed, which DORA doesn't decode.
 | **Stage 2, continued** | | **Better blind spots and frame pairs** | |
 | 46 ✅ | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29. **Done 2026-11-29** (gate 46): `train --replacement median` and `--n2v2-unet`, neither a recipe option, so routing stays on; weights format 6; the defaults draw, fill, predict and train bit for bit as at 5f18f10 (checked against a build of that commit). Two readings, disclosed: in a structured blind spot the **centre** takes the ring median and the rest of its footprint keeps today's rule (a random pixel no footprint hides); and Adapt to sample follows the network option but fills its blind spots by the neighbour rule, whatever the training used (to revisit only if brick 47 adopts median replacement) |
 | 47 ✅ | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29 ("45" there is brick 46 since the renumbering): MreB ≥ B0 + 0.10 dB with fidelity bounds, guards FMD raw, Tribolium and the BioSR+ pits. **Done 2026-11-30** ([results](docs/RESULTS.md#n2v2s-pieces-against-the-routed-default-bricks-4647)): **not adopted**. B0 reused (part B's runs retrain bit for bit). Validation chose B2, the U-Net without residual and top skip (MreB +0.59 dB, every guard ahead); median replacement broke the residual networks (B1 −2.8 to −4.0 dB where the U-Net serves; B3 lost 1.1 dB on FMD through the structured network). On test B2 gained 0.56 dB on MreB and 0.53 on FMD raw (pits +0.18), and spots real rose from 46.0% to 65.1%, but spots found fell 3.1 points (2.0 allowed) and the slope moved 0.91 → 1.01 (±0.05 allowed, toward 1.00), so bar 2 failed. Q28: B2 would read +0.29 dB ahead of CAREamics' N2V2 on MreB, competitive |
-| 48 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged |
+| 48 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged. [Pre-registered](#brick-48-pre-registration-ema-weights-quality-pass) 2026-11-30, with two arms (EMA on the shipped default, and on brick 47's B2) and decays 0.99 and 0.995. **Note, 2026-11-30 (owner):** the warmup above is replaced by bias-corrected averaging (ema_0 = 0, saved weights ema_t / (1 − d^t)): at 30 × 50 = 1,500 steps the warmup's decay would reach 0.99 only at step 890 and 0.995 never. Seed spread is reported beside the bars, not one of them: with three seeds its estimate is too noisy to decide adoption |
 | 49 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference |
 | 50 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered |
 | **Stage 3** | | **Context: 3D and time** | |
@@ -1045,6 +1045,57 @@ blurred pool, so N2V2's third change (max-blur pooling instead of max pooling) h
   and each arm's untrained network on MreB (seed 2026), as row 47 asks.
 - **Gate 47:** the recorded selection follows the rule from its block; the test verdict follows bars 1–3 from their
   blocks; `train --mode n2v`'s default follows the verdict; with the data and runs the blocks reproduce.
+
+### Brick 48 pre-registration: EMA weights (quality pass)
+
+Written 2026-11-30, before any of its code exists or anything below is run. The owner fixed on the same day, before this was
+committed: two arms (EMA on the shipped default, and on brick 47's B2), both decays, the fidelity bounds inside the
+validation selection, the slope bound's new form, bias-corrected averaging with the saved weights judged as averaged, and
+MreB as the primary set with the seed spread reported, not gated. **Disclosed:** arm E2
+exists because B2 (brick 47) gained on every PSNR number but failed the recall bound on MreB's *test* images; it is
+designed with that test result in view, so its selection runs on validation alone, with the same bounds the test applies.
+Row 48's warmup (β_t = min(β, (1 + t)/(10 + t))) is replaced by bias correction, which has no extra setting and leaves no
+trace of the random start (a dated note on row 48 records it).
+
+**The averaging (code).** After every optimizer step t = 1, 2, …: ema_t = d · ema_{t−1} + (1 − d) · w_t, ema_0 = 0. The
+weights evaluated and saved are ŵ_t = ema_t / (1 − d^t), computed only at an epoch's evaluation or at saving; a network of
+constant weights w gives ŵ_t = w (to rounding) at every t. It is a training option; the arms use it in `train --mode n2v`,
+on both routed networks. Validation, the best epoch, the plateau decay and patience (the dilated structured network) and
+the last epoch (the U-Net, rule C) are all judged on ŵ, the weights that are saved. Training without the option is bit for
+bit what it is today; with it, a seed still gives the same weights. Adapt to sample (the app's few-step `OnlineAdapter`)
+doesn't average, adopted or not.
+
+**Arms** (brick 44 part B's sets, splits, protocols, budget 30 × 50 steps, batch 16, 64 px, seeds 2026–2028):
+- E0: the routed default as shipped (brick 47's B0: part B's runs, reused).
+- E1(d): E0 with averaging, d ∈ {0.99, 0.995} (time constants 100 and 200 steps of the 1,500).
+- E2(d): brick 47's B2 (N2V2's U-Net on the independent-noise network) with averaging, same two d. On a set whose training
+  images all route to the structured network (Tribolium, CARE 2D), E2(d) is E1(d): each training log's routing line is
+  checked, and one such run per set is retrained to confirm it is bit-identical.
+
+**Selection, validation only** (each run's held-out training images; FMD's validation plan; three-seed means). An arm is
+eligible if, against E0:
+1. guards: FMD raw, Tribolium and the BioSR+ pits each at least E0 − 0.10 dB;
+2. MreB fidelity on its validation images (`fidelity --split validation`, three-seed means of the printed values): spots
+   real at least E0's; spots found at least E0's − 2.0 points; slope with |s − 1| ≤ |s_E0 − 1| + 0.05; ratio error at
+   most E0's + 0.5 points.
+The chosen arm has the highest MreB mean PSNR among the eligible arms and E0 (a tie goes to E0). If E0 is chosen, nothing
+changes and the test splits are not used.
+
+**Test bar** (once, the chosen arm against E0, three-seed means on the test splits; the same bar whichever arm, E1 or E2,
+validation chose):
+1. MreB PSNR ≥ E0 + 0.10 dB;
+2. MreB fidelity: the four bounds above, on the test images;
+3. guards: FMD raw, Tribolium and the BioSR+ pits each at least E0 − 0.10 dB.
+All three hold: the chosen arm becomes `train --mode n2v`'s default (averaging with its d; for an E2 arm, N2V2's U-Net too;
+`info --default-n2v-pieces` reports both). Otherwise nothing changes and the numbers are recorded.
+
+**Reported, not gates:** each arm's seed spread (the standard deviation of the three seeds' means, per set, validation and
+test), row 48's original aim; and, if the test runs, the chosen arm's MreB reading against CAREamics' N2V2 (part B's runs,
+part B's interval and 0.3 dB reading).
+
+**Gate 48:** the averaging's identities (constant weights; d = 0 is the last step's weights; off is today's training bit
+for bit; one seed, one result); the best epoch judged on the saved weights; the recorded selection, bars and verdict follow
+the rules from their blocks; the defaults follow the verdict; with the data and runs the blocks reproduce.
 
 ## Parking lot (deliberately not on the path)
 
