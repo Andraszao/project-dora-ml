@@ -76,7 +76,7 @@ CHECKS=(
   "posterior blend (quality pass Q3, pre-registered, 0bb414b): the weight stays near 0 on pure noise and goes to 1 without noise, N1 in the input's own units, tiled inference + whole-frame blend = whole frame, the trust threshold and the bars as written; the recorded selection, guard, verdict and trust readout recomputed from their blocks; the shipped defaults follow them; with data + runs/b44 the blocks reproduce"
   "N2V2's pieces (pre-registered, 5f18f10): without the residual the output is the network's own in Predict, tiling, the denoiser, the trainer's loss and Adapt to sample, with finite-difference gradients; without the top skip e₀ feeds only the pool; format 6 round-trips and formats 2-5 are unchanged; median replacement reads only pixels no blind spot hides, from the original patch, whatever the order, and the neighbour rule draws as before; both options train from the CLI with routing on, and the misuses are refused"
   "N2V2's ablation (pre-registered, 5f18f10): the recorded selection follows the rule from its block (means, guards, the chosen arm), the test block's bars and verdict follow its numbers, B0's test means are part B's, train --mode n2v's defaults follow the verdict; init writes the network routed training starts from; with data + runs/b47 every block reproduces and spot checks rescore to the same bits"
-  "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; train --mode n2v's defaults follow the recorded verdict (none yet: ema=off)"
+  "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: E0) follows the rule from its block, the test splits stay unused, and train --mode n2v's default follows (ema=off); with data + runs/b48 the blocks reproduce and spot checks rescore to the same bits"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1508,6 +1508,35 @@ gate_48() {   # ema (brick 48: a bias-corrected weight average, pre-registered i
   pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $3 }')"
   [[ "$pieces" == "$want" ]] || { echo ">> brick 48's verdict is '${verdict:-not recorded}', so the default must be '$want', not '$pieces'"; return 1; }
   echo ">> --ema trains routed and is recorded; the default average: $pieces (verdict: ${verdict:-not yet measured})"
+  # The selection, recomputed from the validation block by the pre-registered rule; with E0 chosen, the test splits stay
+  # unused and nothing changes.
+  [[ -n "$(recorded_block ema-routing)" && -n "$(recorded_block ema-validation)" ]] \
+    || { echo ">> docs/RESULTS.md needs the ema-routing and ema-validation blocks"; return 1; }
+  local chosen
+  chosen="$(recorded_block ema-validation | awk -f tools/experiments/ema_check.awk 2>&1)" \
+    || { echo ">> the validation block doesn't follow the rule: $chosen"; return 1; }
+  if [[ "$chosen" == E0 ]]; then
+    [[ -z "$(recorded_block ema-test)" ]] || { echo ">> validation chose E0, so the test splits must not have been used"; return 1; }
+    [[ "$verdict" == not-adopted ]] || { echo ">> validation chose E0, so brick 48 is not adopted, not '$verdict'"; return 1; }
+  else
+    echo ">> validation chose $chosen, but brick 48's test step was never built (validation chose E0 when it ran)"; return 1
+  fi
+  echo ">> validation chose $chosen; brick 48: $verdict"
+  # With the data and the runs: the blocks reproduce, and E2@0.99's seed-2026 MreB scores and fidelity rescore to the same bits.
+  local need
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b48/routing.txt runs/b48/val/s2026/E2_0.99_deepbacs-mreb.tsv \
+              runs/b48/s2026/E2_0.99/dora_deepbacs-mreb.bin; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b48)"; return 77; }
+  done
+  [[ "$(recorded_block ema-routing)" == "$(cat runs/b48/routing.txt)" ]] || { echo ">> ema-routing differs from runs/b48/routing.txt"; return 1; }
+  [[ "$(recorded_block ema-validation)" == "$(python3 -I tools/experiments/ema_reading.py runs/b48/val)" ]] \
+    || { echo ">> ema-validation differs from a fresh reading of runs/b48/val"; return 1; }
+  local w=runs/b48/s2026/E2_0.99/dora_deepbacs-mreb.bin
+  dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$w" --scores "$t/val.tsv" >/dev/null || return 1
+  cmp -s "$t/val.tsv" runs/b48/val/s2026/E2_0.99_deepbacs-mreb.tsv || { echo ">> E2@0.99's seed-2026 MreB validation scores don't rescore to the same bits"; return 1; }
+  [[ "$(dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --weights "$w" --split validation --seed 2026)" == "$(cat runs/b48/val/s2026/E2_0.99_fidelity.txt)" ]] \
+    || { echo ">> E2@0.99's seed-2026 MreB validation fidelity doesn't reproduce"; return 1; }
+  echo ">> brick 48's blocks reproduce, and E2@0.99's spot checks rescore to the same bits"
 }
 
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
@@ -1666,6 +1695,9 @@ MUTATIONS=(
   '48|src/DoraBio.Core/Training/Trainer.cs|            if (average is not null && epoch > 1) Array.Copy(live!, _net.Parameters, live!.Length);   // back to the live weights|'
   '48|src/DoraBio.Core/Pipeline.cs|config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };|config = config with { EmaDecay = null };'
   '48|src/DoraBio.Core/Recipes.cs|public static readonly float? DefaultEma = null;|public static readonly float? DefaultEma = 0.99f;'
+  '48|docs/RESULTS.md|<!-- ema-verdict: not-adopted -->|<!-- ema-verdict: adopted-0.99 -->'
+  '48|docs/RESULTS.md|26.7684  0.7778|26.8684  0.7778'
+  '48|tools/experiments/ema_check.awk|if (fid[a, 7] - fid["E0", 7] < -1e-9) ok = 0|if (fid[a, 7] - fid["E0", 7] < -2.0) ok = 0'
 )
 
 self_test() {

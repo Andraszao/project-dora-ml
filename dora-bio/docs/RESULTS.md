@@ -2115,6 +2115,113 @@ mean, unrounded: noisy 21.7400 dB, bilateral 21.8318 dB, method 20.4485 dB
   selection, the bars and the verdict from these blocks, checks that B0's test means are part B's, and, with the data and
   runs, reproduces every block.
 
+## EMA weights (brick 48)
+
+Pre-registered in PATHWAY.md (`de6c1bf`) before any of its code existed; the code (`5a05e09`, after a full green run)
+and the harness (`6bd2c05`) were pushed before anything was trained. Reproduce: `tools/experiments/ema_ablation.sh`.
+**Question:** does a bias-corrected moving average of the weights (ema_0 = 0, saved weights ema_t / (1 − d^t), every epoch
+judged on them) improve the routed Noise2Void default, or brick 47's B2, whose recall missed its bound? **Arms:** E0 the
+shipped default (part B's runs), E1@d the default with the average, E2@d B2 with it, d = 0.99 and 0.995; part B's sets,
+budget and seeds. **Disclosed in advance:** E2 exists because B2 failed the recall bound on MreB's test images, so this
+time MreB's fidelity bounds were applied on validation, before the test.
+
+- On Tribolium and CARE 2D every image routes to the structured network, so E2@d is E1@d there, each confirmed by one
+  retrained run; every training log's noise check matches B0's:
+
+<!-- ema-routing -->
+```text
+zerocost-care2d: every image routes to the structured network (brick 47); E2@0.99 retrained, seed 2026, equals E1@0.99 bit for bit (sha256:27ef54dbc99f1da3b8f0b887aa1ef0cd63e219656bcec454215bd72e8a57ad95); E2@d = E1@d on every seed
+mdc25-tribolium-2d: every image routes to the structured network (brick 47); E2@0.99 retrained, seed 2026, equals E1@0.99 bit for bit (sha256:ecac296748693680aeba55ee10ae70faf19f760d411a56255a8e6b6b706e8312); E2@d = E1@d on every seed
+```
+<!-- /ema-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw;
+MreB's fidelity on its held-out images):
+
+<!-- ema-validation -->
+```text
+brick 48 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw);
+sd = the three seeds' standard deviation (reported, not a bar)
+set                 role     arm      images            s2026    s2027    s2028     mean      sd    vs E0
+deepbacs-mreb       primary  E0       6/6/6           26.9546  25.8407  27.4646  26.7533  0.8305        -
+deepbacs-mreb       primary  E1@0.99  6/6/6           26.8534  25.9516  27.5003  26.7684  0.7778  +0.0151
+deepbacs-mreb       primary  E1@0.995 6/6/6           26.8352  25.9490  27.4778  26.7540  0.7676  +0.0007
+deepbacs-mreb       primary  E2@0.99  6/6/6           27.4696  26.5466  28.0342  27.3501  0.7510  +0.5968
+deepbacs-mreb       primary  E2@0.995 6/6/6           27.4518  26.5442  28.0330  27.3430  0.7503  +0.5897
+fmd                 guard    E0       46/46/46        33.8948  34.1575  34.0679  34.0401  0.1336        -
+fmd                 guard    E1@0.99  46/46/46        33.9013  34.2720  33.9181  34.0305  0.2093  -0.0096
+fmd                 guard    E1@0.995 46/46/46        33.8655  34.2706  33.8851  34.0071  0.2284  -0.0330
+fmd                 guard    E2@0.99  46/46/46        34.3018  34.7876  34.5413  34.5436  0.2429  +0.5035
+fmd                 guard    E2@0.995 46/46/46        34.2941  34.7923  34.5768  34.5544  0.2499  +0.5143
+mdc25-tribolium-2d  guard    E0       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575        -
+mdc25-tribolium-2d  guard    E1@0.99  6400/6400/6400  18.4582  18.5978  18.6236  18.5599  0.0890  +0.0686
+mdc25-tribolium-2d  guard    E1@0.995 6400/6400/6400  18.4750  18.5828  18.6234  18.5604  0.0767  +0.0691
+mdc25-tribolium-2d  guard    E2@0.99  6400/6400/6400  18.4582  18.5978  18.6236  18.5599  0.0890  +0.0686
+mdc25-tribolium-2d  guard    E2@0.995 6400/6400/6400  18.4750  18.5828  18.6234  18.5604  0.0767  +0.0691
+biosr-ccps-2d       guard    E0       576/576/576     28.1984  27.1631  28.3285  27.8967  0.6386        -
+biosr-ccps-2d       guard    E1@0.99  576/576/576     28.1512  27.3544  28.5484  28.0180  0.6080  +0.1213
+biosr-ccps-2d       guard    E1@0.995 576/576/576     28.1266  27.3491  28.5250  28.0002  0.5981  +0.1035
+biosr-ccps-2d       guard    E2@0.99  576/576/576     28.3075  27.6254  28.7209  28.2179  0.5532  +0.3212
+biosr-ccps-2d       guard    E2@0.995 576/576/576     28.2856  27.5862  28.6860  28.1859  0.5566  +0.2892
+deepbacs-nucleoid   reported E0       6/6/6           34.9118  35.4661  35.0102  35.1294  0.2958        -
+deepbacs-nucleoid   reported E1@0.99  6/6/6           35.0890  35.3508  35.0236  35.1545  0.1732  +0.0251
+deepbacs-nucleoid   reported E1@0.995 6/6/6           35.0714  35.3151  35.0799  35.1555  0.1383  +0.0261
+deepbacs-nucleoid   reported E2@0.99  6/6/6           35.5250  35.8333  35.5822  35.6468  0.1640  +0.5174
+deepbacs-nucleoid   reported E2@0.995 6/6/6           35.5773  35.8429  35.5872  35.6691  0.1506  +0.5397
+zerocost-care2d     reported E0       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744        -
+zerocost-care2d     reported E1@0.99  4/4/4           19.9110  19.4332  20.3892  19.9112  0.4780  -0.0004
+zerocost-care2d     reported E1@0.995 4/4/4           19.9202  19.4370  20.3903  19.9158  0.4767  +0.0042
+zerocost-care2d     reported E2@0.99  4/4/4           19.9110  19.4332  20.3892  19.9112  0.4780  -0.0004
+zerocost-care2d     reported E2@0.995 4/4/4           19.9202  19.4370  20.3903  19.9158  0.4767  +0.0042
+deepbacs-mreb validation fidelity (brick 32's `fidelity --split validation`, as printed)
+fid arm      seed   slope  ratio%  found%   real%
+fid E0       2026    0.95     6.5    41.8    43.7
+fid E0       2027    0.92     6.7    42.6    47.2
+fid E0       2028    0.84     7.4    40.9    46.2
+fid E0       mean  0.9033  6.8667 41.7667 45.7000
+fid E1@0.99  2026    0.94     6.5    42.1    42.1
+fid E1@0.99  2027    0.96     6.8    42.5    47.3
+fid E1@0.99  2028    0.89     6.9    41.2    46.1
+fid E1@0.99  mean  0.9300  6.7333 41.9333 45.1667
+fid E1@0.995 2026    0.94     6.6    41.7    41.3
+fid E1@0.995 2027    0.97     7.0    43.0    46.6
+fid E1@0.995 2028    0.90     6.8    41.1    45.4
+fid E1@0.995 mean  0.9367  6.8000 41.9333 44.4333
+fid E2@0.99  2026    0.97     7.0    38.7    64.6
+fid E2@0.99  2027    1.02     7.4    40.2    61.3
+fid E2@0.99  2028    1.00     7.7    37.1    64.5
+fid E2@0.99  mean  0.9967  7.3667 38.6667 63.4667
+fid E2@0.995 2026    0.96     6.9    38.8    65.2
+fid E2@0.995 2027    1.01     7.5    39.5    60.5
+fid E2@0.995 2028    0.99     7.7    36.8    64.4
+fid E2@0.995 mean  0.9867  7.3667 38.3667 63.3667
+eligible E1@0.99: fmd -0.0096, mdc25-tribolium-2d +0.0686, biosr-ccps-2d +0.1213; spots real -0.5333, spots found +0.1666, |s-1| 0.0700 vs 0.1467, ratio error -0.1334: no (spots real)
+eligible E1@0.995: fmd -0.0330, mdc25-tribolium-2d +0.0691, biosr-ccps-2d +0.1035; spots real -1.2667, spots found +0.1666, |s-1| 0.0633 vs 0.1467, ratio error -0.0667: no (spots real)
+eligible E2@0.99: fmd +0.5035, mdc25-tribolium-2d +0.0686, biosr-ccps-2d +0.3212; spots real +17.7667, spots found -3.1000, |s-1| 0.0033 vs 0.1467, ratio error +0.5000: no (spots found)
+eligible E2@0.995: fmd +0.5143, mdc25-tribolium-2d +0.0691, biosr-ccps-2d +0.2892; spots real +17.6667, spots found -3.4000, |s-1| 0.0133 vs 0.1467, ratio error +0.5000: no (spots found)
+chosen arm: E0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothing changes, and the test splits are not used
+```
+<!-- /ema-validation -->
+
+<!-- ema-verdict: not-adopted -->
+- **Chosen: E0. Not adopted, and the test splits are not used.** No arm passes every bound. Both E1 arms fail the
+  precision bound (spots real 0.5 and 1.3 points below E0's, where at least E0's is required); their PSNR barely moves
+  (MreB +0.02 and +0.00 dB, the pits +0.12 and +0.10, FMD −0.01 and −0.03). Both E2 arms fail the recall bound (spots
+  found 3.1 and 3.4 points below E0's, 2.0 allowed), the same miss B2 made on test (−3.07), caught here before the test.
+  Their ratio error sits exactly on its bound (+0.50, allowed). `train --mode n2v` keeps no average
+  (`info --default-n2v-pieces`: `… ema=off`).
+- **What the average adds to B2** (reported; same validation images as brick 47's): MreB +0.5968 and +0.5897 dB against B2's
+  +0.5863, FMD +0.5035 and +0.5143 against +0.4923, the pits +0.3212 and +0.2892 against +0.2829: at most 0.04 dB. Brick 47
+  didn't measure fidelity on validation, so whether the average moved B2's recall can't be read on the same images.
+- **Seed spread** (reported, row 48's original aim): the average lowers the three seeds' standard deviation on MreB
+  (0.83 to 0.78 and 0.77 dB), Tribolium (0.158 to 0.089 and 0.077), the pits (0.64 to 0.61 and 0.60) and nucleoid (0.30 to
+  0.17 and 0.14), raises it on FMD (0.134 to 0.209 and 0.228) and leaves CARE 2D as it was. From three seeds a standard
+  deviation is itself uncertain (its 95% interval runs from about half to six times the estimate), so no conclusion is
+  drawn from these, as the pre-registration set out.
+- Gate 48 recomputes every mean, spread and fidelity mean, each arm's eligibility and the choice from this block, checks
+  the default follows it, and, with the data and runs, reproduces the block and rescores E2@0.99's seed-2026 MreB
+  validation scores and fidelity to the same bits.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
