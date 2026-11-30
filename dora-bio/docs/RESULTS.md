@@ -1935,6 +1935,81 @@ measured variance against raw's (medians; averaging N captures with this truth p
   checks each path's unblended mean and rule against part A's recorded blocks (they match), and, with the data and part A's
   models, reproduces every block.
 
+## N2V2's pieces against the routed default (bricks 46–47)
+
+Pre-registered in PATHWAY.md (`5f18f10`) before any of brick 46's code existed; brick 46's code (`4fe17fd`) and brick 47's
+validation harness (`745ec05`) were pushed before anything was trained. Reproduce: `tools/experiments/n2v2_ablation.sh`.
+**Question:** do N2V2's two changes (Höck et al. 2022) improve DORA's routed Noise2Void default, above all on MreB, where
+brick 44 found DORA 0.27 dB behind CAREamics' N2V2 at the same budget (Q28)? **Arms:** B0 the routed default as shipped,
+B1 median replacement of blind spots (both routed networks), B2 the U-Net without the global residual and the top skip
+(the independent-noise network only), B3 both; brick 44 part B's sets, splits, budget and seeds (2026–2028).
+
+- **B0 is part B's runs, reused.** Before anything else, today's build retrained two of them (seed 2026): the default on
+  MreB (the U-Net path) and B2 on Tribolium (the dilated path), and both match part B's files bit for bit
+  (`sha256:50daed2a…` and `sha256:fc24ae95…`). Every new training log's noise check matches B0's.
+- **Where the U-Net option can't reach:** on Tribolium and CARE 2D every training image routes to the structured
+  network, so B2 is B0 and B3 is B1 there, each confirmed by one retrained run:
+
+<!-- n2v2-routing -->
+```text
+fmd: B0's noise check, every seed: 228 of 912 training images correlated (mixed)
+deepbacs-mreb: B0's noise check, every seed: 0 of 30 training images correlated (independent only)
+deepbacs-nucleoid: B0's noise check, every seed: 0 of 28 training images correlated (independent only)
+zerocost-care2d: B0's noise check, every seed: 22 of 22 training images correlated (structured only)
+mdc25-tribolium-2d: B0's noise check, every seed: 32000 of 32000 training images correlated (structured only)
+biosr-ccps-2d: B0's noise check, every seed: 0 of 2880 training images correlated (independent only)
+zerocost-care2d: B2 retrained with --n2v2-unet, seed 2026, equals B0 bit for bit (sha256:9c01b421d184b3966618536d33e2d11efee110475d960840be73d05d8346d6ea); B2 = B0 and B3 = B1 on every seed
+mdc25-tribolium-2d: B2 retrained with --n2v2-unet, seed 2026, equals B0 bit for bit (sha256:fc24ae957cf1ca2a48648a13a2e02a70b1bc3175db55e8d03f96d46d8dc4e580); B2 = B0 and B3 = B1 on every seed
+```
+<!-- /n2v2-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw):
+
+<!-- n2v2-validation -->
+```text
+brick 47 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw)
+set                 role     arm images            s2026    s2027    s2028     mean    vs B0
+deepbacs-mreb       primary  B0  6/6/6           26.9546  25.8407  27.4646  26.7533
+deepbacs-mreb       primary  B1  6/6/6           24.1508  23.2922  24.3560  23.9330  -2.8203
+deepbacs-mreb       primary  B2  6/6/6           27.4332  26.5292  28.0563  27.3396  +0.5863
+deepbacs-mreb       primary  B3  6/6/6           27.3725  26.5467  28.0028  27.3073  +0.5540
+fmd                 guard    B0  46/46/46        33.8948  34.1575  34.0679  34.0401
+fmd                 guard    B1  46/46/46        30.1696  30.2887  29.5310  29.9964  -4.0437
+fmd                 guard    B2  46/46/46        34.3386  34.6138  34.6448  34.5324  +0.4923
+fmd                 guard    B3  46/46/46        32.5715  33.4558  32.6879  32.9051  -1.1350
+mdc25-tribolium-2d  guard    B0  6400/6400/6400  18.3304  18.6452  18.4982  18.4913
+mdc25-tribolium-2d  guard    B1  6400/6400/6400  17.6950  17.8251  17.7991  17.7731  -0.7182
+mdc25-tribolium-2d  guard    B2  6400/6400/6400  18.3304  18.6452  18.4982  18.4913  +0.0000
+mdc25-tribolium-2d  guard    B3  6400/6400/6400  17.6950  17.8251  17.7991  17.7731  -0.7182
+biosr-ccps-2d       guard    B0  576/576/576     28.1984  27.1631  28.3285  27.8967
+biosr-ccps-2d       guard    B1  576/576/576     24.4448  23.1259  25.1533  24.2413  -3.6554
+biosr-ccps-2d       guard    B2  576/576/576     28.2674  27.5931  28.6783  28.1796  +0.2829
+biosr-ccps-2d       guard    B3  576/576/576     28.2073  27.3450  28.7291  28.0938  +0.1971
+deepbacs-nucleoid   reported B0  6/6/6           34.9118  35.4661  35.0102  35.1294
+deepbacs-nucleoid   reported B1  6/6/6           32.0387  32.5501  31.9110  32.1666  -2.9628
+deepbacs-nucleoid   reported B2  6/6/6           35.2144  35.9545  35.2944  35.4877  +0.3583
+deepbacs-nucleoid   reported B3  6/6/6           35.4818  35.7047  35.6651  35.6172  +0.4878
+zerocost-care2d     reported B0  4/4/4           19.8972  19.4446  20.3931  19.9116
+zerocost-care2d     reported B1  4/4/4           20.0295  19.5733  20.5916  20.0648  +0.1532
+zerocost-care2d     reported B2  4/4/4           19.8972  19.4446  20.3931  19.9116  +0.0000
+zerocost-care2d     reported B3  4/4/4           20.0295  19.5733  20.5916  20.0648  +0.1532
+guards B1: fmd -4.0437, mdc25-tribolium-2d -0.7182, biosr-ccps-2d -3.6554: beyond 0.10 dB of B0 on some guard
+guards B2: fmd +0.4923, mdc25-tribolium-2d +0.0000, biosr-ccps-2d +0.2829: within 0.10 dB of B0 on every guard
+guards B3: fmd -1.1350, mdc25-tribolium-2d -0.7182, biosr-ccps-2d +0.1971: beyond 0.10 dB of B0 on some guard
+chosen arm: B2 (deepbacs-mreb mean 27.3396 dB, +0.5863 vs B0; the highest of B0, B2, the arms within the guards): tested once against B0
+```
+<!-- /n2v2-validation -->
+
+- **Chosen: B2**, +0.59 dB on MreB's validation images, and ahead of B0 on every guard (FMD raw +0.49, the BioSR+ pits
+  +0.28; Tribolium unchanged, B2 being B0 there). B1 and B3 fall outside the guards. B2 is tested once against B0.
+- **Post hoc, not part of the rule:** median replacement breaks the residual networks. B1 loses 2.8–4.0 dB on every set the
+  U-Net serves, its gain over the noisy input falling from about +6.3 to about +2.5 dB, and 0.72 dB on Tribolium through the
+  structured network. A likely reason: a blind spot filled with its neighbourhood's median already holds a good estimate of
+  the signal, so a network that outputs its input minus a correction learns to keep the centre pixel; at inference that
+  pixel is the raw noisy value, so the noise stays. Without the residual (B3) the U-Net sets recover, close to B2, but FMD
+  still loses 1.1 dB through its structured network, which keeps its residual. Gate 46's tests show the median reads only
+  unhidden pixels, as specified, so as far as they can tell this is how the networks respond to it, not a masking bug.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
