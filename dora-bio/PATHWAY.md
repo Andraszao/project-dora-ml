@@ -312,8 +312,8 @@ zstd-compressed, which DORA doesn't decode.
 | 46 ✅ | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29. **Done 2026-11-29** (gate 46): `train --replacement median` and `--n2v2-unet`, neither a recipe option, so routing stays on; weights format 6; the defaults draw, fill, predict and train bit for bit as at 5f18f10 (checked against a build of that commit). Two readings, disclosed: in a structured blind spot the **centre** takes the ring median and the rest of its footprint keeps today's rule (a random pixel no footprint hides); and Adapt to sample follows the network option but fills its blind spots by the neighbour rule, whatever the training used (to revisit only if brick 47 adopts median replacement) |
 | 47 ✅ | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29 ("45" there is brick 46 since the renumbering): MreB ≥ B0 + 0.10 dB with fidelity bounds, guards FMD raw, Tribolium and the BioSR+ pits. **Done 2026-11-30** ([results](docs/RESULTS.md#n2v2s-pieces-against-the-routed-default-bricks-4647)): **not adopted**. B0 reused (part B's runs retrain bit for bit). Validation chose B2, the U-Net without residual and top skip (MreB +0.59 dB, every guard ahead); median replacement broke the residual networks (B1 −2.8 to −4.0 dB where the U-Net serves; B3 lost 1.1 dB on FMD through the structured network). On test B2 gained 0.56 dB on MreB and 0.53 on FMD raw (pits +0.18), and spots real rose from 46.0% to 65.1%, but spots found fell 3.1 points (2.0 allowed) and the slope moved 0.91 → 1.01 (±0.05 allowed, toward 1.00), so bar 2 failed. Q28: B2 would read +0.29 dB ahead of CAREamics' N2V2 on MreB, competitive |
 | 48 ✅ | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged. [Pre-registered](#brick-48-pre-registration-ema-weights-quality-pass) 2026-11-30, with two arms (EMA on the shipped default, and on brick 47's B2) and decays 0.99 and 0.995. **Note, 2026-11-30 (owner):** the warmup above is replaced by bias-corrected averaging (ema_0 = 0, saved weights ema_t / (1 − d^t)): at 30 × 50 = 1,500 steps the warmup's decay would reach 0.99 only at step 890 and 0.995 never. Seed spread is reported beside the bars, not one of them: with three seeds its estimate is too noisy to decide adoption. **Done 2026-11-30** ([results](docs/RESULTS.md#ema-weights-brick-48)): **not adopted; the test splits weren't used.** No arm was eligible on validation: E1 (the default with the average) barely moved PSNR (MreB +0.02 and +0.00 dB) and lost 0.5 and 1.3 points of spots real; E2 (B2 with it) kept B2's gains (MreB +0.60, FMD +0.50) but found 3.1 and 3.4 points fewer spots (2.0 allowed). The average lowered the seed spread on four sets and raised it on FMD (reported) |
-| 49 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference |
-| 50 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered |
+| 49 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference. [Pre-registered](#bricks-4950-pre-registration-nafnet-blocks-in-the-u-net) 2026-11-30: one block per level, windows 15/7/5 at levels 0/1/2 (direct separable sums, so tiles stay bit-identical), weights format 7, `--steps-independent` |
+| 50 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered. [Pre-registered](#bricks-4950-pre-registration-nafnet-blocks-in-the-u-net) 2026-11-30: arms N1 (NAF blocks) and N2 (with N2V2's changes), equal measured CPU training time, brick 48's selection and bars. **Note, 2026-11-30 (owner):** brick 44 did find harm on cleaner inputs, but FiLM's re-test is its own pass, after Q3b, not part of this one |
 | **Stage 3** | | **Context: 3D and time** | |
 | 51 | build | **2.5D context:** neighbouring slices or frames (z−1, z, z+1) as input channels; exact volume tiling with a one-slice halo | tiled equals whole volume |
 | 52 | quality | 2.5D against 2D on Tribolium and Planaria (3D) and the time-lapses | pre-registered |
@@ -1096,6 +1096,75 @@ part B's interval and 0.3 dB reading).
 **Gate 48:** the averaging's identities (constant weights; d = 0 is the last step's weights; off is today's training bit
 for bit; one seed, one result); the best epoch judged on the saved weights; the recorded selection, bars and verdict follow
 the rules from their blocks; the defaults follow the verdict; with the data and runs the blocks reproduce.
+
+### Bricks 49–50 pre-registration: NAFNet blocks in the U-Net
+
+Written 2026-11-30, before any of their code exists or anything below is run. The owner fixed on the same day, before this
+was committed: one block per level, small sliding windows for the channel attention, two arms (N1 and N2), budgets
+matched on measured CPU training time, and FiLM left to its own pass. **Disclosed:** arm N2 exists because brick 47's B2
+gained 0.56 dB on MreB's test images and 19 points of spot precision but missed the recall bound; its selection, like
+brick 48's, applies MreB's fidelity bounds on validation before any test. Brick 48 wasn't adopted, so the baseline is
+still the routed default as shipped.
+
+**Brick 49 (build): NAFNet-style blocks** (Chen et al. 2022, "Simple Baselines for Image Restoration").
+- **One block per U-Net level**, encoder, bottleneck and decoder, in place of each level's two 3 × 3 convolutions; pooling,
+  upsampling, the skips and the final 1-channel convolution stay. A block, on c channels:
+  x → LayerNorm → 1 × 1 (c → 2c) → 3 × 3 depthwise → SimpleGate (2c → c: the two halves multiplied) → local channel
+  attention → 1 × 1 (c → c) → y = x + β ⊙ (·); then y → LayerNorm → 1 × 1 (c → 2c) → SimpleGate → 1 × 1 (c → c) →
+  y + γ ⊙ (·). β and γ are per-channel and start at 0, so an untrained block is the identity. No ReLU (the gate is the
+  nonlinearity). Where a level's input has another channel count (the first level, a decoder's stacked input), a 1 × 1
+  convolution maps it to c first.
+- **LayerNorm** normalizes each pixel over its channels (NAFNet's LayerNorm2d), never over space, so it is pointwise and
+  can't break tiling.
+- **Local channel attention.** NAFNet pools each channel over the whole image, which would make every output pixel depend
+  on the whole frame. Here the pool is a box mean over a small fixed window around each pixel, the same in training and at
+  inference (no train/test mismatch, unlike TLC's switch): a = W · box(x) + b, out = x ⊙ a, the box normalized by the
+  pixels of the window inside the plane. Windows: 15 × 15 at level 0, 7 × 7 at level 1, 5 × 5 at level 2 (radii 7, 3, 2
+  level pixels: 7, 6 and 8 full-resolution pixels). With five blocks at depth 2 the attention adds 7 + 6 + 8 + 6 + 7 = 34
+  pixels to the receptive radius; the depthwise convolutions add 1 + 2 + 4 + 2 + 1 = 10. `ReceptiveRadius` gives the
+  exact bound, so `TiledInference`'s margin follows it.
+- **The box mean is computed separably, each pixel's window summed directly (2w additions per pixel, in a fixed order),
+  not as a running sum**: a running sum's rounding depends on where the row starts, so a tile and the whole frame would
+  differ in the last bits; a direct window sum depends only on the window, so tiles stay bit-identical.
+- **Kernels:** 1 × 1 pointwise, 3 × 3 depthwise, LayerNorm, SimpleGate, the box mean, the per-channel scales; each with
+  finite-difference gradients, the box mean also against a direct 2-D reference loop (to float rounding: the loop adds in
+  another order). Pointwise and depthwise get
+  register-blocked versions bit-identical to their reference kernels (rule 4).
+- `NetConfig.Blocks` (`Conv`, the default, or `Naf`), U-Net only; N2V2's options (no residual, no top skip) apply to it as
+  to the convolution U-Net. Without the top skip, decoder level 0's input is the upsampled level-1 features alone (2c
+  channels, where N1's stacked input has 3c), so its 1 × 1 map is narrower: that is N2V2's design, not matched. Weights
+  format 7, written only for NAF networks; formats 1–6 unchanged.
+- **Per-network step budget:** routed training trains both networks with one `--steps`; matching CPU time for the NAF
+  U-Net alone needs a separate count for the independent-noise network (`--steps-independent`), so the structured dilated
+  network keeps 30 × 50 exactly (bit-identical to N0's). The learning-rate schedule has no step horizon to rescale: it
+  decays on validation plateaus, checked once per epoch, and every arm keeps 30 epochs, so each gets the same checks.
+- **Gate 49:** finite differences for every new kernel and for whole NAF U-Nets (unaligned too, both N2V2 options); blocked
+  = reference bit for bit; the box mean equals the 2-D reference to 1e-5 (relative); tiled = whole frame bit for bit on ragged tiles, including
+  tiles at the minimum margin; `ReceptiveRadius` is an upper bound (a pixel just outside it never changes the output, at
+  every alignment); an untrained NAF network is the identity at every block; format 7 round-trips;
+  the default network and its training unchanged bit for bit.
+
+**Brick 50 (quality pass): NAF blocks against the routed default.**
+- **Arms:** N0 the routed default as shipped (part B's runs, reused); N1 NAF blocks in the independent-noise U-Net; N2 NAF
+  blocks with N2V2's changes (no residual, no top skip). The structured dilated network is unchanged in every arm, so on
+  Tribolium and CARE 2D N1 and N2 are N0 (checked as in bricks 47–48).
+- **Budget: equal measured CPU training time.** Before any run: on the run machine, the median wall-clock time of one
+  training step (synthetic 64 × 64 patches, batch 16, after a warm-up; 5 repetitions) for the default U-Net and for each
+  NAF arm's U-Net; the NAF arm's independent-noise network then trains 30 epochs × round(50 × t_U / t_arm) steps, the
+  structured network 30 × 50. The timings and step counts are recorded in a block before the runs, and each arm's step
+  count and inference time per 512² frame are reported beside its scores.
+- **Data, seeds, selection, bars:** as brick 48. Part B's sets and splits, seeds 2026–2028; selection on validation only:
+  eligible if FMD raw, Tribolium and the BioSR+ pits are each at least N0 − 0.10 dB and MreB's validation fidelity holds
+  (spots real ≥ N0's, spots found ≥ N0's − 2.0 points, |s − 1| ≤ |s_N0 − 1| + 0.05, ratio error ≤ N0's + 0.5 points); the
+  chosen arm has the highest MreB mean among the eligible arms and N0 (a tie goes to N0); if N0, nothing changes and the
+  test splits are not used. Test once, the chosen arm against N0: MreB ≥ N0 + 0.10 dB, the four fidelity bounds, the three
+  guards; all hold, and the arm becomes `train --mode n2v`'s default (`info --default-n2v-pieces` reports the blocks).
+  Seed spread reported, not gated.
+- **FiLM is not part of this pass.** Row 50's re-test of noise conditioning (as the fix for brick 44's harm on cleaner
+  inputs) is its own pass, on part A's protocol, after Q3b: both of DORA's noise estimates are biased (Q3b), and FiLM would
+  inherit that bias.
+- **Gate 50:** the recorded budget block, selection, bars and verdict follow their rules from their blocks; the default
+  follows the verdict; with the data and runs the blocks reproduce.
 
 ## Parking lot (deliberately not on the path)
 
