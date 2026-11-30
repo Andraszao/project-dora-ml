@@ -75,8 +75,12 @@ public static class Program
           eval     --weights WEIGHTS.bin --data DIR
                    Per-image PSNR/SSIM of noisy, bilateral and DORA against clean (needs clean images).
           info     --weights WEIGHTS.bin   |   info --default-arch   (prints dilated or unet)
+          init     --out WEIGHTS.bin [--seed 1234] [--n2v2-unet]
+                   (the untrained independent-noise U-Net exactly as routed Noise2Void training starts it for that seed;
+                    for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
+                   |   info --default-n2v-pieces   (brick 47's defaults: unet=residual|n2v2 replacement=neighbour|median)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
@@ -199,6 +203,7 @@ public static class Program
                 "denoise" => Denoise(options),
                 "eval" => Eval(options),
                 "info" => Info(options),
+                "init" => Init(options),
                 "fmd-check" => FmdCheck(options),
                 "ext-check" => ExtCheck(options),
                 "stack-check" => StackCheck(options),
@@ -328,7 +333,7 @@ public static class Program
             Patch = o.IntOrNull("patch"),
             MaskRatio = o.DoubleOrNull("mask-ratio"),
             Replacement = o.StringOrNull("replacement"),
-            N2v2Unet = o.Has("n2v2-unet"),
+            N2v2Unet = o.Has("n2v2-unet") ? true : null,
             LearningRate = o.DoubleOrNull("lr"),
             Seed = o.IntOrNull("seed"),
             Patience = o.IntOrNull("patience"),
@@ -1460,6 +1465,11 @@ public static class Program
             Console.WriteLine(Recipes.DefaultCondition);
             return 0;
         }
+        if (o.Has("default-n2v-pieces"))
+        {
+            Console.WriteLine(Recipes.DescribeN2vPieces());
+            return 0;
+        }
         if (o.Has("default-n2v-route"))
         {
             Console.WriteLine(Recipes.DescribeN2vRoute());
@@ -1488,6 +1498,23 @@ public static class Program
         Console.WriteLine($"saved (UTC)   : {info.SavedUtc:yyyy-MM-dd HH:mm:ss}");
         Console.WriteLine($"provenance    : {info.Provenance}");
         Console.WriteLine($"content hash  : {WeightsFile.ContentHash(net)}");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>init</c> (brick 47): writes <see cref="RoutedNoise2Void.Untrained"/>, the independent-noise U-Net as routed
+    /// training starts it for <c>--seed</c>, with N2V2's changes under <c>--n2v2-unet</c>, so <c>ext-eval</c> can score
+    /// an arm's untrained network. Its provenance says it is untrained.
+    /// </summary>
+    private static int Init(Options o)
+    {
+        int seed = o.Int("seed", 1234);
+        bool n2v2 = o.Has("n2v2-unet");
+        var net = RoutedNoise2Void.Untrained(seed, n2v2);
+        WeightsFile.Save(o.Required("out"), net,
+            $"untrained: the routed independent-noise U-Net{(n2v2 ? " (N2V2's: no residual, no top skip)" : "")} as training starts it, " +
+            $"seed {seed}; brick 47's untrained readout, not a denoiser");
+        Console.WriteLine($"untrained {net.Config}, seed {seed}: {WeightsFile.ContentHash(net)}");
         return 0;
     }
 
@@ -1525,7 +1552,7 @@ public static class Program
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
         "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
-        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
+        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "noise-readout", "noise-threshold",

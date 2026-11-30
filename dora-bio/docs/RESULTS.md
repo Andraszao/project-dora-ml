@@ -2010,6 +2010,111 @@ chosen arm: B2 (deepbacs-mreb mean 27.3396 dB, +0.5863 vs B0; the highest of B0,
   still loses 1.1 dB through its structured network, which keeps its residual. Gate 46's tests show the median reads only
   unhidden pixels, as specified, so as far as they can tell this is how the networks respond to it, not a masking bug.
 
+**Test, once** (`tools/experiments/n2v2_test.sh`, run after the validation result and the test step were pushed in
+`334b133`): B2 against B0, each seed's models on part B's test splits. B0's scores are part B's own, and MreB's and FMD's
+rescore exactly as part B recorded them; on Tribolium and CARE 2D B2's model is B0's, so its scores are too.
+
+<!-- n2v2-test -->
+```text
+brick 47 test: B2 against B0 on brick 44 part B's test splits (FMD: test_mix raw), mean PSNR (dB)
+set                 role     arm images            s2026    s2027    s2028     mean    vs B0
+deepbacs-mreb       primary  B0  5/5/5           26.7967  26.6388  26.7796  26.7384
+deepbacs-mreb       primary  B2  5/5/5           27.2666  27.2929  27.3362  27.2986  +0.5602
+fmd                 guard    B0  48/48/48        33.2439  33.3478  33.4271  33.3396
+fmd                 guard    B2  48/48/48        33.7437  33.8814  33.9714  33.8655  +0.5259
+mdc25-tribolium-2d  guard    B0  4000/4000/4000  18.3813  18.5402  18.5319  18.4844
+mdc25-tribolium-2d  guard    B2  4000/4000/4000  18.3813  18.5402  18.5319  18.4844  +0.0000
+biosr-ccps-2d       guard    B0  576/576/576     28.8241  28.6934  28.6552  28.7243
+biosr-ccps-2d       guard    B2  576/576/576     28.8136  28.9685  28.9242  28.9021  +0.1778
+deepbacs-nucleoid   reported B0  2/2/2           34.4197  34.8277  34.5325  34.5933
+deepbacs-nucleoid   reported B2  2/2/2           34.7171  35.3524  34.8211  34.9635  +0.3702
+zerocost-care2d     reported B0  2/2/2           19.1208  19.1471  19.1226  19.1302
+zerocost-care2d     reported B2  2/2/2           19.1208  19.1471  19.1226  19.1302  +0.0000
+deepbacs-mreb fidelity (brick 32's `fidelity`, as printed)
+arm seed   slope  ratio err  spots found  spots real
+B0  2026    0.96       6.5%        43.4%       43.9%
+B0  2027    0.92       6.7%        42.7%       47.1%
+B0  2028    0.84       7.3%        44.0%       47.1%
+B0  mean  0.9067    6.8333%     43.3667%    46.0333%
+B2  2026    0.99       7.1%        40.6%       63.8%
+B2  2027    1.02       7.4%        39.7%       64.7%
+B2  2028    1.02       7.1%        40.6%       66.9%
+B2  mean  1.0100    7.2000%     40.3000%    65.1333%
+bar 1: deepbacs-mreb +0.5602 dB vs B0 (at least +0.10): pass
+bar 2: spots real 65.1333% vs B0 46.0333% (at least B0's): pass; spots found 40.3000% vs B0 43.3667% (at least B0's - 2.0): FAIL; slope 1.0100 vs B0 0.9067 (within 0.05): FAIL; ratio error 7.2000% vs B0 6.8333% (at most B0's + 0.5): pass: FAIL
+bar 3: fmd +0.5259, mdc25-tribolium-2d +0.0000, biosr-ccps-2d +0.1778 (each at least -0.10): pass
+verdict: not adopted (nothing changes; the numbers are recorded)
+```
+<!-- /n2v2-test -->
+
+<!-- n2v2-verdict: not-adopted -->
+- **Not adopted.** Bar 1 holds: MreB +0.56 dB, +0.47 to +0.65 on each seed. Bar 3 holds: FMD raw +0.53, the BioSR+ pits
+  +0.18, Tribolium unchanged. Bar 2 fails on two of its four bounds: spots found fall 3.1 points (43.4% to 40.3%; 2.0
+  allowed), and the slope moves by 0.10 (0.91 to 1.01; ±0.05 allowed). Spots real rise from 46.0% to 65.1%, and the
+  ratio error rises 0.37 points (0.5 allowed). Nothing changes: `train --mode n2v` keeps the U-Net with its residual and top
+  skip, and the neighbour rule (`dora-bio info --default-n2v-pieces`: `unet=residual replacement=neighbour`).
+- **Read with care (post hoc, not part of the bars):** the slope bound is two-sided around B0's, as written, and B2's
+  slope is nearer the ideal 1.00 than B0's, so that failure is a move toward proportionality, not away from it. The recall
+  bound fails on its own, so the verdict doesn't rest on the slope. B2 trades about 3 points of spots found for 19 points
+  of spots real: far fewer invented spots and a few more missed, the trade the recall bound was set to catch.
+- **Q28 readout** (reported, not a gate): B2's MreB test scores against CAREamics' part B runs, read as part B read
+  them (the wider of the two-level bootstrap and the seed-level t interval, 0.3 dB):
+
+<!-- n2v2-q28 -->
+```text
+set deepbacs-mreb: 5 test images, 3 seeds; DORA 27.299, CAREamics N2V 26.894, N2V2 27.004 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: +0.225 +0.457 +0.201 (min +0.201, max +0.457)
+bootstrap +0.294 [+0.194, +0.446]; seed t +0.294 [-0.057, +0.646]; wider +0.294 [-0.057, +0.646]
+reading: competitive
+```
+<!-- /n2v2-q28 -->
+
+  B2 would close MreB's gap: +0.29 dB ahead of N2V2, competitive, where the shipped default reads −0.27, unresolved (part
+  B). It isn't adopted, so DORA's shipped MreB reading stays part B's.
+- **Untrained networks** (reported, as row 47 asks; MreB's validation images, seed 2026). B0 and B1 start from the same
+  network, as do B2 and B3: the replacement acts only in training. `dora-bio init` writes exactly the U-Net routed training
+  starts from (gate 47 checks it):
+
+<!-- n2v2-untrained-residual -->
+```text
+deepbacs-mreb validation (seed 2026), 6 images: PSNR (dB) / SSIM vs the high-SNR reference, CARE's normalization
+method: untrained: the routed independent-noise U-Net as training starts it, seed 2026; brick 47's untrained readout, not a denoiser
+image        noisy           bilateral       method         
+m14.tif       22.59 / 0.432   22.59 / 0.433   23.15 / 0.501
+m22.tif       21.31 / 0.316   21.33 / 0.319   21.85 / 0.377
+m25.tif       22.26 / 0.404   22.29 / 0.410   22.82 / 0.481
+m28.tif       20.07 / 0.238   20.54 / 0.295   20.59 / 0.279
+m7.tif        22.49 / 0.424   22.50 / 0.426   23.09 / 0.501
+m8.tif        21.74 / 0.363   21.74 / 0.363   22.26 / 0.427
+mean          21.74 / 0.363   21.83 / 0.374   22.29 / 0.428
+mean, unrounded: noisy 21.7400 dB, bilateral 21.8318 dB, method 22.2930 dB
+```
+<!-- /n2v2-untrained-residual -->
+
+<!-- n2v2-untrained-n2v2 -->
+```text
+deepbacs-mreb validation (seed 2026), 6 images: PSNR (dB) / SSIM vs the high-SNR reference, CARE's normalization
+method: untrained: the routed independent-noise U-Net (N2V2's: no residual, no top skip) as training starts it, seed 2026; brick 47's untrained readout, not a denoiser
+image        noisy           bilateral       method         
+m14.tif       22.59 / 0.432   22.59 / 0.433   21.48 / 0.375
+m22.tif       21.31 / 0.316   21.33 / 0.319   20.18 / 0.250
+m25.tif       22.26 / 0.404   22.29 / 0.410   20.72 / 0.313
+m28.tif       20.07 / 0.238   20.54 / 0.295   18.69 / 0.166
+m7.tif        22.49 / 0.424   22.50 / 0.426   20.95 / 0.334
+m8.tif        21.74 / 0.363   21.74 / 0.363   20.67 / 0.303
+mean          21.74 / 0.363   21.83 / 0.374   20.45 / 0.290
+mean, unrounded: noisy 21.7400 dB, bilateral 21.8318 dB, method 20.4485 dB
+```
+<!-- /n2v2-untrained-n2v2 -->
+
+  The residual U-Net starts 0.55 dB above the noisy input (its input minus a small correction); N2V2's starts at
+  20.45 dB, an output near 0 scored after CARE's brightness match. As the pre-registration said, the two starting scores
+  aren't comparable.
+- **Disclosed:** B0's test scores are part B's per-image scores (the same models, reused as the pre-registration reuses
+  the runs), after MreB and FMD rescored to the same bits. Gate 47 recomputes the
+  selection, the bars and the verdict from these blocks, checks that B0's test means are part B's, and, with the data and
+  runs, reproduces every block.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container

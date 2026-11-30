@@ -50,6 +50,19 @@ public static class RoutedNoise2Void
             null);
     }
 
+    /// <summary>
+    /// The independent-noise U-Net exactly as <see cref="Train"/> starts it for <paramref name="seed"/>, before any step
+    /// (brick 47's untrained readout): <see cref="DenoisingNet.Create"/> on <see cref="Independent"/>'s network with the
+    /// training seed. Untrained, a network with the residual outputs about its input, one without it about 0.
+    /// </summary>
+    /// <param name="seed">The training seed (<see cref="TrainerConfig.Seed"/>).</param>
+    /// <param name="n2v2UNet">N2V2's U-Net (no residual, no top skip) instead of the default.</param>
+    public static DenoisingNet Untrained(int seed, bool n2v2UNet = false)
+    {
+        var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet);
+        return DenoisingNet.Create(recipe.Network, recipe.Trainer.Seed);
+    }
+
     /// <summary>The network for images with correlated noise (P3's), built on <paramref name="baseConfig"/>'s budget and seed.</summary>
     /// <param name="baseConfig">Budget, batch, patch, learning rate, masking and seed.</param>
     /// <param name="inputFrames">1, or 3 for the spatiotemporal blind spot on a time-lapse (brick 39).</param>
@@ -144,7 +157,7 @@ public static class RoutedNoise2Void
                   + (recipe.Network.PredictsSignal ? " (N2V2's: no residual, no top skip)" : "")
                 : $"routed (Q20): images whose noise check says correlated; structured blind spots ({recipe.Footprint})")
                 + (recipe.Trainer.Replacement == BlindSpotReplacement.Median ? "; median blind-spot replacement (N2V2)" : "");
-            var net = DenoisingNet.Create(recipe.Network, recipe.Trainer.Seed);
+            var net = DenoisingNet.Create(recipe.Network, recipe.Trainer.Seed);   // for the U-Net, what Untrained gives
             var result = TrainingJob.Run(net, data, recipe.Trainer,
                 new TrainingJobOptions { DatasetDescription = $"{description}; {part.Count} of {images.Count} images, {kind}", WeightsPath = path, JournalPath = journalPath },
                 report => onEpoch?.Invoke(recipe.Kind, report), cancellation);

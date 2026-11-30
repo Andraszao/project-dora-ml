@@ -165,9 +165,9 @@ public sealed record TrainRequest
     /// <summary>
     /// N2V2's U-Net (brick 46): no global residual and no top skip. With routing it applies to the independent-noise
     /// U-Net only (the correlated-noise dilated network has no skip and keeps its residual); without, the network must be a
-    /// U-Net. Not a recipe option, so routing stays on.
+    /// U-Net. Not a recipe option, so routing stays on. Null: <see cref="Recipes.DefaultN2vUNet"/> (brick 47's verdict).
     /// </summary>
-    public bool N2v2Unet { get; init; }
+    public bool? N2v2Unet { get; init; }
 
     /// <summary>Learning rate (default 1e-3).</summary>
     public double? LearningRate { get; init; }
