@@ -13,6 +13,20 @@ public enum NetArchitecture
     UNet,
 }
 
+/// <summary>What a U-Net's levels are built from (brick 49).</summary>
+public enum NetBlocks
+{
+    /// <summary>Two 3 × 3 convolutions with ReLU per level: every U-Net before brick 49.</summary>
+    Conv,
+
+    /// <summary>
+    /// One NAFNet-style block per level (Chen et al. 2022; DenoisingNet.Naf.cs): LayerNorm over channels, 1 × 1, 3 × 3
+    /// depthwise, SimpleGate, local channel attention, then a gated feed-forward half, each half added back with a
+    /// learned per-channel scale that starts at 0.
+    /// </summary>
+    Naf,
+}
+
 /// <summary>What a network is told about each frame besides its pixels.</summary>
 public enum NetConditioning
 {
@@ -26,7 +40,7 @@ public enum NetConditioning
     NoiseLevel,
 }
 
-/// <summary>What the network's predicted residual is subtracted from (brick 40).</summary>
+/// <summary>What the network's predicted residual is subtracted from (brick 40), or nothing (brick 46).</summary>
 public enum NetResidualBase
 {
     /// <summary>The frame being denoised, the centre input frame: output = centre − network(input). Every network before brick 40.</summary>
@@ -38,6 +52,13 @@ public enum NetResidualBase
     /// target, so the network never sees the pixels it is scored against.
     /// </summary>
     NeighbourMean,
+
+    /// <summary>
+    /// No residual (brick 46, N2V2's first architectural change): the network predicts the signal itself,
+    /// output = network(input). An untrained network then outputs about 0 in normalized units, not about its input.
+    /// Single-frame, unconditioned networks only.
+    /// </summary>
+    None,
 }
 
 /// <summary>
@@ -95,6 +116,42 @@ public sealed record NetConfig(int Features, int[] Dilations)
     /// <summary>True for a skip-centre network (<see cref="NetResidualBase.NeighbourMean"/>): frame t is never in its input.</summary>
     public bool SkipsCentre => ResidualBase == NetResidualBase.NeighbourMean;
 
+    /// <summary>True when there is no residual (<see cref="NetResidualBase.None"/>): denoised = network(input).</summary>
+    public bool PredictsSignal => ResidualBase == NetResidualBase.None;
+
+    /// <summary>
+    /// U-Net only: whether the full-resolution encoder level e₀ is concatenated onto the last decoder level (true, the
+    /// default and every network before brick 46). False is N2V2's second change: without the top skip, the decoder's
+    /// last level sees only the upsampled coarser features, which Höck et al. (2022) found removes the checkerboard
+    /// artefacts a blind-spot network learns through it. Deeper skips stay.
+    /// </summary>
+    public bool TopSkip { get; init; } = true;
+
+    /// <summary>U-Net only: two convolutions per level (the default) or one NAF block per level (brick 49).</summary>
+    public NetBlocks Blocks { get; init; }
+
+    /// <summary>True for a NAF U-Net (<see cref="NetBlocks.Naf"/>).</summary>
+    public bool IsNaf => Blocks == NetBlocks.Naf;
+
+    /// <summary>A NAF U-Net (brick 49) with <paramref name="features"/> channels at full resolution and <paramref name="depth"/> levels below it.</summary>
+    public static NetConfig NafUNet(int features = 16, int depth = 2) => UNet(features, depth) with { Blocks = NetBlocks.Naf };
+
+    /// <summary>
+    /// The radius, in that level's pixels, of a NAF block's local channel attention at <paramref name="level"/>: 7, 3, then 2
+    /// (windows 15, 7, 5; pre-registered for bricks 49–50), so the attention adds 7, 6 and 8 full-resolution pixels.
+    /// </summary>
+    public static int NafAttentionRadius(int level) => level switch { 0 => 7, 1 => 3, _ => 2 };
+
+    /// <summary>
+    /// N2V2's two architectural changes (brick 46) on a U-Net: no global residual (<see cref="NetResidualBase.None"/>)
+    /// and no top skip (<see cref="TopSkip"/> false). DORA's U-Net already pools by averaging, a blurred pool, so N2V2's
+    /// third change (max-blur pooling for max pooling) has nothing to replace.
+    /// </summary>
+    public static NetConfig N2v2(NetConfig config) =>
+        config.Architecture == NetArchitecture.UNet
+            ? config with { ResidualBase = NetResidualBase.None, TopSkip = false }
+            : throw new ArgumentException("N2V2's changes apply to a U-Net.", nameof(config));
+
     /// <summary>
     /// The frames t − k … t + k one output frame depends on, frame t included: 1 for a single-frame network, 3 for a
     /// 3-frame or a skip-centre network (for which frame t sets only the normalization and the noise check, never the
@@ -125,6 +182,15 @@ public sealed record NetConfig(int Features, int[] Dilations)
         get
         {
             if (Architecture != NetArchitecture.UNet) return Dilations.Sum();
+            if (IsNaf)
+            {
+                // Per block at level l: the 3 × 3 depthwise (one level pixel) and the attention window (its radius), each
+                // 2ˡ full-resolution pixels per level pixel; per level below the bottleneck, an encoder and a decoder
+                // block, the pool and the upsample; then the bottleneck's block and the final 3 × 3 convolution.
+                int n = 1;
+                for (int l = 0; l < Depth; l++) n += 2 * (1 + NafAttentionRadius(l)) * (1 << l) + (1 << l) + (1 << l);
+                return n + (1 + NafAttentionRadius(Depth)) * (1 << Depth);
+            }
             int r = 1;   // the final full-resolution convolution
             for (int l = 0; l < Depth; l++) r += (2 + 2) * (1 << l) + (1 << l) + (1 << l);   // encoder + decoder convs, pool, upsample
             return r + 2 * (1 << Depth);                                                       // the bottleneck's two convs
@@ -151,6 +217,13 @@ public sealed record NetConfig(int Features, int[] Dilations)
                     : "Input frames must be 1 or 3 (wider windows would reflect the centre frame into a neighbour channel).");
         if (InputFrames > 1 && IsConditioned)
             throw new ArgumentException("Noise conditioning works on single-frame networks only.", nameof(InputFrames));
+        if (PredictsSignal && (InputFrames != 1 || IsConditioned))
+            throw new ArgumentException("A network without the residual must be single-frame and unconditioned.", nameof(ResidualBase));
+        if (!TopSkip && Architecture != NetArchitecture.UNet)
+            throw new ArgumentException("Only a U-Net has a top skip to remove.", nameof(TopSkip));
+        if (!Enum.IsDefined(Blocks)) throw new ArgumentOutOfRangeException(nameof(Blocks));
+        if (IsNaf && (Architecture != NetArchitecture.UNet || InputFrames != 1 || IsConditioned))
+            throw new ArgumentException("NAF blocks are for single-frame, unconditioned U-Nets.", nameof(Blocks));
         if (Architecture == NetArchitecture.UNet)
         {
             if (Depth is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(Depth), "U-Net depth must be 1 to 4.");
@@ -162,14 +235,19 @@ public sealed record NetConfig(int Features, int[] Dilations)
     }
 
     /// <summary>Human-readable summary, e.g. "7 conv layers × 24 features, dilations [1,2,4,8,4,2,1], receptive field 45px".</summary>
-    public override string ToString() => (Architecture == NetArchitecture.UNet
+    public override string ToString() => (IsNaf
+        ? $"NAF U-Net, depth {Depth}, {string.Join("→", Enumerable.Range(0, Depth + 1).Select(l => Features << l))} features, " +
+          $"one NAFNet block per level, receptive field up to {2 * ReceptiveRadius + 1}px"
+        : Architecture == NetArchitecture.UNet
         ? $"U-Net, depth {Depth}, {string.Join("→", Enumerable.Range(0, Depth + 1).Select(l => Features << l))} features, " +
           $"{LayerCount} conv layers, receptive field up to {2 * ReceptiveRadius + 1}px"
         : $"{LayerCount} conv layers × {Features} features, dilations [{string.Join(",", Dilations)}], receptive field {2 * ReceptiveRadius + 1}px")
         + (IsConditioned ? ", noise-conditioned (FiLM)" : "")
-        + (SkipsCentre ? ", skip-centre (input t−1, t+1; base: their mean)" : InputFrames > 1 ? $", {InputFrames} input frames" : "");
+        + (SkipsCentre ? ", skip-centre (input t−1, t+1; base: their mean)" : InputFrames > 1 ? $", {InputFrames} input frames" : "")
+        + (PredictsSignal ? ", no residual (predicts the signal)" : "")
+        + (TopSkip ? "" : ", no top skip");
 
-    /// <summary>Equal when the architecture, feature count, depth, conditioning, input frames, residual base and every dilation match.</summary>
+    /// <summary>Equal when the architecture, feature count, depth, conditioning, input frames, residual base, top skip and every dilation match.</summary>
     /// <remarks>
     /// Records compare array members by reference, which would make two identical configs unequal.
     /// Weight loading and <see cref="DenoisingNet.CopyParametersFrom"/> rely on content equality.
@@ -177,7 +255,7 @@ public sealed record NetConfig(int Features, int[] Dilations)
     public bool Equals(NetConfig? other) =>
         other is not null && Architecture == other.Architecture && Features == other.Features && Depth == other.Depth
         && Conditioning == other.Conditioning && InputFrames == other.InputFrames && ResidualBase == other.ResidualBase
-        && Dilations.AsSpan().SequenceEqual(other.Dilations);
+        && TopSkip == other.TopSkip && Blocks == other.Blocks && Dilations.AsSpan().SequenceEqual(other.Dilations);
 
     /// <summary>Content-based hash, consistent with <see cref="Equals(NetConfig?)"/>.</summary>
     public override int GetHashCode()
@@ -189,6 +267,8 @@ public sealed record NetConfig(int Features, int[] Dilations)
         hash.Add(Conditioning);
         hash.Add(InputFrames);
         hash.Add(ResidualBase);
+        hash.Add(TopSkip);
+        hash.Add(Blocks);
         foreach (int d in Dilations) hash.Add(d);
         return hash.ToHashCode();
     }
@@ -205,7 +285,9 @@ public sealed record NetConfig(int Features, int[] Dilations)
 ///
 /// <para>Why predict the noise rather than the clean image? The noise is small, zero-mean and statistically
 /// simple, while the image can be anything. The identity ("change nothing") is a good starting point, and
-/// residual learning makes it the default: if the network outputs 0, the input passes through unchanged.</para>
+/// residual learning makes it the default: if the network outputs 0, the input passes through unchanged. N2V2
+/// (Höck et al. 2022) drops the residual for blind-spot training, so <see cref="NetConfig.PredictsSignal"/> (brick 46)
+/// offers the other choice: the network outputs the denoised image itself.</para>
 ///
 /// <para>The same class runs both architectures in <see cref="NetConfig"/>: the dilated stack (this file) and the
 /// U-Net (DenoisingNet.UNet.cs). Callers never need to know which one they hold. A U-Net works on sides that are
@@ -252,7 +334,9 @@ public sealed partial class DenoisingNet
         config.Validate();
         Config = config;
 
-        var shapes = config.Architecture == NetArchitecture.UNet ? UNetLayerShapes(config) : DilatedLayerShapes(config);
+        // A NAF U-Net's only convolution is its final 3 × 3 one; its blocks are laid out after it (SetUpNaf).
+        var shapes = config.IsNaf ? [(config.Features, 1, 1)]
+            : config.Architecture == NetArchitecture.UNet ? UNetLayerShapes(config) : DilatedLayerShapes(config);
         int offset = 0;
         _layers = new ConvLayer[shapes.Count];
         for (int i = 0; i < shapes.Count; i++)
@@ -261,6 +345,7 @@ public sealed partial class DenoisingNet
             offset += _layers[i].ParameterCount;
         }
         offset += SetUpConditioning(offset);
+        offset += SetUpNaf(offset);
 
         if (parameters is not null && parameters.Length != offset)
             throw new ArgumentException($"Architecture needs {offset} parameters but {parameters.Length} were given.");
@@ -279,7 +364,7 @@ public sealed partial class DenoisingNet
     /// <summary>
     /// He-uniform initialization (bound √(6/fanIn), giving variance 2/fanIn for ReLU), biases zero.
     /// The last layer is scaled by 0.1 so an untrained network starts close to the identity
-    /// (predicted noise ≈ 0), which makes early training stable.
+    /// (predicted noise ≈ 0), which makes early training stable. Without the residual the same start is an output near 0.
     /// </summary>
     public static DenoisingNet Create(NetConfig config, int seed = 42)
     {
@@ -293,6 +378,7 @@ public sealed partial class DenoisingNet
                 net.Parameters[layer.WeightOffset + k] = (rng.NextSingle() * 2f - 1f) * bound;
         }
         net.InitializeConditioning(rng);   // after the convolutions, so they match a plain network with the same seed
+        net.InitializeNaf(rng);
         return net;
     }
 
@@ -316,7 +402,8 @@ public sealed partial class DenoisingNet
 
     /// <summary>
     /// denoised = base − network(input), for one [height, width] plane; the base is the centre frame, or for a skip-centre
-    /// network the mean of its two input frames (<see cref="NetConfig.ResidualBase"/>).
+    /// network the mean of its two input frames (<see cref="NetConfig.ResidualBase"/>). A network without the residual
+    /// (<see cref="NetConfig.PredictsSignal"/>, brick 46) gives denoised = network(input).
     /// </summary>
     /// <param name="input">
     /// Normalized noisy input, row-major: one plane of <paramref name="height"/>×<paramref name="width"/> values, or
@@ -334,10 +421,12 @@ public sealed partial class DenoisingNet
     {
         CheckInput(input, height, width);
         var center = ResidualBase(input, height * width, workspace);   // the whole input when single-frame
+        bool direct = Config.PredictsSignal;
         int a = Config.TileAlignment;
         if (height % a == 0 && width % a == 0)
         {
             var residual = Forward(input, height, width, workspace, condition);
+            if (direct) { residual.CopyTo(output); return; }
             for (int i = 0; i < residual.Length; i++)
                 output[i] = center[i] - residual[i];
             return;
@@ -350,12 +439,12 @@ public sealed partial class DenoisingNet
         var paddedResidual = Forward(padded, ph, pw, workspace, condition);
         for (int y = 0; y < height; y++)
             for (int x = 0; x < width; x++)
-                output[y * width + x] = center[y * width + x] - paddedResidual[y * pw + x];
+                output[y * width + x] = direct ? paddedResidual[y * pw + x] : center[y * width + x] - paddedResidual[y * pw + x];
     }
 
     /// <summary>
-    /// The plane the predicted residual is subtracted from: a view of the centre frame, or for a skip-centre network
-    /// ½(frame 0 + frame 1) computed into the workspace. In float, 0.5f · (a + b) is exact up to the one rounding of the sum,
+    /// The plane the predicted residual is subtracted from: a view of the centre frame (also returned, and unused, for a
+    /// network without the residual), or for a skip-centre network ½(frame 0 + frame 1) computed into the workspace. In float, 0.5f · (a + b) is exact up to the one rounding of the sum,
     /// and it is the same expression in training and inference, so tiled and whole-frame passes still agree bit for bit.
     /// </summary>
     private ReadOnlySpan<float> ResidualBase(ReadOnlySpan<float> input, int plane, Workspace workspace)
@@ -451,15 +540,31 @@ public sealed partial class DenoisingNet
         //   denoised = base − r,  loss_i = scale · m_i · (denoised_i − target_i)²
         // The base (centre frame or neighbours' mean) is data, not a function of the parameters, so it adds no gradient.
         //   ∂loss_i/∂r_i = scale · m_i · 2 · (denoised_i − target_i) · (−1)
+        // Without the residual (brick 46) the raw output is the denoised value itself, denoised = r, so the sign flips:
+        //   ∂loss_i/∂r_i = scale · m_i · 2 · (r_i − target_i)
         // Pixels outside the mask contribute nothing, which is what makes Noise2Void's blind spots work.
         double sse = 0;
-        for (int i = 0; i < residual.Length; i++)
+        if (Config.PredictsSignal)
         {
-            float m = mask.IsEmpty ? 1f : mask[i];
-            if (m == 0f) { gradResidual[i] = 0f; continue; }
-            float diff = center[i] - residual[i] - target[i];
-            sse += m * diff * (double)diff;
-            gradResidual[i] = -2f * scale * m * diff;
+            for (int i = 0; i < residual.Length; i++)
+            {
+                float m = mask.IsEmpty ? 1f : mask[i];
+                if (m == 0f) { gradResidual[i] = 0f; continue; }
+                float diff = residual[i] - target[i];
+                sse += m * diff * (double)diff;
+                gradResidual[i] = 2f * scale * m * diff;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < residual.Length; i++)
+            {
+                float m = mask.IsEmpty ? 1f : mask[i];
+                if (m == 0f) { gradResidual[i] = 0f; continue; }
+                float diff = center[i] - residual[i] - target[i];
+                sse += m * diff * (double)diff;
+                gradResidual[i] = -2f * scale * m * diff;
+            }
         }
 
         if (!Config.IsConditioned)
@@ -477,11 +582,12 @@ public sealed partial class DenoisingNet
 
     /// <summary>
     /// Runs every layer, keeping each layer's padded input and output in the workspace for the backward pass.
-    /// Returns the last layer's output: the predicted noise, one channel.
+    /// Returns the last layer's output, one channel: the predicted noise, or without the residual the signal.
     /// </summary>
     private Span<float> Forward(ReadOnlySpan<float> input, int height, int width, Workspace ws, float condition)
     {
         ws.Active = ActiveParameters(condition, ws);
+        if (Config.IsNaf) return ForwardNaf(input, height, width, ws);
         if (Config.Architecture == NetArchitecture.UNet) return ForwardUNet(input, height, width, ws);
         ws.Ensure(height, width);
         int plane = height * width;
@@ -510,6 +616,7 @@ public sealed partial class DenoisingNet
     /// </remarks>
     private void Backward(int height, int width, ReadOnlySpan<float> gradResidual, Span<float> gradients, Workspace ws)
     {
+        if (Config.IsNaf) { BackwardNaf(height, width, gradResidual, gradients, ws); return; }
         if (Config.Architecture == NetArchitecture.UNet) { BackwardUNet(height, width, gradResidual, gradients, ws); return; }
         int plane = height * width;
         float[] gradOut = ws.GradA, gradIn = ws.GradB;
@@ -650,6 +757,7 @@ public sealed partial class DenoisingNet
         /// <summary>Grows the buffers if this image is larger than any seen before; otherwise does nothing.</summary>
         internal void Ensure(int height, int width)
         {
+            if (_net.Config.IsNaf) { EnsureNaf(height, width); return; }
             if (_net.Config.Architecture == NetArchitecture.UNet) { EnsureUNet(height, width); return; }
             int pixels = height * width;
             int padded = _net._layers.Max(l => l.PaddedLength(height, width));

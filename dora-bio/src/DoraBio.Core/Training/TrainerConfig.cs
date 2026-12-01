@@ -89,6 +89,19 @@ public sealed record TrainerConfig
     /// </remarks>
     public float MaskRatio { get; init; } = 0.02f;
 
+    /// <summary>
+    /// What fills a blind spot in Noise2Void mode: a random neighbour (the default, as before brick 46) or N2V2's local
+    /// median (<see cref="BlindSpotReplacement.Median"/>). Training patches and the Noise2Void validation loss use the same.
+    /// </summary>
+    public BlindSpotReplacement Replacement { get; init; } = BlindSpotReplacement.Neighbour;
+
+    /// <summary>
+    /// The decay of a bias-corrected moving average of the weights (<see cref="WeightAverage"/>, brick 48), or null for
+    /// none (the default, as before brick 48). With it, every epoch is validated, checkpointed and kept on the averaged
+    /// weights, while the optimizer goes on from the last step's.
+    /// </summary>
+    public float? EmaDecay { get; init; }
+
     /// <summary>Share of fields of view held out for validation (by FOV group; spatial split if there is only one).</summary>
     public double ValidationFraction { get; init; } = 0.2;
 
@@ -137,6 +150,7 @@ public sealed record TrainerConfig
         if (!(LearningRateDecay > 0 && LearningRateDecay < 1)) throw new ArgumentOutOfRangeException(nameof(LearningRateDecay));
         if (PlateauPatience < 1 || EarlyStopPatience < 1) throw new ArgumentOutOfRangeException(nameof(PlateauPatience));
         if (ValidationPatches < 1) throw new ArgumentOutOfRangeException(nameof(ValidationPatches));
+        if (EmaDecay is { } d && !(d >= 0f && d < 1f)) throw new ArgumentOutOfRangeException(nameof(EmaDecay), "The average's decay must be at least 0 and below 1.");
     }
 }
 

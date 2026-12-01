@@ -309,10 +309,23 @@ public static class Pipeline
             },
             PatchSize = r.Patch ?? 64,
             MaskRatio = (float)(r.MaskRatio ?? 0.02),
+            Replacement = (r.Replacement ?? Recipes.DefaultReplacement) switch
+            {
+                "neighbour" or "neighbor" => BlindSpotReplacement.Neighbour,
+                "median" => BlindSpotReplacement.Median,
+                var p => throw new ArgumentException($"Unknown --replacement '{p}' (use neighbour or median)."),
+            },
             LearningRate = (float)(r.LearningRate ?? 1e-3),
             Seed = r.Seed ?? 1234,
         };
         bool n2vMode = mode == TrainingMode.Noise2Void;
+        if (r.Replacement is not null && !n2vMode) throw new ArgumentException("--replacement is for Noise2Void's blind spots.");
+        if (!n2vMode) config = config with { Replacement = BlindSpotReplacement.Neighbour };   // no blind spots to fill
+        if (r.Ema is { } ema && !(ema >= 0 && ema < 1)) throw new ArgumentException($"--ema must be at least 0 and below 1 (e.g. 0.99), not {ema}.");
+        config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };
+        bool n2v2Unet = r.N2v2Unet ?? (n2vMode && Recipes.DefaultN2vUNet == "n2v2");
+        bool naf = r.Naf ?? (n2vMode && Recipes.DefaultN2vBlocks == "naf");
+        if (r.StepsIndependent is < 1) throw new ArgumentException("--steps-independent must be at least 1.");
         int patience = r.Patience ?? (n2vMode ? Recipes.DefaultN2v.Patience : 6);
         if (patience < 0) throw new ArgumentException("--patience must be 0 (never stop early) or more.");
         config = config with
@@ -344,6 +357,10 @@ public static class Pipeline
             string routedDescription = r.Describe ?? $"{dataset.Count} images from '{source}'";
             Log($"🔀 routed Noise2Void (Q20): independent noise → U-Net under rule C, correlated noise → dilated network with " +
                 $"structured blind spots; {config.MaxEpochs} epochs × {config.StepsPerEpoch} steps × batch {config.BatchSize} @ {config.PatchSize}px");
+            if (n2v2Unet) Log("🧩 N2V2's U-Net for the independent-noise network: no residual, no top skip");
+            if (naf) Log("🧩 NAF blocks in the independent-noise network's U-Net");
+            if (r.StepsIndependent is { } si) Log($"⏱ the independent-noise network trains {si} steps per epoch, the correlated one {config.StepsPerEpoch}");
+            if (config.Replacement == BlindSpotReplacement.Median) Log("🧩 median replacement of blind spots (N2V2) in both networks");
             var routedClock = Stopwatch.StartNew();
             var trained = RoutedNoise2Void.Train(dataset, config, r.Out, $"{routedDescription}; {TrainingRecord(config, route, dataset)}", r.Journey,
                 (kind, report) =>
@@ -351,7 +368,7 @@ public static class Pipeline
                     Log($"[{kind.ToString().ToLowerInvariant()}] {FormatEpoch(report)}");
                     onEpoch?.Invoke(kind, report);
                 },
-                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation);
+                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation, n2v2UNet: n2v2Unet, naf: naf, independentSteps: r.StepsIndependent);
             var models = trained.Select(t => new TrainedModel(t.Kind, t.WeightsPath, t.Images, t.Result, t.Kind == NoiseKind.Independent)).ToList();
             foreach (var t in models)
                 Log($"💾 {t.Kind.ToString()!.ToLowerInvariant()} noise: {t.Images} images, " +
@@ -364,6 +381,7 @@ public static class Pipeline
             return models;
         }
         if (route != "off") throw new ArgumentException($"Unknown --route '{route}' (use auto or off).");
+        if (r.StepsIndependent is not null) throw new ArgumentException("--steps-independent is for routed Noise2Void training (it sets the independent-noise network's steps).");
 
         DenoisingNet net;
         if (r.Init is not null || r.InitNet is not null)
@@ -393,6 +411,16 @@ public static class Pipeline
                 var c => throw new ArgumentException($"Unknown --condition '{c}' (use none or noise)."),
             };
             architecture = skipCentre ? NetConfig.SkipCentre(architecture) : architecture with { InputFrames = frames };
+            if (r.Naf == true)
+            {
+                if (architecture.Architecture != NetArchitecture.UNet) throw new ArgumentException("--naf needs a U-Net (--arch unet).");
+                architecture = architecture with { Blocks = NetBlocks.Naf };
+            }
+            if (r.N2v2Unet == true)
+            {
+                if (architecture.Architecture != NetArchitecture.UNet) throw new ArgumentException("--n2v2-unet needs a U-Net (--arch unet).");
+                architecture = NetConfig.N2v2(architecture);
+            }
             architecture.Validate();
             net = DenoisingNet.Create(architecture, config.Seed);
         }
@@ -483,7 +511,10 @@ public static class Pipeline
     internal static string TrainingRecord(TrainerConfig c, string route, IReadOnlyList<ImagePair> data) =>
         string.Create(CultureInfo.InvariantCulture,
             $"trained by DORA {Version}: {c.Mode}, route {route}, up to {c.MaxEpochs} epochs × {c.StepsPerEpoch} steps × batch {c.BatchSize} " +
-            $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}, {c.Augmentation} augmentation, seed {c.Seed}; " +
+            $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}" +
+            $"{(c.Replacement == BlindSpotReplacement.Median ? ", median blind-spot replacement (N2V2)" : "")}" +
+            $"{(c.EmaDecay is { } d ? $", weight average (EMA) decay {d:0.####}, bias-corrected" : "")}" +
+            $", {c.Augmentation} augmentation, seed {c.Seed}; " +
             $"data {DataFingerprint(data)} ({data.Count} images)");
 
     /// <summary>

@@ -97,7 +97,8 @@ internal sealed class ValidationSet
             // drawn in every mode, even where it goes unused (skip-centre draws it into a scratch plane, never the input),
             // so the generator advances alike and every mode gets the same frames and positions from the same images.
             Span<float> blindTarget = skipCentre ? new float[plane] : masked.AsSpan(center * plane, plane);
-            BlindSpot.Apply(noisy, blindTarget, mask, _size, config.MaskRatio, rng, footprint: image.Footprint);
+            BlindSpot.Apply(noisy, blindTarget, mask, _size, config.MaskRatio, rng, footprint: image.Footprint,
+                replacement: config.Replacement);
             // The whole frame's condition, as in training and inference (read only by conditioned networks).
             _patches.Add(new Patch(noisy, input, masked, mask, clean, NoiseConditioning.Of(image.Noisy)));
         }

@@ -123,15 +123,20 @@ public sealed class PatchSampler
     /// <summary>How patches are augmented (lossless dihedral by default).</summary>
     public AugmentationMode Augmentation { get; }
 
+    /// <summary>What fills a blind spot (Noise2Void only): a random neighbour by default, or N2V2's median (brick 46).</summary>
+    public BlindSpotReplacement Replacement { get; }
+
     /// <param name="images">Normalized training images. Images smaller than the patch are skipped.</param>
     /// <param name="patchSize">Patch side length (at least 8).</param>
     /// <param name="mode">Noise2Void or supervised. Supervised requires a clean image for every usable pair.</param>
     /// <param name="maskRatio">Fraction of pixels to blind-spot per patch in Noise2Void mode (e.g. 0.02).</param>
     /// <param name="rng">Owned by the caller and reused for every draw, so a seeded run is reproducible.</param>
     /// <param name="augmentation">Dihedral (default) or the v1-style rotate-and-scale comparison mode.</param>
+    /// <param name="replacement">What fills a blind spot (see <see cref="BlindSpot.Apply"/>).</param>
     public PatchSampler(IReadOnlyList<ImagePair> images, int patchSize, TrainingMode mode, float maskRatio, Random rng,
-        AugmentationMode augmentation = AugmentationMode.Dihedral)
+        AugmentationMode augmentation = AugmentationMode.Dihedral, BlindSpotReplacement replacement = BlindSpotReplacement.Neighbour)
     {
+        if (!Enum.IsDefined(replacement)) throw new ArgumentOutOfRangeException(nameof(replacement));
         if (patchSize < 8) throw new ArgumentOutOfRangeException(nameof(patchSize), "Patch size must be at least 8.");
         // v1-style rotation and scaling reads a footprint wider than the patch, so images must be large enough for it.
         int minSide = augmentation == AugmentationMode.V1RotateScale ? 2 * V1Augment.Reach(patchSize) + 1 : patchSize;
@@ -158,6 +163,7 @@ public sealed class PatchSampler
         Mode = mode;
         MaskRatio = maskRatio;
         Augmentation = augmentation;
+        Replacement = replacement;
 
         _cumulativeArea = new double[usable.Count];
         double total = 0;
@@ -243,7 +249,7 @@ public sealed class PatchSampler
         else
         {
             _noisyPatch.CopyTo(target);
-            BlindSpot.Apply(_noisyPatch, centerInput, mask, PatchSize, MaskRatio, _rng, footprint: image.Footprint);
+            BlindSpot.Apply(_noisyPatch, centerInput, mask, PatchSize, MaskRatio, _rng, footprint: image.Footprint, replacement: Replacement);
         }
         return _conditions[index];
     }

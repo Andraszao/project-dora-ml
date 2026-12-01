@@ -26,6 +26,39 @@ public static class Recipes
     /// </summary>
     public const string DefaultN2vRoute = "auto";
 
+    /// <summary>
+    /// <c>train --mode n2v</c>'s default for N2V2's U-Net (brick 47; gate 47 checks it follows the recorded verdict):
+    /// "residual", the U-Net with its global residual and top skip, or "n2v2", without them
+    /// (<see cref="Nn.NetConfig.N2v2"/>). With routing it applies to the independent-noise network; <c>--n2v2-unet</c> asks for
+    /// N2V2's whatever the default.
+    /// </summary>
+    public static readonly string DefaultN2vUNet = "residual";   // readonly, not const, as DefaultTimeLapse
+
+    /// <summary>
+    /// <c>train --mode n2v</c>'s default <c>--replacement</c> (brick 47; gate 47 checks it follows the recorded verdict):
+    /// "neighbour" or N2V2's "median".
+    /// </summary>
+    public static readonly string DefaultReplacement = "neighbour";
+
+    /// <summary>
+    /// <c>train --mode n2v</c>'s default <c>--ema</c> (brick 48; gate 48 checks it follows the recorded verdict): null, no
+    /// weight average, or the decay of the bias-corrected average (<see cref="Training.WeightAverage"/>).
+    /// </summary>
+    public static readonly float? DefaultEma = null;
+
+    /// <summary>
+    /// <c>train --mode n2v</c>'s default blocks in the independent-noise U-Net (brick 50 decides; gate 50 checks it): "conv",
+    /// two 3 × 3 convolutions per level, or "naf", one NAF block per level (brick 49).
+    /// </summary>
+    public static readonly string DefaultN2vBlocks = "conv";
+
+    /// <summary>
+    /// Bricks 47, 48 and 50's defaults, as <c>info --default-n2v-pieces</c> prints them: "unet=… replacement=… ema=… blocks=…"
+    /// (ema "off" or the decay).
+    /// </summary>
+    public static string DescribeN2vPieces() =>
+        $"unet={DefaultN2vUNet} replacement={DefaultReplacement} ema={(DefaultEma is { } d ? d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "off")} blocks={DefaultN2vBlocks}";
+
     /// <summary>What <see cref="DefaultN2vRoute"/> trains, as <c>info --default-n2v-route</c> prints it.</summary>
     public static string DescribeN2vRoute() => DefaultN2vRoute == "auto"
         ? "auto: independent → unet16 select=loss patience=0 keep=last; correlated → dilated24 struct=diamond-2 select=auto patience=6 keep=best"

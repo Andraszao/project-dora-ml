@@ -34,7 +34,9 @@ jobs:
   gates:
     name: "Bricks 0-10 + gate self-test (gate 8 runs in godot-smoke)"
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # At 8aa4223 the self-test alone (gate 9, 134 planted bugs) took 20.4 min here and the job needs about 29; 25 cut it
+    # off at gate 41. 45 leaves room for the self-test to grow with the next gates.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: dora-bio

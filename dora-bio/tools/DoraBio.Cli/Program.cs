@@ -31,6 +31,13 @@ public static class Program
                    [--condition none|noise]  (noise: tell the network each frame's noise level, FiLM; quality pass Q13)
                    [--init WEIGHTS.bin]   (fine-tune existing weights instead of starting fresh)
                    [--mask-ratio 0.02]    (Noise2Void: fraction of pixels hidden per patch)
+                   [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
+                   [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
+                    network only. Neither option turns routing off)
+                   [--naf] [--steps-independent N]  (NAF blocks in the U-Net, brick 49; with routing the independent-noise
+                    network only, and N sets its steps per epoch while the correlated one keeps --steps; routing stays on)
+                   [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
+                    validated, checkpointed and saved on the average; both routed networks; routing stays on)
                    [--route auto|off] [--out-correlated FILE.bin]  (Noise2Void default since Q20: route each image by the noise
                     check to a U-Net (independent noise) or a structured-blind-spot network (correlated); a mixed set writes
                     two files, the second for denoise --weights-correlated. Any recipe option below means --route off)
@@ -72,8 +79,15 @@ public static class Program
           eval     --weights WEIGHTS.bin --data DIR
                    Per-image PSNR/SSIM of noisy, bilateral and DORA against clean (needs clean images).
           info     --weights WEIGHTS.bin   |   info --default-arch   (prints dilated or unet)
+          step-time [--naf] [--n2v2-unet] [--runs 5] [--batch 16] [--patch 64] [--frame 512]
+                   (median time of one Noise2Void training step of the routed default's U-Net, or its NAF/N2V2 variant, on
+                    synthetic patches, and of denoising one frame: brick 50's equal-CPU-time budget)
+          init     --out WEIGHTS.bin [--seed 1234] [--n2v2-unet]
+                   (the untrained independent-noise U-Net exactly as routed Noise2Void training starts it for that seed;
+                    for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
+                   |   info --default-n2v-pieces   (bricks 47-49's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D blocks=conv|naf)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
@@ -132,6 +146,16 @@ public static class Program
                    harmed images, the no-harm rule, brightness against the truth; with --threshold, the clean-input warning.
           harm-eval --root data/fmd --validation-seed 2026 --default W1.bin[+W2.bin] --choose-threshold
                    The warning's threshold, from FMD's validation plan only (never test_mix): fires on at most 10% of raw images.
+          blend-eval --root data/fmd --validation-seed 2026 --bundled B.bin --default W1.bin[+W2.bin]
+                   --own-pattern runs/b44/own_{level}.bin [--adapt-steps 20]
+                   Q3 (gate 45, pre-registered): part A's four paths with the posterior blend's eight arms on FMD's
+                   validation plan at every level (never test_mix): the guard, every arm's cells, the chosen arm, and the
+                   trust map's threshold. ({level} becomes avg2..avg16; a .correlated.bin beside it joins as the pair.)
+                   With --noise-readout instead (post hoc, the Q3b note): the noise variance against FMD's truth and
+                   N1's and N2's estimates of it, per level, modality and the network the routed default picks.
+          blend-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own-pattern P]
+                   --arm N2,k9,smooth --tau T
+                   The chosen arm on one test_mix level: bars 1 and 2 per path, networks and modalities, the trust map.
           seed-bootstrap --set NAME --dora S1.tsv,S2.tsv,S3.tsv --n2v ... --n2v2 ...
                    The three-seed scoreboard's reading for one set (brick 44, pre-registered): per-image scores from
                    fmd-eval/ext-eval --scores, one file per seed; DORA against the better CAREamics variant, the two-level
@@ -186,6 +210,8 @@ public static class Program
                 "denoise" => Denoise(options),
                 "eval" => Eval(options),
                 "info" => Info(options),
+                "init" => Init(options),
+                "step-time" => StepTime(options),
                 "fmd-check" => FmdCheck(options),
                 "ext-check" => ExtCheck(options),
                 "stack-check" => StackCheck(options),
@@ -205,6 +231,7 @@ public static class Program
                 "pair-check" => PairCheckCommand(options),
                 "pair-eval" => PairEvalCommand(options),
                 "harm-eval" => HarmEvalCommand(options),
+                "blend-eval" => BlendEvalCommand(options),
                 "seed-bootstrap" => SeedBootstrapCommand(options),
                 "bench" => Bench(options),
                 _ => throw new ArgumentException($"Unknown command '{args[0]}'."),
@@ -313,6 +340,11 @@ public static class Program
             Augment = o.StringOrNull("augment"),
             Patch = o.IntOrNull("patch"),
             MaskRatio = o.DoubleOrNull("mask-ratio"),
+            Replacement = o.StringOrNull("replacement"),
+            Ema = o.DoubleOrNull("ema"),
+            N2v2Unet = o.Has("n2v2-unet") ? true : null,
+            Naf = o.Has("naf") ? true : null,
+            StepsIndependent = o.IntOrNull("steps-independent"),
             LearningRate = o.DoubleOrNull("lr"),
             Seed = o.IntOrNull("seed"),
             Patience = o.IntOrNull("patience"),
@@ -798,6 +830,78 @@ public static class Program
         double? threshold = o.Has("threshold") ? o.Double("threshold", double.NaN) : null;
         var entriesForLevel = HarmBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), paths);
         foreach (string line in HarmBenchmark.Describe(level, entriesForLevel, threshold)) Console.WriteLine(line);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>blend-eval</c> (Q3, gate 45): <see cref="BlendBenchmark"/> on part A's four paths, built exactly as
+    /// <c>harm-eval</c> builds them. With <c>--validation-seed</c>, every level of FMD's validation plan and the selection;
+    /// with <c>--level</c>, <c>--arm</c> and <c>--tau</c>, one test_mix level with the chosen arm. The output is recorded
+    /// verbatim in docs/RESULTS.md and re-checked by gate 45.
+    /// </summary>
+    private static int BlendEvalCommand(Options o)
+    {
+        string root = o.Required("root");
+        var routed = LoadPair(o.Required("default"));
+        byte[] bundledBytes = File.ReadAllBytes(o.Required("bundled"));
+        var bundled = new FrameDenoiser(WeightsFile.Load(bundledBytes).Net);
+        int adaptSteps = o.Int("adapt-steps", 20);
+        if (adaptSteps < 1) throw new ArgumentException("--adapt-steps must be at least 1.");
+        string? ownPattern = o.StringOrNull("own-pattern");
+        List<BlendPath> PathsFor(string level)
+        {
+            var paths = new List<BlendPath>
+            {
+                new("A1 bundled", raw => bundled.Denoise(raw), Routed: false),
+                new("A2 default (raw)", raw => routed.Denoise(raw), Routed: true),
+                new("A3 adapt (app)", raw =>
+                {
+                    // As harm-eval's A3: one click of the app's Adapt to sample on this image, from a fresh bundled model.
+                    var net = WeightsFile.Load(bundledBytes).Net;
+                    var normalized = Normalization.Apply(raw, Normalization.FromPercentiles(raw.Pixels));
+                    bool? correlated = null;
+                    try { correlated = NoiseDiagnostics.Diagnose(normalized).Correlated; } catch (ArgumentException) { }
+                    new RoutedAdaptation(net, null, 1e-4f).Adapt(normalized, correlated, adaptSteps);
+                    return new FrameDenoiser(net).Denoise(raw);
+                }, Routed: false),
+            };
+            if (ownPattern is not null && level != "raw")
+            {
+                string own = ownPattern.Replace("{level}", level, StringComparison.Ordinal);
+                string correlated = Path.ChangeExtension(own, null) + ".correlated.bin";
+                var ownPair = LoadPair(File.Exists(correlated) ? own + "+" + correlated : own);
+                paths.Add(new BlendPath($"A4 default ({level})", raw => ownPair.Denoise(raw), Routed: true));
+            }
+            return paths;
+        }
+        if (o.Has("validation-seed") && o.Has("noise-readout"))
+        {
+            // Post hoc, after Q3's verdict (the Q3b note): the noise variance against FMD's truth and N1's and N2's estimates.
+            int seed = o.Int("validation-seed", 0);
+            var rows = new List<(string, string, double, double, double, string)>();
+            foreach (string l in FmdDataset.Levels)
+                foreach (var pair in FmdBenchmark.ValidationPlan(root, seed, [l]))
+                {
+                    var noisy = ImageLoader.Load(pair.NoisyPath);
+                    var (measured, n1, n2, network) = BlendBenchmark.NoiseReadout(noisy, ImageLoader.Load(pair.CleanPath), routed.Denoise(noisy));
+                    rows.Add((l, FmdBenchmark.ModalityOf(pair.GroupId.Split('/')[0]), measured, n1, n2, network));
+                }
+            foreach (string line in BlendBenchmark.DescribeNoiseReadout(seed, rows)) Console.WriteLine(line);
+            return 0;
+        }
+        if (o.Has("validation-seed"))
+        {
+            int seed = o.Int("validation-seed", 0);
+            var perLevel = FmdDataset.Levels.Select(l => (l, BlendBenchmark.Evaluate(FmdBenchmark.ValidationPlan(root, seed, [l]), PathsFor(l)))).ToList();
+            foreach (string line in BlendBenchmark.DescribeValidation(seed, perLevel, out _, out _)) Console.WriteLine(line);
+            return 0;
+        }
+        string level = o.Required("level");
+        int arm = BlendArm.All.ToList().IndexOf(BlendArm.Parse(o.Required("arm")));
+        double tau = o.Double("tau", double.NaN);
+        if (double.IsNaN(tau)) throw new ArgumentException("--tau is the threshold validation chose.");
+        var entries = BlendBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), PathsFor(level));
+        foreach (string line in BlendBenchmark.DescribeTest(level, entries, arm, tau)) Console.WriteLine(line);
         return 0;
     }
 
@@ -1372,6 +1476,11 @@ public static class Program
             Console.WriteLine(Recipes.DefaultCondition);
             return 0;
         }
+        if (o.Has("default-n2v-pieces"))
+        {
+            Console.WriteLine(Recipes.DescribeN2vPieces());
+            return 0;
+        }
         if (o.Has("default-n2v-route"))
         {
             Console.WriteLine(Recipes.DescribeN2vRoute());
@@ -1400,6 +1509,41 @@ public static class Program
         Console.WriteLine($"saved (UTC)   : {info.SavedUtc:yyyy-MM-dd HH:mm:ss}");
         Console.WriteLine($"provenance    : {info.Provenance}");
         Console.WriteLine($"content hash  : {WeightsFile.ContentHash(net)}");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>init</c> (brick 47): writes <see cref="RoutedNoise2Void.Untrained"/>, the independent-noise U-Net as routed
+    /// training starts it for <c>--seed</c>, with N2V2's changes under <c>--n2v2-unet</c>, so <c>ext-eval</c> can score
+    /// an arm's untrained network. Its provenance says it is untrained.
+    /// </summary>
+    private static int Init(Options o)
+    {
+        int seed = o.Int("seed", 1234);
+        bool n2v2 = o.Has("n2v2-unet");
+        var net = RoutedNoise2Void.Untrained(seed, n2v2);
+        WeightsFile.Save(o.Required("out"), net,
+            $"untrained: the routed independent-noise U-Net{(n2v2 ? " (N2V2's: no residual, no top skip)" : "")} as training starts it, " +
+            $"seed {seed}; brick 47's untrained readout, not a denoiser");
+        Console.WriteLine($"untrained {net.Config}, seed {seed}: {WeightsFile.ContentHash(net)}");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>step-time</c> (brick 49): the median wall time of one Noise2Void training step of the independent-noise U-Net as
+    /// routed training builds it (with <c>--naf</c> / <c>--n2v2-unet</c> as given), via <see cref="PerformanceBench.TrainStep"/>,
+    /// and of denoising one synthetic frame. Brick 50 fixes its step budgets from these before any run.
+    /// </summary>
+    private static int StepTime(Options o)
+    {
+        int runs = o.Int("runs", 5), batch = o.Int("batch", 16), patch = o.Int("patch", 64), frame = o.Int("frame", 512);
+        if (runs < 1 || batch < 1 || patch < 16 || frame < 16) throw new ArgumentException("--runs, --batch, --patch and --frame must be positive (patch and frame at least 16).");
+        var net = RoutedNoise2Void.Untrained(1, o.Has("n2v2-unet"), o.Has("naf"));
+        var step = PerformanceBench.TrainStep(net, TrainingMode.Noise2Void, batch, patch, runs);
+        var denoise = PerformanceBench.Denoise(net, frame, Math.Max(1, runs / 2));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{net.Config}: train step {step.MedianSeconds * 1000:F2} ms median (min {step.MinSeconds * 1000:F2}, {runs} runs, batch {batch} @ {patch}px); " +
+            $"denoise {frame}x{frame} {denoise.MedianSeconds:F3} s median ({denoise.Runs} runs)"));
         return 0;
     }
 
@@ -1436,14 +1580,14 @@ public static class Program
         /// </summary>
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
-        "adapt-steps", "arch", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
-        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-route", "default-timelapse",
-        "depth", "describe", "dora", "drift", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
-        "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "noise-threshold",
-        "offset", "only", "out", "out-correlated", "own", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "threshold", "tile",
+        "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
+        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
+        "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
+        "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
+        "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
+        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "struct", "subset", "tau", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 

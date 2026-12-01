@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -73,6 +73,12 @@ CHECKS=(
   "the app at pilot level: stacks viewed a plane at a time on one display scale (residual on its own zero-centred one), adaptation routed by the plane's noise with a fresh optimizer per file, saves that never overwrite the input; headless (GODOT=…, else SKIPPED): open a calibrated time-lapse, step frames in place, denoise, adapt, save with the report beside it (header and pixel size kept, by Pillow), an OME-XML stack opened through the axes choice"
   "two-capture check (pre-registered, commit f9f148c): unbiased with honest sub-lattice error bars and paired differences on synthetic pairs, sub-pixel shift found, every guard fires or refuses; the recorded FMD verdict follows its own counts and the rules, the printed notice and the app follow the verdict; pair-check end to end; the Fiji macro round-trips an ImageJ hyperstack through a pinned ImageJ (tools/fetch_imagej.sh; REQUIRE_IMAGEJ=1 makes it mandatory); with FMD + runs the block reproduces"
   "pre-pilot safety (pre-registered, b96339a + amendment 1ac962c): the harm and brightness bookkeeping, the validation-only warning threshold, the two-level bootstrap with the seed-level t interval, the exam split; every recorded part A, B and D reading recomputed from its own numbers by the pre-registered rules, a failed warning never shipped; with data + runs/b44 the part A blocks and the B and D readings reproduce"
+  "posterior blend (quality pass Q3, pre-registered, 0bb414b): the weight stays near 0 on pure noise and goes to 1 without noise, N1 in the input's own units, tiled inference + whole-frame blend = whole frame, the trust threshold and the bars as written; the recorded selection, guard, verdict and trust readout recomputed from their blocks; the shipped defaults follow them; with data + runs/b44 the blocks reproduce"
+  "N2V2's pieces (pre-registered, 5f18f10): without the residual the output is the network's own in Predict, tiling, the denoiser, the trainer's loss and Adapt to sample, with finite-difference gradients; without the top skip e₀ feeds only the pool; format 6 round-trips and formats 2-5 are unchanged; median replacement reads only pixels no blind spot hides, from the original patch, whatever the order, and the neighbour rule draws as before; both options train from the CLI with routing on, and the misuses are refused"
+  "N2V2's ablation (pre-registered, 5f18f10): the recorded selection follows the rule from its block (means, guards, the chosen arm), the test block's bars and verdict follow its numbers, B0's test means are part B's, train --mode n2v's defaults follow the verdict; init writes the network routed training starts from; with data + runs/b47 every block reproduces and spot checks rescore to the same bits"
+  "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: E0) follows the rule from its block, the test splits stay unused, and train --mode n2v's default follows (ema=off); with data + runs/b48 the blocks reproduce and spot checks rescore to the same bits"
+  "NAF blocks (pre-registered, 0a27f6b): finite-difference gradients through whole NAF U-Nets (N2V2 options, unaligned), blocked pointwise and depthwise = reference bit for bit, the box mean = a 2-D loop to rounding and its backward its adjoint, LayerNorm per pixel, tiled = whole frame bit for bit, nothing outside the receptive radius reaches a pixel, identity at the start, format 7; --naf, --steps-independent and step-time from the CLI, the misuses refused, the default blocks conv"
+  "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1273,6 +1279,359 @@ gate_44() {   # pre-pilot (brick 44: pre-pilot safety and credibility, pre-regis
   [[ $skipped -eq 0 ]] || return 77
 }
 
+gate_45() {   # posterior-blend (quality pass Q3: the per-pixel posterior blend, pre-registered in PATHWAY.md, 0bb414b)
+  test_gate 45-posterior-blend || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local validation level; validation="$(recorded_block q3-validation)"
+  [[ -n "$validation" ]] || { echo ">> docs/RESULTS.md needs the q3-validation block"; return 1; }
+  for level in raw avg2 avg4 avg8 avg16; do
+    [[ -n "$(recorded_block "q3-test-$level")" ]] || { echo ">> docs/RESULTS.md needs the q3-test-$level block"; return 1; }
+  done
+  # Validation, from its own lines: each arm's "cells passed" equals its cell line's count (bar 1 yes, bar 2 yes or n/a), the
+  # guard excludes an arm that didn't fall at every step or didn't run on every frame, the chosen arm has the most cells
+  # (ties: the higher mean PSNR), and tau is the largest of A1-A3's.
+  local picked
+  picked="$(awk '
+    / falls: / && /ran on/ { arm = $2; ran = $0; sub(/.*ran on /, "", ran); split(ran, rr, "/")
+      if (($0 ~ /falls: NO/ || rr[1] + 0 != rr[2] + 0) && $0 !~ /EXCLUDED/) bad = bad " guard:" arm
+      if ($0 ~ /EXCLUDED/) ex[arm] = 1 }
+    /^arm [^:]+: A1 / { arm = $2; sub(/:$/, "", arm); s = $0; sub(/^arm [^:]+: /, "", s); k = split(s, cells, "; "); c = 0
+      for (i = 1; i <= k; i++) { m = split(cells[i], f, " "); if (f[m - 1] == "yes" && (f[m] == "yes" || f[m] == "n/a")) c++ }
+      count[arm] = c }
+    /^arm [^:]+: cells passed / { arm = $2; sub(/:$/, "", arm); split($5, pp, "/"); passed[arm] = pp[1] + 0; mean[arm] = $NF + 0
+      if (passed[arm] != count[arm]) bad = bad " count:" arm; order[++n] = arm }
+    /^chosen arm: / { recorded = $3 }
+    /^trust threshold/ { s = $0; sub(/.*: tau /, "", s); tau = s; sub(/ .*/, "", tau); sub(/^[^(]*\(/, "", s); sub(/\).*$/, "", s)
+      k = split(s, pt, ", "); mx = ""; for (i = 1; i <= k; i++) { split(pt[i], q, " "); if (mx == "" || q[2] + 0 > mx + 0) mx = q[2] }
+      if (tau + 0 != mx + 0) bad = bad " tau" }
+    END { best = ""; for (i = 1; i <= n; i++) { a = order[i]; if (ex[a]) continue
+            if (best == "" || passed[a] > passed[best] || (passed[a] == passed[best] && mean[a] > mean[best])) best = a }
+          if (best != recorded) bad = bad " choice:" recorded "/" best
+          if (bad != "") print "BAD" bad; else print recorded, tau }' <<< "$validation")"
+  [[ "$picked" != BAD* && -n "$picked" ]] || { echo ">> Q3's validation block doesn't follow the rule:${picked#BAD}"; return 1; }
+  local arm="${picked% *}" tau="${picked#* }"
+  echo ">> validation: the guard, the cell counts and the choice follow the rule: $arm, tau $tau"
+  # Test, per level: the header names validation's arm and tau; each path's unblended mean and part A's rule equal part A's
+  # recorded block for that level; bars 1 and 2 follow from the row and its networks line (values within rounding of a
+  # boundary are taken as recorded); the trust map's counts are read against 80% and 10%.
+  local summary="" block
+  for level in raw avg2 avg4 avg8 avg16; do
+    block="$(recorded_block "q3-test-$level")"
+    summary+="$(PARTA="$(recorded_block "b44-harm-$level")" awk -v L="$level" -v arm="$arm" -v tau="$tau" '
+      BEGIN { n = split(ENVIRON["PARTA"], pl, "\n")
+              for (i = 1; i <= n; i++) if (pl[i] ~ /^A[1-4] /) { m = split(pl[i], f, " "); for (j = 2; j <= m; j++) if (f[j] ~ /^[0-9]+\/[0-9]+$/) break
+                pa_mean[f[1]] = f[j - 2]; pa_rule[f[1]] = f[j + 1] } }
+      function near(v, b) { return (v - b < 0.006 && b - v < 0.006) }
+      NR == 1 { if (index($0, "arm " arm ", tau " tau) == 0) print "BAD header " L }
+      /^A[1-4] / { p = $1; input = $(NF - 7); unb = $(NF - 6); bl = $(NF - 5); ch = $(NF - 4); split($(NF - 3), h, "/")
+        bar1 = $(NF - 2); bar2 = $(NF - 1); rule = $NF
+        if (unb != pa_mean[p] || rule != pa_rule[p]) print "BAD parta " L " " p " " unb "/" pa_mean[p] " " rule "/" pa_rule[p]
+        want1 = (ch + 0 >= -0.1 && h[1] + 0 <= int(h[2] * 5 / 48)) ? "yes" : "NO"
+        if (bar1 != want1 && !near(ch + 0, -0.1)) print "BAD bar1 " L " " p
+        if (L != "raw") { want2 = rule == "NO" ? "n/a" : ((bl - unb >= -0.1) ? "yes" : "NO")
+          if (bar2 != want2 && !near(bl - unb, -0.1)) print "BAD bar2 " L " " p }
+        cur = p; curbar2 = bar2; ok[p] = (bar1 == "yes" && bar2 != "NO"); fails[p] = (rule == "NO"); print "CELL " p " " L " " (ok[p] ? 1 : 0) }
+      /^    networks: / && L == "raw" { s = $0; sub(/^    networks: /, "", s); k = split(s, nets, "; "); want2 = (bl - unb >= -0.05) ? "yes" : "NO"
+        amb = near(bl - unb, -0.05)
+        for (i = 1; i <= k; i++) { split(nets[i], q, " "); d = q[5] - q[3]; if (d < -0.05) want2 = "NO"; if (near(d, -0.05)) amb = 1 }
+        if (curbar2 != want2 && !amb) print "BAD bar2 raw " cur }
+      /^    trust: raw tiles flagged / { split($NF, t, "/"); if (cur != "A4") print "TRUSTRAW " cur " " (t[1] <= 0.10 * t[2] ? 1 : 0) }
+      /^    trust: harmed tiles flagged / { split($NF, t, "/"); if (fails[cur]) print "TRUSTCATCH " cur " " L " " (t[1] >= 0.80 * t[2] ? 1 : 0) }
+    ' <<< "$block")"$'\n'
+  done
+  ! grep -q "^BAD" <<< "$summary" || { echo ">> Q3's test blocks don't follow the rules or part A's blocks:"; grep "^BAD" <<< "$summary" | head; return 1; }
+  local verdict trust recorded_verdict recorded_trust
+  verdict="$(awk '$1 == "CELL" { seen[$2] = 1; if ($4 == 0) bad[$2] = 1 } END { for (p in seen) if (bad[p]) { print "not-adopted"; exit } print "adopted" }' <<< "$summary")"
+  trust="$(awk '$1 ~ /^TRUST/ && $NF == 0 { bad = 1 } END { print bad ? "not-shipped" : "shipped" }' <<< "$summary")"
+  recorded_verdict="$(sed -n 's/.*<!-- q3-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  recorded_trust="$(sed -n 's/.*<!-- q3-trust: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  [[ "$verdict" == "$recorded_verdict" ]] || { echo ">> the blocks give Q3 '$verdict', RESULTS.md records '$recorded_verdict'"; return 1; }
+  [[ "$trust" == "$recorded_trust" ]] || { echo ">> the blocks give the trust map '$trust', RESULTS.md records '$recorded_trust'"; return 1; }
+  # The shipped defaults follow the verdicts: nothing of the blend or the trust map in the pipeline, the report or the app
+  # unless its bar held.
+  if [[ "$verdict" == not-adopted ]]; then
+    ! grep -q "PosteriorBlend" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs src/DoraBio.Core/DenoiseReport.cs godot/scripts/*.cs \
+      || { echo ">> Q3 wasn't adopted, so the blend must not run in the pipeline, the report or the app"; return 1; }
+  fi
+  if [[ "$trust" == not-shipped ]]; then
+    ! grep -qiE "trust map|TileMeans" src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/Pipeline.cs godot/scripts/*.cs \
+      || { echo ">> the trust map failed its bars, so the report and the app must not show it"; return 1; }
+  fi
+  echo ">> test: every bar follows its row and part A's blocks; Q3 $verdict, the trust map $trust, and the defaults agree"
+  # With the data and part A's models: every block reproduces (validation and the five test levels, about 30 minutes).
+  local m skipped=0
+  for m in godot/models/dora_bio_weights.bin runs/q19/fmd_unet_indep.bin runs/p3/n2v_corr.bin runs/b44/own_avg2.bin runs/b44/own_avg16.bin; do
+    [[ -f "$m" ]] || skipped=1
+  done
+  if [[ $skipped -eq 0 && -f "$FMD/test_mix/.complete" ]]; then
+    local common=(--root "$FMD" --bundled godot/models/dora_bio_weights.bin --default runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin
+                  --own-pattern "runs/b44/own_{level}.bin")
+    reproduces q3-validation blend-eval "${common[@]}" --validation-seed 2026 || return 1
+    for level in raw avg2 avg4 avg8 avg16; do
+      reproduces "q3-test-$level" blend-eval "${common[@]}" --level "$level" --arm "$arm" --tau "$tau" || return 1
+    done
+    reproduces q3-noise-readout blend-eval "${common[@]}" --validation-seed 2026 --noise-readout || return 1
+    echo ">> Q3's validation and test blocks and the post-hoc noise readout reproduce"
+  else
+    echo "Q3's reproduction skipped (needs data/fmd and part A's models)"
+    return 77
+  fi
+}
+
+gate_46() {   # n2v2-pieces (brick 46: N2V2's pieces, pre-registered in PATHWAY.md, 5f18f10)
+  test_gate 46-n2v2-pieces || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/n2v2" code log info first
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 5 >/dev/null || return 1
+  first="$(ls "$t/data/noisy/"*.tif | head -1)"
+  # Both options train with routing still on (neither is a recipe option): the independent-noise network is N2V2's U-Net,
+  # written as format 6, with the replacement in its provenance, and it denoises.
+  log="$(dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --replacement median --n2v2-unet --out "$t/n2v2.bin" \
+         --epochs 1 --steps 2 --batch 2 --patch 32 2>&1)" || { echo "$log"; return 1; }
+  grep -q "routed Noise2Void" <<<"$log" || { echo ">> --replacement and --n2v2-unet must leave Noise2Void's routing on"; return 1; }
+  info="$(dotnet "$CLI_DLL" info --weights "$t/n2v2.bin")" || return 1
+  grep -q "no residual (predicts the signal), no top skip" <<<"$info" || { echo ">> info doesn't show N2V2's U-Net:"; echo "$info"; return 1; }
+  grep -q "median blind-spot replacement (N2V2)" <<<"$info" || { echo ">> the provenance doesn't name the median replacement"; return 1; }
+  [[ "$(od -An -tu2 -j8 -N2 "$t/n2v2.bin" | tr -d ' ')" == 6 ]] || { echo ">> N2V2's U-Net must be written as weights format 6"; return 1; }
+  dotnet "$CLI_DLL" denoise --weights "$t/n2v2.bin" --in "$first" --out "$t/n2v2.tif" >/dev/null || return 1
+  # Without them, nothing changes: the routed U-Net keeps its residual and top skip, in format 2.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --out "$t/plain.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  [[ "$(od -An -tu2 -j8 -N2 "$t/plain.bin" | tr -d ' ')" == 2 ]] || { echo ">> the default routed U-Net must still be weights format 2"; return 1; }
+  ! dotnet "$CLI_DLL" info --weights "$t/plain.bin" | grep -qE "no residual|no top skip|median" || { echo ">> the default picked up an N2V2 option"; return 1; }
+  # Refused: N2V2's U-Net on the dilated network, an unknown replacement, a replacement outside Noise2Void.
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch dilated --n2v2-unet --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --n2v2-unet on the dilated network must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --replacement mean --out "$t/y.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --replacement mean must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode supervised --replacement median --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --replacement outside Noise2Void must be refused: exit 2, got $code"; return 1; }
+  echo ">> N2V2's U-Net and median replacement train from the CLI with routing on, denoise, and the defaults are unchanged"
+}
+
+gate_47() {   # n2v2-ablation (brick 47: N2V2's pieces against the routed default, pre-registered in PATHWAY.md, 5f18f10)
+  test_gate 47-n2v2-ablation || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local b chosen arm verdict recorded want
+  for b in n2v2-routing n2v2-validation n2v2-untrained-residual n2v2-untrained-n2v2; do
+    [[ -n "$(recorded_block "$b")" ]] || { echo ">> docs/RESULTS.md needs the $b block"; return 1; }
+  done
+  # The selection, recomputed from the validation block by the pre-registered rule.
+  chosen="$(recorded_block n2v2-validation | awk -f tools/experiments/n2v2_check.awk 2>&1)" \
+    || { echo ">> the validation block doesn't follow the rule: $chosen"; return 1; }
+  if [[ "$chosen" == B0 ]]; then
+    [[ -z "$(recorded_block n2v2-test)" ]] || { echo ">> validation chose B0, so the test splits must not have been used"; return 1; }
+    verdict=not-adopted
+  else
+    [[ -n "$(recorded_block n2v2-test)" ]] || { echo ">> validation chose $chosen: docs/RESULTS.md needs the n2v2-test block"; return 1; }
+    read -r arm verdict <<<"$(recorded_block n2v2-test | awk -f tools/experiments/n2v2_test_check.awk 2>&1)" \
+      || { echo ">> the test block doesn't follow the bars: $arm $verdict"; return 1; }
+    [[ "$arm" == "$chosen" ]] || { echo ">> the test block tests $arm, but validation chose $chosen"; return 1; }
+    # B0 is part B's runs: its test means are part B's DORA means (b44-seeds, three decimals).
+    local mismatch
+    mismatch="$({ recorded_block b44-seeds | sed -n 's/^set \([^:]*\): .*; DORA \([0-9.]*\), .*/part \1 \2/p'
+                  recorded_block n2v2-test | awk '$3 == "B0" && NF == 8 { print "b0", $1, $8 }'; } | awk '
+      $1 == "part" { p[$2] = $3 } $1 == "b0" { b[$2] = $3 }
+      END { for (s in b) { n++; if (!(s in p) || sprintf("%.3f", b[s]) != p[s]) print s }; if (n != 6) print "count" }')"
+    [[ -z "$mismatch" ]] || { echo ">> B0's test means differ from part B's on: $mismatch"; return 1; }
+  fi
+  recorded="$(sed -n 's/.*<!-- n2v2-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  [[ "$verdict" == "$recorded" ]] || { echo ">> the bars give '$verdict', but RESULTS.md records '$recorded'"; return 1; }
+  # train --mode n2v's defaults follow the verdict: the chosen arm's pieces if adopted, else the routed default as it was.
+  want="unet=residual replacement=neighbour"
+  if [[ "$verdict" == adopted ]]; then
+    case "$chosen" in
+      B1) want="unet=residual replacement=median" ;;
+      B2) want="unet=n2v2 replacement=neighbour" ;;
+      B3) want="unet=n2v2 replacement=median" ;;
+    esac
+  fi
+  local pieces; pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1, $2 }')"   # brick 47's two fields
+  [[ "$pieces" == "$want" ]] || { echo ">> brick 47 is '$verdict' ($chosen), so the defaults must be '$want', not '$pieces'"; return 1; }
+  echo ">> validation chose $chosen; test: $verdict; defaults: $want"
+  # init: the untrained network routed training starts from, N2V2's with --n2v2-unet.
+  local t="$LOG_DIR/b47" h1 h2 h3
+  mkdir -p "$t"
+  h1="$(dotnet "$CLI_DLL" init --out "$t/r.bin" --seed 2026)" && h2="$(dotnet "$CLI_DLL" init --out "$t/r2.bin" --seed 2026)" \
+    && h3="$(dotnet "$CLI_DLL" init --out "$t/r3.bin" --seed 2027)" || return 1
+  [[ "${h1##* }" == "${h2##* }" && "${h1##* }" != "${h3##* }" ]] || { echo ">> init must give one network per seed"; return 1; }
+  dotnet "$CLI_DLL" init --out "$t/n.bin" --seed 2026 --n2v2-unet >/dev/null || return 1
+  [[ "$(od -An -tu2 -j8 -N2 "$t/r.bin" | tr -d ' ')" == 2 && "$(od -An -tu2 -j8 -N2 "$t/n.bin" | tr -d ' ')" == 6 ]] \
+    || { echo ">> init writes the residual U-Net as format 2 and N2V2's as format 6"; return 1; }
+  dotnet "$CLI_DLL" info --weights "$t/n.bin" | grep -q "no residual (predicts the signal), no top skip" \
+    || { echo ">> init --n2v2-unet must write N2V2's U-Net"; return 1; }
+  # With the data and the runs: every block reproduces, and spot checks rescore to the same bits.
+  local need
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b47/routing.txt runs/b47/val/s2026/B2_deepbacs-mreb.tsv \
+              runs/b47/s2026/B2/dora_deepbacs-mreb.bin runs/b44/seeds/scores/s2028/n2v2_deepbacs-mreb.tsv; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b47)"; return 77; }
+  done
+  [[ "$(recorded_block n2v2-routing)" == "$(cat runs/b47/routing.txt)" ]] || { echo ">> n2v2-routing differs from runs/b47/routing.txt"; return 1; }
+  [[ "$(recorded_block n2v2-validation)" == "$(python3 -I tools/experiments/n2v2_reading.py runs/b47/val)" ]] \
+    || { echo ">> n2v2-validation differs from a fresh reading of runs/b47/val"; return 1; }
+  if [[ "$chosen" != B0 ]]; then
+    [[ "$(recorded_block n2v2-test)" == "$(python3 -I tools/experiments/n2v2_test_reading.py runs/b47/test "$chosen")" ]] \
+      || { echo ">> n2v2-test differs from a fresh reading of runs/b47/test"; return 1; }
+    local pb=runs/b44/seeds/scores tt=runs/b47/test
+    reproduces n2v2-q28 seed-bootstrap --set deepbacs-mreb \
+      --dora "$tt/s2026/${chosen}_deepbacs-mreb.tsv,$tt/s2027/${chosen}_deepbacs-mreb.tsv,$tt/s2028/${chosen}_deepbacs-mreb.tsv" \
+      --n2v "$pb/s2026/n2v_deepbacs-mreb.tsv,$pb/s2027/n2v_deepbacs-mreb.tsv,$pb/s2028/n2v_deepbacs-mreb.tsv" \
+      --n2v2 "$pb/s2026/n2v2_deepbacs-mreb.tsv,$pb/s2027/n2v2_deepbacs-mreb.tsv,$pb/s2028/n2v2_deepbacs-mreb.tsv" || return 1
+    dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --weights runs/b47/s2026/B2/dora_deepbacs-mreb.bin --scores "$t/test.tsv" >/dev/null || return 1
+    cmp -s "$t/test.tsv" "$tt/s2026/B2_deepbacs-mreb.tsv" || { echo ">> B2's seed-2026 MreB test scores don't rescore to the same bits"; return 1; }
+    [[ "$(dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --weights runs/b47/s2026/B2/dora_deepbacs-mreb.bin)" == "$(cat "$tt/s2026/B2_fidelity.txt")" ]] \
+      || { echo ">> B2's seed-2026 MreB fidelity doesn't reproduce"; return 1; }
+  fi
+  dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights runs/b47/s2026/B2/dora_deepbacs-mreb.bin \
+    --scores "$t/val.tsv" >/dev/null || return 1
+  cmp -s "$t/val.tsv" runs/b47/val/s2026/B2_deepbacs-mreb.tsv || { echo ">> B2's seed-2026 MreB validation scores don't rescore to the same bits"; return 1; }
+  reproduces n2v2-untrained-residual ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$t/r.bin" --precise || return 1
+  reproduces n2v2-untrained-n2v2 ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$t/n.bin" --precise || return 1
+  echo ">> brick 47's blocks reproduce, and B2's spot checks rescore to the same bits"
+}
+
+gate_48() {   # ema (brick 48: a bias-corrected weight average, pre-registered in PATHWAY.md, de6c1bf)
+  test_gate 48-ema || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/ema" code info verdict want pieces
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 6 >/dev/null || return 1
+  # --ema trains with routing on, and the weights record it.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --ema 0.99 --out "$t/ema.bin" --epochs 2 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  info="$(dotnet "$CLI_DLL" info --weights "$t/ema.bin")" || return 1
+  grep -q "routed (Q20)" <<<"$info" || { echo ">> --ema must leave Noise2Void's routing on"; return 1; }
+  grep -q "weight average (EMA) decay 0.99, bias-corrected" <<<"$info" || { echo ">> the provenance doesn't record the average"; return 1; }
+  for bad in 1 -0.1 abc; do
+    code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --ema "$bad" --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+    [[ $code -eq 2 ]] || { echo ">> --ema $bad must be refused: exit 2, got $code"; return 1; }
+  done
+  # train --mode n2v's default follows the recorded verdict; until brick 48 is measured there is none, and the average is off.
+  verdict="$(sed -n 's/.*<!-- ema-verdict: \([a-z0-9.-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  want="ema=off"
+  [[ "$verdict" == adopted-* ]] && want="ema=${verdict#adopted-}"
+  pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $3 }')"
+  [[ "$pieces" == "$want" ]] || { echo ">> brick 48's verdict is '${verdict:-not recorded}', so the default must be '$want', not '$pieces'"; return 1; }
+  echo ">> --ema trains routed and is recorded; the default average: $pieces (verdict: ${verdict:-not yet measured})"
+  # The selection, recomputed from the validation block by the pre-registered rule; with E0 chosen, the test splits stay
+  # unused and nothing changes.
+  [[ -n "$(recorded_block ema-routing)" && -n "$(recorded_block ema-validation)" ]] \
+    || { echo ">> docs/RESULTS.md needs the ema-routing and ema-validation blocks"; return 1; }
+  local chosen
+  chosen="$(recorded_block ema-validation | awk -f tools/experiments/ema_check.awk 2>&1)" \
+    || { echo ">> the validation block doesn't follow the rule: $chosen"; return 1; }
+  if [[ "$chosen" == E0 ]]; then
+    [[ -z "$(recorded_block ema-test)" ]] || { echo ">> validation chose E0, so the test splits must not have been used"; return 1; }
+    [[ "$verdict" == not-adopted ]] || { echo ">> validation chose E0, so brick 48 is not adopted, not '$verdict'"; return 1; }
+  else
+    echo ">> validation chose $chosen, but brick 48's test step was never built (validation chose E0 when it ran)"; return 1
+  fi
+  echo ">> validation chose $chosen; brick 48: $verdict"
+  # With the data and the runs: the blocks reproduce, and E2@0.99's seed-2026 MreB scores and fidelity rescore to the same bits.
+  local need
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b48/routing.txt runs/b48/val/s2026/E2_0.99_deepbacs-mreb.tsv \
+              runs/b48/s2026/E2_0.99/dora_deepbacs-mreb.bin; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b48)"; return 77; }
+  done
+  [[ "$(recorded_block ema-routing)" == "$(cat runs/b48/routing.txt)" ]] || { echo ">> ema-routing differs from runs/b48/routing.txt"; return 1; }
+  [[ "$(recorded_block ema-validation)" == "$(python3 -I tools/experiments/ema_reading.py runs/b48/val)" ]] \
+    || { echo ">> ema-validation differs from a fresh reading of runs/b48/val"; return 1; }
+  local w=runs/b48/s2026/E2_0.99/dora_deepbacs-mreb.bin
+  dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$w" --scores "$t/val.tsv" >/dev/null || return 1
+  cmp -s "$t/val.tsv" runs/b48/val/s2026/E2_0.99_deepbacs-mreb.tsv || { echo ">> E2@0.99's seed-2026 MreB validation scores don't rescore to the same bits"; return 1; }
+  [[ "$(dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --weights "$w" --split validation --seed 2026)" == "$(cat runs/b48/val/s2026/E2_0.99_fidelity.txt)" ]] \
+    || { echo ">> E2@0.99's seed-2026 MreB validation fidelity doesn't reproduce"; return 1; }
+  echo ">> brick 48's blocks reproduce, and E2@0.99's spot checks rescore to the same bits"
+}
+
+gate_49() {   # naf-blocks (brick 49: NAFNet-style blocks in the U-Net, pre-registered in PATHWAY.md, 0a27f6b)
+  test_gate 49-naf-blocks || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/naf" code info first
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 5 >/dev/null || return 1
+  first="$(ls "$t/data/noisy/"*.tif | head -1)"
+  # --naf with routing: the independent-noise U-Net gets NAF blocks (format 7) and its own step count; it denoises.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --naf --steps-independent 3 --out "$t/naf.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  info="$(dotnet "$CLI_DLL" info --weights "$t/naf.bin")" || return 1
+  grep -q "NAF U-Net, depth 2" <<<"$info" || { echo ">> --naf didn't give the independent-noise network NAF blocks:"; echo "$info"; return 1; }
+  grep -q "with NAF blocks, 3 steps per epoch" <<<"$info" || { echo ">> the provenance doesn't record the NAF blocks and their steps"; return 1; }
+  [[ "$(od -An -tu2 -j8 -N2 "$t/naf.bin" | tr -d ' ')" == 7 ]] || { echo ">> a NAF U-Net must be written as weights format 7"; return 1; }
+  dotnet "$CLI_DLL" denoise --weights "$t/naf.bin" --in "$first" --out "$t/naf.tif" >/dev/null || return 1
+  # The budget tool names the network it timed and reports both timings.
+  dotnet "$CLI_DLL" step-time --naf --runs 1 --batch 2 --patch 32 --frame 64 | grep -qE "^NAF U-Net.*: train step [0-9.]+ ms median.*denoise 64x64 [0-9.]+ s median" \
+    || { echo ">> step-time --naf doesn't report the NAF U-Net's step and denoise times"; return 1; }
+  # Refused: NAF blocks on the dilated network, --steps-independent without routing or below 1.
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch dilated --naf --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --naf on the dilated network must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch unet --steps-independent 3 --out "$t/y.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --steps-independent without routing must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --steps-independent 0 --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --steps-independent 0 must be refused: exit 2, got $code"; return 1; }
+  # The default U-Net keeps its convolutions (brick 50 didn't adopt the blocks; gate 50 checks this against its verdict).
+  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')" == "blocks=conv" ]] || { echo ">> the default blocks must stay conv (brick 50: not adopted)"; return 1; }
+  echo ">> --naf trains routed with its own steps (format 7) and denoises; step-time reports; the misuses exit 2; default blocks conv"
+}
+
+gate_50() {   # naf-ablation (brick 50: NAF blocks against the routed default, pre-registered in PATHWAY.md, 0a27f6b)
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/naf-ablation" budget want s1 s2 verdict chosen pieces
+  mkdir -p "$t"
+  budget="$(recorded_block naf-budget)"
+  [[ -n "$budget" && -n "$(recorded_block naf-routing)" && -n "$(recorded_block naf-validation)" ]] \
+    || { echo ">> docs/RESULTS.md needs the naf-budget, naf-routing and naf-validation blocks"; return 1; }
+  # The budget follows its recorded timings: each NAF arm's independent-noise network trains round(50 x t_N0 / t_arm)
+  # steps per epoch (at least 1), the structured network 50.
+  want="$(awk '$1 ~ /^N[012]$/ { for (i = 2; i < NF; i++) if ($(i - 1) == "train" && $i == "step") t[$1] = $(i + 1) }
+    END {
+      if (!(("N0" in t) && ("N1" in t) && ("N2" in t))) exit 1
+      s1 = int(50 * t["N0"] / t["N1"] + 0.5); s2 = int(50 * t["N0"] / t["N2"] + 0.5)
+      print (s1 < 1 ? 1 : s1), (s2 < 1 ? 1 : s2)
+    }' <<<"$budget")" || { echo ">> the budget block needs a training-step time for N0, N1 and N2"; return 1; }
+  s1="$(sed -n 's/.*N1 \([0-9]*\) (50 x.*/\1/p' <<<"$budget")"
+  s2="$(sed -n 's/.*N2 \([0-9]*\) (50 x.*/\1/p' <<<"$budget")"
+  [[ "$s1 $s2" == "$want" ]] || { echo ">> the budget gives N1 and N2 '$s1 $s2' steps per epoch, but its timings give '$want'"; return 1; }
+  echo ">> budget: N1 $s1 and N2 $s2 steps per epoch, round(50 x t_N0 / t_arm) of the recorded timings"
+  # The selection, recomputed from the validation block by the pre-registered rule; with N0 chosen, the test splits stay
+  # unused, nothing changes, and the default U-Net keeps its convolutions.
+  verdict="$(sed -n 's/.*<!-- naf-verdict: \([a-z0-9-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  chosen="$(recorded_block naf-validation | awk -f tools/experiments/naf_check.awk 2>&1)" \
+    || { echo ">> the validation block doesn't follow the rule: $chosen"; return 1; }
+  if [[ "$chosen" == N0 ]]; then
+    [[ -z "$(recorded_block naf-test)" ]] || { echo ">> validation chose N0, so the test splits must not have been used"; return 1; }
+    [[ "$verdict" == not-adopted ]] || { echo ">> validation chose N0, so brick 50 is not adopted, not '${verdict:-not recorded}'"; return 1; }
+  else
+    echo ">> validation chose $chosen, but brick 50's test step was never built (validation chose N0 when it ran)"; return 1
+  fi
+  pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')"
+  [[ "$pieces" == blocks=conv ]] || { echo ">> brick 50 is '$verdict', so the default blocks must be conv, not '$pieces'"; return 1; }
+  echo ">> validation chose $chosen; brick 50: $verdict; the default: $pieces"
+  # With the data and the runs: the blocks reproduce, every NAF run records its budget, and N2's seed-2026 MreB scores
+  # and fidelity rescore to the same bits.
+  local need w=runs/b50/s2026/N2/dora_deepbacs-mreb.bin
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b50/routing.txt runs/b50/val/s2026/N2_deepbacs-mreb.tsv "$w"; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b50)"; return 77; }
+  done
+  [[ "$(recorded_block naf-routing)" == "$(cat runs/b50/routing.txt)" ]] || { echo ">> naf-routing differs from runs/b50/routing.txt"; return 1; }
+  [[ "$(recorded_block naf-validation)" == "$(python3 -I tools/experiments/naf_reading.py runs/b50/val)" ]] \
+    || { echo ">> naf-validation differs from a fresh reading of runs/b50/val"; return 1; }
+  local seed a s f info runs=0
+  for seed in 2026 2027 2028; do
+    for a in N1 N2; do
+      s=$s1; [[ $a == N2 ]] && s=$s2
+      for f in runs/b50/s$seed/$a/dora_*.bin; do
+        [[ "$f" == *.correlated.bin ]] && continue
+        info="$(dotnet "$CLI_DLL" info --weights "$f")" || return 1
+        grep -q "U-Net under Q2's rule C with NAF blocks" <<<"$info" && grep -q ", $s steps per epoch" <<<"$info" \
+          || { echo ">> $f doesn't record NAF blocks at $s steps per epoch"; return 1; }
+        runs=$((runs + 1))
+      done
+    done
+  done
+  [[ $runs -eq 24 ]] || { echo ">> expected 24 NAF runs (2 arms x 3 seeds x 4 sets), found $runs"; return 1; }
+  dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$w" --scores "$t/val.tsv" >/dev/null || return 1
+  cmp -s "$t/val.tsv" runs/b50/val/s2026/N2_deepbacs-mreb.tsv || { echo ">> N2's seed-2026 MreB validation scores don't rescore to the same bits"; return 1; }
+  [[ "$(dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --weights "$w" --split validation --seed 2026)" == "$(cat runs/b50/val/s2026/N2_fidelity.txt)" ]] \
+    || { echo ">> N2's seed-2026 MreB validation fidelity doesn't reproduce"; return 1; }
+  echo ">> brick 50's blocks reproduce, all 24 NAF runs record their budget, and N2's spot checks rescore to the same bits"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1401,6 +1760,49 @@ MUTATIONS=(
   '44|src/DoraBio.Core/SeedBootstrap.cs|new(bootstrap.Mean, Math.Min(bootstrap.Low, seedT.Low), Math.Max(bootstrap.High, seedT.High));|new(bootstrap.Mean, Math.Max(bootstrap.Low, seedT.Low), Math.Min(bootstrap.High, seedT.High));'
   '44|src/DoraBio.Core/Data/ExtDerived.cs|int test = (ordered.Count + 5) / 6;|int test = ordered.Count / 6;'
   '44|docs/RESULTS.md|<!-- b44-warning: not-shipped -->|<!-- b44-warning: shipped -->'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|double yOrig = yNorm.Pixels[i] * scale + map.Low;|double yOrig = yNorm.Pixels[i];'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i] - noiseVariance[i]);|for (int i = 0; i < n; i++) prior[i] = Math.Max(0f, prior[i]);'
+  '45|src/DoraBio.Core/PosteriorBlend.cs|for (int d = -r; d <= r; d++) s += src[yy * w + Mirror(xx + d, w)];|for (int d = -r; d < r; d++) s += src[yy * w + Mirror(xx + d, w)];'
+  '45|src/DoraBio.Core/BlendBenchmark.cs|return sorted[sorted.Length - allowed - 1];|return sorted[sorted.Length - allowed];'
+  '45|docs/RESULTS.md|<!-- q3-verdict: not-adopted -->|<!-- q3-verdict: adopted -->'
+  '45|docs/RESULTS.md|<!-- q3-trust: not-shipped -->|<!-- q3-trust: shipped -->'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.cs|            if (direct) { residual.CopyTo(output); return; }|'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.cs|gradResidual[i] = 2f * scale * m * diff;|gradResidual[i] = -2f * scale * m * diff;'
+  '46|src/DoraBio.Core/Nn/DenoisingNet.UNet.cs|                MaskRelu(gOut, ws.Activations[Enc(l, 1)]);|                if (HasSkip(l)) MaskRelu(gOut, ws.Activations[Enc(l, 1)]);'
+  '46|src/DoraBio.Core/IO/WeightsFile.cs|: UsesN2v2Format(net.Config) ? N2v2Format|: false ? N2v2Format'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|if (lossMask[ny * size + nx] != 0f) continue;   // another blind spot: hidden, never a source|'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|if (hidden[ny * size + nx]) continue;   // under a footprint: never a source|'
+  '46|src/DoraBio.Core/Data/BlindSpot.cs|return n % 2 == 1 ? values[n / 2] : 0.5f * (values[n / 2 - 1] + values[n / 2]);|return values[n / 2];'
+  '46|src/DoraBio.Core/Training/ValidationSet.cs|                replacement: config.Replacement);|                replacement: BlindSpotReplacement.Neighbour);'
+  '46|src/DoraBio.Core/Training/RoutedNoise2Void.cs|return new(NoiseKind.Independent, n2v2UNet ? NetConfig.N2v2(unet) : unet,|return new(NoiseKind.Independent, unet,'
+  '46|tools/DoraBio.Cli/Program.cs|            N2v2Unet = o.Has("n2v2-unet") ? true : null,|            N2v2Unet = null,'
+  '47|docs/RESULTS.md|<!-- n2v2-verdict: not-adopted -->|<!-- n2v2-verdict: adopted -->'
+  '47|src/DoraBio.Core/Recipes.cs|public static readonly string DefaultN2vUNet = "residual";|public static readonly string DefaultN2vUNet = "n2v2";'
+  '47|docs/RESULTS.md|27.3362  27.2986|27.3362  27.3986'
+  '47|tools/experiments/n2v2_test_check.awk|c[2] = fid[arm, 5] - fid["B0", 5] >= -2.0 - 1e-9|c[2] = fid[arm, 5] - fid["B0", 5] >= -4.0 - 1e-9'
+  '47|tools/experiments/n2v2_check.awk|mean[s, arm] - mean[s, "B0"] < -0.10 - 1e-9) ok = 0|mean[s, arm] - mean[s, "B0"] < -5.0) ok = 0'
+  '47|tools/DoraBio.Cli/Program.cs|        bool n2v2 = o.Has("n2v2-unet");|        bool n2v2 = false;'
+  '47|src/DoraBio.Core/Training/RoutedNoise2Void.cs|var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet, naf);|var recipe = Independent(new TrainerConfig { Seed = seed + 1 }, 1, n2v2UNet, naf);'
+  '48|src/DoraBio.Core/Training/WeightAverage.cs|float scale = (float)(1.0 / (1.0 - Math.Pow(Decay, Steps)));|float scale = 1f;'
+  '48|src/DoraBio.Core/Training/Trainer.cs|                average?.Update(_net.Parameters);|'
+  '48|src/DoraBio.Core/Training/Trainer.cs|            if (average is not null && epoch > 1) Array.Copy(live!, _net.Parameters, live!.Length);   // back to the live weights|'
+  '48|src/DoraBio.Core/Pipeline.cs|config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };|config = config with { EmaDecay = null };'
+  '48|src/DoraBio.Core/Recipes.cs|public static readonly float? DefaultEma = null;|public static readonly float? DefaultEma = 0.99f;'
+  '48|docs/RESULTS.md|<!-- ema-verdict: not-adopted -->|<!-- ema-verdict: adopted-0.99 -->'
+  '48|docs/RESULTS.md|26.7684  0.7778|26.8684  0.7778'
+  '48|tools/experiments/ema_check.awk|if (fid[a, 7] - fid["E0", 7] < -1e-9) ok = 0|if (fid[a, 7] - fid["E0", 7] < -2.0) ok = 0'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|(Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 1) *|(Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 2) *'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|dx[i] += rstd[i] * (dy[i] * g - meanD[i] - xh[i] * meanDx[i]);|dx[i] += rstd[i] * (dy[i] * g - xh[i] * meanDx[i]);'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|acc += new Vector<float>(w[ky * 3 + kx]) * new Vector<float>(src.Slice(kx, lanes));|acc += new Vector<float>(w[kx * 3 + ky]) * new Vector<float>(src.Slice(kx, lanes));'
+  '49|src/DoraBio.Core/Nn/DenoisingNet.cs|public static int NafAttentionRadius(int level) => level switch { 0 => 7, 1 => 3, _ => 2 };|public static int NafAttentionRadius(int level) => level switch { 0 => 8, 1 => 3, _ => 2 };'
+  '49|src/DoraBio.Core/IO/WeightsFile.cs|: net.Config.IsNaf ? NafFormat|: false ? NafFormat'
+  '49|src/DoraBio.Core/Nn/DenoisingNet.Naf.cs|            if (HasSkip(l)) Simd.Axpy(1f, gStacked[(Channels(l + 1) * plane)..], ws.Naf[l].GradOut.AsSpan(0, Channels(l) * plane));|'
+  '49|tools/DoraBio.Cli/Program.cs|            Naf = o.Has("naf") ? true : null,|            Naf = null,'
+  '50|docs/RESULTS.md|<!-- naf-verdict: not-adopted -->|<!-- naf-verdict: adopted -->'
+  '50|docs/RESULTS.md|N1 33 (50 x 122.31 / 186.83)|N1 34 (50 x 122.31 / 186.83)'
+  '50|docs/RESULTS.md|chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)|chosen arm: N2 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)'
+  '50|tools/experiments/naf_check.awk|if (ok && mean[p, a] > mean[p, chosen]) chosen = a|if (mean[p, a] > mean[p, chosen]) chosen = a'
+  '50|src/DoraBio.Core/Recipes.cs|DefaultN2vBlocks = "conv";|DefaultN2vBlocks = "naf";'
 )
 
 self_test() {

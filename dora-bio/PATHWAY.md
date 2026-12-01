@@ -21,7 +21,7 @@ settled first, and so every phase builds only on phases that are already green.
 | **P9** | Format coverage | "my file won't open" (LZW, OME-TIFF, HDF5) | planned |
 | **P10** | Release | only runs from the editor or CLI | planned |
 | **FV** | Field validation (alongside P6–P10) | nobody outside this repo has used DORA or compared it with their current tool | 🚧 in progress: 30 `ext-data`, 31 `ext-bench` (Q18: supervised at parity with CARE, Noise2Void 0.7 dB behind), 32 `quant-fidelity` done; the pilot waits for Q12 |
-| **SOTA** | [Road to state of the art](#road-to-state-of-the-art-stages-15-agreed-2026-11-26) (stages 1–5, bricks 33–56+) | DORA trails the standard self-supervised tool and has no broad scoreboard | 🚧 in progress: 33 (Q12: not adopted, blocked only by the U-Net's early stop on FMD) 34 `ext-data-2` (benchmark data pinned, stack readers) and 35 (Q2: not adopted by 0.0006 dB on FMD; longer Noise2Void training learns correlated noise) done; 36 (S1 + S2: roofline, 512-bit kernels, 1.3–1.6×) and 37 (Q19: 33.24 dB on FMD without ground truth; not adopted on CARE 2D's floor, then adopted under Q20, so `train --mode n2v` now routes) done; 38 (scoreboard: competitive with CAREamics N2V/N2V2 on all five sets with one seed, +1.76 dB on FMD; with three seeds, brick 44, an interval on FMD and Tribolium only) done; 39 (Noise2Noise from neighbouring frames + the 3-frame spatiotemporal blind spot, built and gated) done; 40 (Track A: A4 adopted by the pre-registered rule, then vetoed post hoc for frame-to-frame flicker; no time-lapse default) done; 41 (pilot readiness, core and CLI: stacks by their axes, one entry point for the CLI and the app, LZW and metadata, `--report`, single-file builds tested on three systems, training memory 2.7 → 0.2 GB) done; 42 (the Godot app to pilot level), 43 (checking without ground truth: failed its FMD test, flagged; the Fiji bridge) and 44 (pre-pilot safety: harm on cleaner inputs and no warning that passes; three seeds; CAREamics as documented, MreB behind) done; next the blind submission and the pilot, then (owner, 2026-11-29) Q3's posterior blend and NAFNet blocks (48–49), with Track B (45–46) in its place and EMA (47) moved down |
+| **SOTA** | [Road to state of the art](#road-to-state-of-the-art-stages-15-agreed-2026-11-26) (stages 1–5, bricks 33–57+) | DORA trails the standard self-supervised tool and has no broad scoreboard | 🚧 in progress: 33 (Q12: not adopted, blocked only by the U-Net's early stop on FMD) 34 `ext-data-2` (benchmark data pinned, stack readers) and 35 (Q2: not adopted by 0.0006 dB on FMD; longer Noise2Void training learns correlated noise) done; 36 (S1 + S2: roofline, 512-bit kernels, 1.3–1.6×) and 37 (Q19: 33.24 dB on FMD without ground truth; not adopted on CARE 2D's floor, then adopted under Q20, so `train --mode n2v` now routes) done; 38 (scoreboard: competitive with CAREamics N2V/N2V2 on all five sets with one seed, +1.76 dB on FMD; with three seeds, brick 44, an interval on FMD and Tribolium only) done; 39 (Noise2Noise from neighbouring frames + the 3-frame spatiotemporal blind spot, built and gated) done; 40 (Track A: A4 adopted by the pre-registered rule, then vetoed post hoc for frame-to-frame flicker; no time-lapse default) done; 41 (pilot readiness, core and CLI: stacks by their axes, one entry point for the CLI and the app, LZW and metadata, `--report`, single-file builds tested on three systems, training memory 2.7 → 0.2 GB) done; 42 (the Godot app to pilot level), 43 (checking without ground truth: failed its FMD test, flagged; the Fiji bridge) and 44 (pre-pilot safety: harm on cleaner inputs and no warning that passes; three seeds; CAREamics as documented, MreB behind) done; next the blind submission and the pilot, then (owner, 2026-11-29) Q3's posterior blend and NAFNet blocks, with Track B in their place and EMA moved down: 45 (Q3's blend), 46–47 (Track B, N2V2's pieces), 48 (EMA) and 49–50 (NAFNet blocks at equal CPU time) done, none adopted |
 | **SYS** | [Systems track](#systems-track-speed-big-data-and-the-viewport-as-an-instrument-proposed-2026-11-26) (S1–S10, alongside stages 1–5) | CPU kernels estimated at about a tenth of peak; stacks bigger than memory can't be browsed; the viewport shows results but measures nothing | 🚧 S1 + S2 done (brick 36: compute-bound everywhere, 512-bit kernels 1.3–1.6×, bit-identical); S3–S9 with stage 5; S10 (GPU inference, forward only, Godot app) approved |
 
 ## Phase protocol (applies to every phase)
@@ -306,29 +306,32 @@ zstd-compressed, which DORA doesn't decode.
 | 42 ✅ | build | **The Godot app to pilot level** (the pilot's face; planned as 41b). Open stacks with their axes and step frames (`ui-stack`); adapt with the routed default through 41's entry point (the bridge already trains through `Pipeline`); save output with metadata, always in the input's units; Raw / Denoised / Residual views over the existing float display window; the report in the app; stack-level progress and cancellation (jobs are already off the main thread, rule 2); desktop exports for the three systems with the unsigned-binary steps (SmartScreen, Gatekeeper quarantine, Smart App Control) in the quickstart. **Agreed 2026-11-28 (owner):** "Adapt to sample" keeps Adam's moments across clicks on one image but starts them over when a new file, another model or a reset arrives, and releases its per-core workspaces after each click; a stack is shown on demand, one display texture updated as the frame slider moves, read from the input file and the denoised file on disk (a 1,000-frame movie costs what one frame does), Raw and Denoised in one shared display window and the residual on its own zero-centred scale clipped at the 99th percentile (as in the report); an axis refusal (an OME-TIFF, a Z-labelled stack meant as a time-lapse) comes with an inline axes choice (auto, TYX, ZYX) instead of a dead end; Save proposes `<stem>_denoised.tif` next to the input, refuses to overwrite the input, writes the run's HTML report beside it and offers to open it (`OS.ShellOpen`) | gate 42 (gate 8's smoke test extended): headless, load a stack with its axes, step frames, adapt routed, save; the saved file keeps dimensions and pixel size and has its report beside it; the input path is refused as a save target; an axis refusal offers the override and the override loads it; adapting after loading another file starts with fresh optimizer state. **Part 1 done (gate 42):** stacks viewed a plane at a time on one display scale (the residual on its own), the inline axes choice, routed adaptation with a fresh optimizer per file and no workspaces held between clicks, Save result beside the input with its report (raw input refused) and Open report; headless in CI's Godot job. **Part 2:** desktop exports (`export_presets.cfg`): one executable for Linux (151 MB), `DORA.exe` (Godot's template, unmodified) with `DORA.pck` beside it for Windows (92 + 77 MB, plus a console wrapper), a universal ad-hoc-signed `DORA.app` for macOS, with the sample and model packed in and DORA's own icon; `--selfcheck` denoises the bundled sample in the exported build; CI exports on Linux with the templates pinned by SHA-512 and self-checks each build on its own system; `docs/QUICKSTART.md` gives the unsigned-binary steps (SmartScreen, Smart App Control, Gatekeeper and quarantine). A progress bar shows the job starting (loading, checking the noise, routing), then planes of a denoise or epochs of training, beside the CLI's log lines; Cancel stops within a tile. **Closed 2026-11-28:** CI run 15 green on every job: the exported app self-checks on ubuntu-24.04, windows-2022 (`DORA.exe` with `DORA.pck` beside it) and macos-15 (the universal ad-hoc-signed `DORA.app` with its .NET libraries, on Apple silicon); the macOS preset's icon follows Apple's grid (`godot/icon_macos.svg`, drawn at 1024 px; brick 43) |
 | 43 ✅ | build | **Checking a result without ground truth, and a Fiji bridge.** Two noisy captures of one still field: the error against the second capture is the true error plus a constant, so DORA, the bilateral filter and the raw image are ranked without a reference (`dora-bio pair-check`; also in the app). A thin optional Fiji macro around the single-file CLI | on FMD's 50 captures per FOV the pair ranking matches the ground-truth ranking; the macro round-trips a hyperstack. **Pre-registered 2026-11-28, before any pair is measured on FMD** (the estimate, its error bars and the drift limits were fixed on synthetic captures only). *Estimate:* for a method f, MSE(f(A), B) − MSE(A, B)/2, A denoised and B the second capture; its standard error from 16 interleaved sub-lattices (every 4th pixel in x and y; SE = sd/4); a difference between two methods is the paired mean of (f₁(A) − B)² − (f₂(A) − B)² on the same lattices, called clear at |z| ≥ 2; an estimate within 2 SE of zero is reported as "better than" a PSNR. *Guards:* the shift between the captures from the cross-correlation of both smoothed by σ = 1 px, ±8 px, parabolic sub-pixel peak: a note from 0.2 px, a loud warning from 0.5 px, refused when the peak sits on the ±8 px edge; the brightness ratio warned from 2%; the same capture twice refused; the printed result says that fixed-pattern noise shared by both captures counts as signal and that correlated noise can make the error bars too small. *Data:* FOV 19 (the test FOV, never trained on) of all 12 categories, raw captures in file-name order, pairs (0, 1), (2, 3) … (8, 9): 60 pairs. FMD's protocol (each image normalized by its own percentiles, mapped back to 8-bit units and clipped to 0–255; PSNR on 255). *Truth* for a pair: T, the mean of the other 48 captures; true MSE = mean((f(A) − T)²) − the mean over pixels of the 48 captures' variance / 48. *Methods* (7, so 21 orderings per pair): raw, bilateral, the bundled synthetic model, supervised dilated (`runs/p3/sup_plain.bin`), supervised U-Net (`runs/p4/unet_sup.bin`), plain Noise2Void (`runs/p3/n2v_plain.bin`), the routed Noise2Void default (`runs/q19/fmd_unet_indep.bin` with `runs/p3/n2v_corr.bin`). *Primary, all three:* (a) at least 98% of the orderings whose true gap is 0.2 dB or more come out in the true order; (b) none whose true gap is 0.5 dB or more comes out reversed; (c) at most 2% of the orderings called clear are reversed. *Secondary (reported, not a gate):* |estimate − truth| ≤ 2 SE, in MSE, for at least 90% of the 420 (pair, method) entries; every pair's shift and brightness ratio. *If the primary fails,* `pair-check` still ships, but its output and the docs say it failed this check and the app doesn't offer it. The macro's round trip runs on ImageJ 1.x (`net.imagej:ij`, public domain) pinned by SHA-512, headless. **Done locally 2026-11-28 (gate 43, all 44 gates green):** `dora-bio pair-check` (raw, bilateral, DORA and any `--compare` outputs; the guards and both caveats), `pair-eval`, `synth --pair`; on synthetic pairs the estimate is unbiased (−0.3%) with honest error bars (rms z 0.84). **On FMD the check failed its pre-registered test** (docs/RESULTS.md): (a) 97.7% of 1221 orderings in the true order (98% needed), (b) 11 reversed by 0.5 dB or more (none allowed), (c) 2.5% of clear calls reversed (2% allowed); secondary 34.5% (90% hoped for). So, as pre-registered, every result opens with a notice saying so and the app doesn't offer it. Post-hoc (no change to the verdict): every large reversal came from a pair that drifted 1.0–1.2 px (WideField_BPAE_B, all warned) or dimmed 1.2–2.9% (two-photon BPAE; four of six warned), and nine of the twelve FOV 19 series bleach by up to 17%, so the pre-registered truth (the other 48 captures' mean) is itself biased for the early captures every pair came from. **Decided 2026-11-28 (owner):** `pair-check` stays a flagged CLI hint and the redesign is parked as Q27; brick 44 comes first. The Fiji macro (`tools/fiji/DORA_Denoise.ijm`) round-trips an ImageJ hyperstack through ImageJ 1.54p under Xvfb in CI (`REQUIRE_IMAGEJ=1`); plain `ij.jar` can't run menu commands under `java.awt.headless`. **Closed:** CI green on every job with gate 43's ImageJ round trip mandatory (the run on `3d1934f`, brick 44's part C script) |
 | 44 ✅ | quality | **Pre-pilot safety and credibility.** Do no harm across FMD avg2–avg16, both ways: a model trained on raw applied to cleaner frames (where P3's routed pair fell below the untouched image) and one adapted on the cleaner frames themselves; the output's net brightness change everywhere (the wild-data check found 3.2% on actin). Three seeds for the scoreboard, with paired bootstrap intervals. A CAREamics row run as its documentation says. One single-shot sealed exam on a pinned set not yet downloaded | pre-registered before anything is measured: [brick 44 pre-registration](#brick-44-pre-registration-pre-pilot-safety-and-credibility). **Done 2026-11-29** ([results](docs/RESULTS.md#pre-pilot-safety-and-credibility-brick-44)): (A) every path pilots run harms cleaner images (the bundled model, the default trained on raw frames and Adapt to sample from avg4 on, the default trained on the cleaner frames themselves from avg8); the σ warning chosen on validation caught 28–35% of each path's harmed images (80% needed), so none ships and Q3 tops the backlog. (B) three seeds: no set reads behind; the 0.3 dB claim holds as an interval on FMD (+1.45 dB) and Tribolium (+0.25); MreB (−0.27), the nucleoid set and the pits are unresolved. (C) CAREamics as documented (seed 2026): the nucleoid set competitive (−0.18 dB), MreB behind (−0.46), CARE 2D reported (−0.18); FMD, Tribolium and the pits stopped by the 4-hour rule after one epoch (projected 11.4–37.5 h), so they have no reading. (D) the sealed exam (BioSR+ microtubules): competitive, DORA +3.16 dB over CAREamics' Noise2Void; predictions 1 and 3 held, 2 failed. Gate 44 recomputes every reading from its block and, with the data and runs, reproduces every block |
-| — | external | **A blind score, then the lab pilot.** One pre-registered submission per AI4Life board (MDC24 recommended first: it scores what DORA ships; CIDC25 once a temporal mode passes its guards), recipe and success bar fixed before upload, no tuning on leaderboard feedback; then pilot outreach with the 41b app | the owner uploads from their account |
+| — | external | **A blind score, then the lab pilot.** One pre-registered submission per AI4Life board (MDC24 recommended first: it scores what DORA ships; CIDC25 once a temporal mode passes its guards), recipe and success bar fixed before upload, no tuning on leaderboard feedback; then pilot outreach with the 41b app | the owner uploads from their account. MDC24: [pre-registered](#blind-submission-pre-registration-ai4life-mdc24) 2026-11-29 (DORA's default, one shot per board, bar: the best published CAREamics entry − 0.3 dB SI-PSNR) |
+| 45 ✅ | quality | **Q3: a per-pixel posterior blend** (do no harm on cleaner inputs; owner order 2026-11-29: first after brick 44 and the submission): the Noise2Void output leans back toward the input wherever it disagrees with it by more than noise explains, so clean and bright pixels keep their own information without a threshold; the same blend weight, per tile, is the report's trust map | [pre-registered](#q3-pre-registration-a-per-pixel-posterior-blend): chosen on FMD's validation plan; on test_mix every Part A path must pass Part A's rule at every level, at most 0.05 dB lost at raw. **Done 2026-11-29** ([results](docs/RESULTS.md#quality-pass-q3-a-per-pixel-posterior-blend-gate-45)): **not adopted**. Validation chose N2,k9,smooth (the frame's Immerkær σ², k = 9, smoothed; 9 of 19 cells). On test_mix it does no harm on any path at any level (0–1 of 48 harmed; avg16 A2 35.81 → 40.40 dB, input 39.70), but costs 2.36–3.22 dB at raw and 1.12–1.94 at avg2, so bar 2 fails on all four paths: Immerkær's σ² is too small on noisy frames, so the output keeps much of the noise; NoiseCalibration's (N1) is too large on clean ones, so it blends too little. The trust map isn't shipped either: raw false flags 1.3–8.0% (cap 10%), harmed tiles caught at most 18.9% (bar 80%) |
 | **Stage 2, continued** | | **Better blind spots and frame pairs** | |
-| 45 | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file |
-| 46 | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse |
-| 47 | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged |
-| 48 | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference |
-| 49 | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered |
+| 46 ✅ | build | **N2V2's pieces** (moved from 39 to 41 with Track B split off row 40, then behind pilot readiness, by the owner on 2026-11-27): median replacement of masked pixels (a plain blind spot: the median of the other 24 pixels of its 5 × 5 window; a structured one: the median of the 12 pixels at \|dx\| + \|dy\| = 3, just outside diamond-2; pixels outside the patch left out), and a U-Net option without the global residual and the top skip | gradient checks; median replacement never reads a hidden pixel; the option round-trips through the weights file. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29. **Done 2026-11-29** (gate 46): `train --replacement median` and `--n2v2-unet`, neither a recipe option, so routing stays on; weights format 6; the defaults draw, fill, predict and train bit for bit as at 5f18f10 (checked against a build of that commit). Two readings, disclosed: in a structured blind spot the **centre** takes the ring median and the rest of its footprint keeps today's rule (a random pixel no footprint hides); and Adapt to sample follows the network option but fills its blind spots by the neighbour rule, whatever the training used (to revisit only if brick 47 adopts median replacement) |
+| 47 ✅ | quality | **N2V2 ablation (Track B):** the routed default against (B1) median replacement (both routed networks), (B2) no global residual and no top skip (the U-Net only; the dilated structured network has no skip), (B3) both; MreB primary (spot precision and recall side by side, slope, mean offset, the untrained network's output), FMD and Tribolium as guards (Tribolium and FMD widefield feel only B1) | to be pre-registered before 45's code is measured: precision up without recall, slope or offset getting worse. [Pre-registered](#bricks-4647-pre-registration-n2v2s-pieces-and-their-ablation-track-b) 2026-11-29 ("45" there is brick 46 since the renumbering): MreB ≥ B0 + 0.10 dB with fidelity bounds, guards FMD raw, Tribolium and the BioSR+ pits. **Done 2026-11-30** ([results](docs/RESULTS.md#n2v2s-pieces-against-the-routed-default-bricks-4647)): **not adopted**. B0 reused (part B's runs retrain bit for bit). Validation chose B2, the U-Net without residual and top skip (MreB +0.59 dB, every guard ahead); median replacement broke the residual networks (B1 −2.8 to −4.0 dB where the U-Net serves; B3 lost 1.1 dB on FMD through the structured network). On test B2 gained 0.56 dB on MreB and 0.53 on FMD raw (pits +0.18), and spots real rose from 46.0% to 65.1%, but spots found fell 3.1 points (2.0 allowed) and the slope moved 0.91 → 1.01 (±0.05 allowed, toward 1.00), so bar 2 failed. Q28: B2 would read +0.29 dB ahead of CAREamics' N2V2 on MreB, competitive |
+| 48 ✅ | quality | **EMA weights** (owner order 2026-11-27: first after 44, then numbered 43; **moved down by the owner on 2026-11-29**, after brick 44's part B: see the note after brick 44's amendment): an exponential moving average of the weights with a step-scaled warmup, β_t = min(β, (1 + t)/(10 + t)), kept and saved instead of the last step's; aimed at the seed spread brick 44 measures | pre-registered; three seeds; training determinism unchanged. [Pre-registered](#brick-48-pre-registration-ema-weights-quality-pass) 2026-11-30, with two arms (EMA on the shipped default, and on brick 47's B2) and decays 0.99 and 0.995. **Note, 2026-11-30 (owner):** the warmup above is replaced by bias-corrected averaging (ema_0 = 0, saved weights ema_t / (1 − d^t)): at 30 × 50 = 1,500 steps the warmup's decay would reach 0.99 only at step 890 and 0.995 never. Seed spread is reported beside the bars, not one of them: with three seeds its estimate is too noisy to decide adoption. **Done 2026-11-30** ([results](docs/RESULTS.md#ema-weights-brick-48)): **not adopted; the test splits weren't used.** No arm was eligible on validation: E1 (the default with the average) barely moved PSNR (MreB +0.02 and +0.00 dB) and lost 0.5 and 1.3 points of spots real; E2 (B2 with it) kept B2's gains (MreB +0.60, FMD +0.50) but found 3.1 and 3.4 points fewer spots (2.0 allowed). The average lowered the seed spread on four sets and raised it on FMD (reported) |
+| 49 ✅ | build | **NAFNet-style blocks** (Q17): simple gates, per-pixel LayerNorm, channel attention with TLC-style local pooling whose window enters `ReceptiveRadius` so tiles stay exact; depthwise and pointwise kernels with bit-identical blocked versions | gradient checks; tiled = whole image; blocked = reference. [Pre-registered](#bricks-4950-pre-registration-nafnet-blocks-in-the-u-net) 2026-11-30: one block per level, windows 15/7/5 at levels 0/1/2 (direct separable sums, so tiles stay bit-identical), weights format 7, `--steps-independent`. **Done 2026-11-30** (gate 49): `train --naf`, `--steps-independent N`, `step-time`; receptive radius 51 px at depth 2 (the conv U-Net's: 27); the defaults unchanged bit for bit (checked against a build of 0a27f6b). A first `step-time` on 32 px patches, batch 4, put a NAF training step at about 1.8× the conv U-Net's; brick 50 fixes its budget from the pre-registered 64 px, batch-16 timing |
+| 50 ✅ | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered. [Pre-registered](#bricks-4950-pre-registration-nafnet-blocks-in-the-u-net) 2026-11-30: arms N1 (NAF blocks) and N2 (with N2V2's changes), equal measured CPU training time, brick 48's selection and bars. **Note, 2026-11-30 (owner):** brick 44 did find harm on cleaner inputs, but FiLM's re-test is its own pass, after Q3b, not part of this one. **Done 2026-12-01** ([results](docs/RESULTS.md#naf-blocks-against-the-routed-default-brick-50)): **not adopted; the test splits weren't used.** The budget, timed before any run, gave the NAF arms 33 steps per epoch to N0's 50 (a NAF step costs 1.5×; a 512² denoise 3.3–3.5×). No arm was eligible on validation: both gained on MreB (N1 +0.23, N2 +0.38 dB) and in precision (+12.0, +13.9 points) but missed the pits guard (−0.20, −0.34 dB) and the recall bound (2.9 and 4.4 points fewer spots found, 2.0 allowed). At equal time they can't be told apart from their smaller step budget |
 | **Stage 3** | | **Context: 3D and time** | |
-| 50 | build | **2.5D context:** neighbouring slices or frames (z−1, z, z+1) as input channels; exact volume tiling with a one-slice halo | tiled equals whole volume |
-| 51 | quality | 2.5D against 2D on Tribolium and Planaria (3D) and the time-lapses | pre-registered |
+| 51 | build | **2.5D context:** neighbouring slices or frames (z−1, z, z+1) as input channels; exact volume tiling with a one-slice halo | tiled equals whole volume |
+| 52 | quality | 2.5D against 2D on Tribolium and Planaria (3D) and the time-lapses | pre-registered |
 | **Stage 4** | | **Stronger base weights (optional offline GPU)** | |
-| 52 | build | **GPU training and export:** a PyTorch training script for DORA's architectures that writes DORA's weight format | the same weights give the same outputs in PyTorch and in DORA's C# inference |
-| 53 | quality | **Supervised scoreboard:** NAFNet-style blocks (with TLC-style local pooling, so tiling stays exact) and wider networks, trained on the GPU, against the 2025 challenge leaderboard and CARE run here | pre-registered |
-| 54 | build | `train-stream`: training data read from disk as a seeded working set. **Spec (agreed 2026-11-27):** two-level seeded sampling: the seed shuffles which shards are resident, patches are drawn within the resident window, and LRU only decides what is evicted (compact per-image descriptors, pre-allocated pixel buffers, as in the owner's Galadriel loader notes); the cache changes I/O, never the draw order. Also: a step whose gradient isn't finite is skipped, in the trainer and `OnlineAdapter` (no effect on finite gradients, so every recorded result still reproduces) | peak memory flat in dataset size; bit-identical weights to an in-memory run with the same draw order, with a cache cap small enough to force eviction; and windowed sampling costs no quality against uniform sampling (FMD within the seed spread), since it mixes images less per step |
-| 55 | quality | **The shippable model:** one network pretrained on the permissive corpus (synthetic + CC BY / CC0), adapted per sample on the CPU; `ATTRIBUTIONS.md` generated. Ablation arm (agreed 2026-11-27, from v1's progressive-noise and occlusion training): a calibrated Poisson–Gaussian noise ladder (5 tiers) plus 2×2-block and streak occlusion in pretraining, testing whether it stops isolated outliers passing through the global residual and top skip (spot precision, brick 32) | beats today's bundled model on every benchmark and on FMD, which it never saw; becomes the default |
+| 53 | build | **GPU training and export:** a PyTorch training script for DORA's architectures that writes DORA's weight format | the same weights give the same outputs in PyTorch and in DORA's C# inference |
+| 54 | quality | **Supervised scoreboard:** NAFNet-style blocks (with TLC-style local pooling, so tiling stays exact) and wider networks, trained on the GPU, against the 2025 challenge leaderboard and CARE run here | pre-registered |
+| 55 | build | `train-stream`: training data read from disk as a seeded working set. **Spec (agreed 2026-11-27):** two-level seeded sampling: the seed shuffles which shards are resident, patches are drawn within the resident window, and LRU only decides what is evicted (compact per-image descriptors, pre-allocated pixel buffers, as in the owner's Galadriel loader notes); the cache changes I/O, never the draw order. Also: a step whose gradient isn't finite is skipped, in the trainer and `OnlineAdapter` (no effect on finite gradients, so every recorded result still reproduces) | peak memory flat in dataset size; bit-identical weights to an in-memory run with the same draw order, with a cache cap small enough to force eviction; and windowed sampling costs no quality against uniform sampling (FMD within the seed spread), since it mixes images less per step |
+| 56 | quality | **The shippable model:** one network pretrained on the permissive corpus (synthetic + CC BY / CC0), adapted per sample on the CPU; `ATTRIBUTIONS.md` generated. Ablation arm (agreed 2026-11-27, from v1's progressive-noise and occlusion training): a calibrated Poisson–Gaussian noise ladder (5 tiers) plus 2×2-block and streak occlusion in pretraining, testing whether it stops isolated outliers passing through the global residual and top skip (spot precision, brick 32) | beats today's bundled model on every benchmark and on FMD, which it never saw; becomes the default |
 | **Stage 5** | | **State of the art as a tool** | |
-| 56+ | builds | **ROI correction brush** (agreed 2026-11-27, v1's "Teach Dora" done right): "not a spot" / "real structure" strokes adapt through `OnlineAdapter` (persistent Adam, never a fresh t = 1 sign-step), one-click rollback, every stroke in the weights' provenance and the journey log. One stroke (mouse-down to mouse-up) is one logged command (ROI mask, mode, steps, learning rate, seed), never a wall-clock coalescing window, and replaying the log reproduces the adapted weights bit for bit (a gate); undo is an in-memory ring of snapshots that hold the weights *and* Adam's moments and step count (about 1.4 MB each for the 118k U-Net, 32 deep), so an undone stroke leaves no momentum behind; its quality pass is pre-registered before it ships: on MreB, do a few brushed ROIs raise held-out spot precision without lowering recall, the whole-image slope or PSNR on frames that weren't brushed (shared convolution weights make every stroke a global edit). **Track Changes**, merged into the "what was removed" view: the signed difference between any two saved states (raw, base, adapted, brush edits), computed exactly on the CPU in float32 and only coloured by a shader (sign, deadband, diverging LUT), with a per-ROI net intensity change; denoised − raw is a hint, not a verdict, since raw is noisy; gated under Xvfb + Mesa by colour classes on positive, negative and in-deadband patches (headless Godot never runs shaders). Live telemetry stays reference-free (residual whiteness, the noise check, estimated SNR gain): slope and spot precision need a reference and stay benchmark measurements. The delta-channel export waits for the OME-TIFF writer and a per-output provenance file. **Viewer requests** (with `viewport-chunks` / `ui-stack`): the bridge keeps one pending slot per request kind (latest wins) instead of refusing work while busy, and a newer request cancels a stale frame between tiles (`TiledInference` already takes a cancellation token); a cancelled frame is never shown as finished; gate: a headless test scrubs 13 → 14 → 15 → 16 during a busy job and only 16 runs, with the shown frame carrying the last request's id. Frontend only: the CLI and gates keep their deterministic pipelines. Then: uncertainty view; the fidelity report in the app; vendor formats (OME-TIFF first, then CZI/ND2, from `vendor-corpus`); `ui-stack`; `viewport-chunks`; a napari/Fiji bridge; release | per brick |
+| 57+ | builds | **ROI correction brush** (agreed 2026-11-27, v1's "Teach Dora" done right): "not a spot" / "real structure" strokes adapt through `OnlineAdapter` (persistent Adam, never a fresh t = 1 sign-step), one-click rollback, every stroke in the weights' provenance and the journey log. One stroke (mouse-down to mouse-up) is one logged command (ROI mask, mode, steps, learning rate, seed), never a wall-clock coalescing window, and replaying the log reproduces the adapted weights bit for bit (a gate); undo is an in-memory ring of snapshots that hold the weights *and* Adam's moments and step count (about 1.4 MB each for the 118k U-Net, 32 deep), so an undone stroke leaves no momentum behind; its quality pass is pre-registered before it ships: on MreB, do a few brushed ROIs raise held-out spot precision without lowering recall, the whole-image slope or PSNR on frames that weren't brushed (shared convolution weights make every stroke a global edit). **Track Changes**, merged into the "what was removed" view: the signed difference between any two saved states (raw, base, adapted, brush edits), computed exactly on the CPU in float32 and only coloured by a shader (sign, deadband, diverging LUT), with a per-ROI net intensity change; denoised − raw is a hint, not a verdict, since raw is noisy; gated under Xvfb + Mesa by colour classes on positive, negative and in-deadband patches (headless Godot never runs shaders). Live telemetry stays reference-free (residual whiteness, the noise check, estimated SNR gain): slope and spot precision need a reference and stay benchmark measurements. The delta-channel export waits for the OME-TIFF writer and a per-output provenance file. **Viewer requests** (with `viewport-chunks` / `ui-stack`): the bridge keeps one pending slot per request kind (latest wins) instead of refusing work while busy, and a newer request cancels a stale frame between tiles (`TiledInference` already takes a cancellation token); a cancelled frame is never shown as finished; gate: a headless test scrubs 13 → 14 → 15 → 16 during a busy job and only 16 runs, with the shown frame carrying the last request's id. Frontend only: the CLI and gates keep their deterministic pipelines. Then: uncertainty view; the fidelity report in the app; vendor formats (OME-TIFF first, then CZI/ND2, from `vendor-corpus`); `ui-stack`; `viewport-chunks`; a napari/Fiji bridge; release | per brick |
 
 **Numbering.** The rows were renumbered on 2026-11-27 when pilot readiness (41a–43) went in ahead of Track B; brick
 numbers inside earlier pre-registrations are those of their time (brick 40's "train-stream, brick 47" is now 54). They
 were renumbered again on 2026-11-28 when the app brick started, so that `bricks.sh`'s integer gates and these rows stay
 one to one: 41a became gate 41 and 41b gate 42, and every later row moved up by one (RESULTS.md's "brick 43's do-no-harm
-pass", written before, is now 44).
+pass", written before, is now 44). On 2026-11-29 Q3 went in as row 45 (owner), so N2V2's pieces and ablation became 46–47,
+EMA 48, the NAFNet blocks 49–50, and every later row moved up by one; the owner decision after brick 44's part B names
+the rows of its day (EMA "row 47", NAFNet "rows 48–49", Track B "rows 45–46"), and train-stream is now 55.
 
 **Checkpoints.** The lab pilot starts as soon as stage 1 passes (Q12), not at the end. If Q12 misses, stage 1's
 scoreboard (38) still runs, to show whether the gap is general or specific to the Q18 sets.
@@ -388,7 +391,7 @@ bar and adoption rule are written here **before** it is measured.
 
 | # | Item | Evidence | Status |
 |---|---|---|---|
-| Q3 | **"Do no harm" on clean inputs** (top since brick 44): every path pilots run harms cleaner images, and a noise-level warning can't pick them out | brick 44 part A: the bundled model, the default trained on raw frames and Adapt to sample fail from avg4 on, the default trained on the cleaner frames themselves from avg8 (avg16: −2.85 to −4.40 dB); the σ warning chosen on validation caught only 28–35% of each path's harmed images (80% needed). Earlier: Q1's all-level U-Net is the one model above the untouched image overall (40.15 vs 39.70); Q10 found σ can't route between models | open, first in line. Candidates (owner's note, 2026-11-28): **a per-pixel posterior blend** of the blind-spot prediction and the input pixel (Laine et al. 2019; PN2V), weighted by the noise variance (`NoiseCalibration`'s gain and intercept) against the prediction's local variance (a variance output or a proxy), so clean or bright pixels lean on the input and the result tends to the identity without a threshold. Why not the warning or FiLM alone: harm follows local SNR (fine structure against shot noise), not one global σ, and a blind-spot network can't recover the centre pixel's detail at any noise level (A4 trained on avg8 frames still harms avg8). Also: all-level training for Noise2Void (Q1/Q11), and a per-image check of the output against the input |
+| Q3 | **"Do no harm" on clean inputs** (top since brick 44): every path pilots run harms cleaner images, and a noise-level warning can't pick them out | brick 44 part A: the bundled model, the default trained on raw frames and Adapt to sample fail from avg4 on, the default trained on the cleaner frames themselves from avg8 (avg16: −2.85 to −4.40 dB); the σ warning chosen on validation caught only 28–35% of each path's harmed images (80% needed). Earlier: Q1's all-level U-Net is the one model above the untouched image overall (40.15 vs 39.70); Q10 found σ can't route between models | **measured 2026-11-29 as row 45, not adopted** ([Q3 pre-registration](#q3-pre-registration-a-per-pixel-posterior-blend), [results](docs/RESULTS.md#quality-pass-q3-a-per-pixel-posterior-blend-gate-45)): the blend removes the harm on cleaner frames but costs 2.4–3.2 dB at raw, because neither noise estimate falls with averaging as it should (Immerkær's too small on noisy frames, NoiseCalibration's too large on clean ones); the trust map caught at most 18.9% of harmed tiles. Still open: what blocks it is σ²_n, not the blend's form. Candidates (owner's note, 2026-11-28): **a per-pixel posterior blend** of the blind-spot prediction and the input pixel (Laine et al. 2019; PN2V), weighted by the noise variance (`NoiseCalibration`'s gain and intercept) against the prediction's local variance (a variance output or a proxy), so clean or bright pixels lean on the input and the result tends to the identity without a threshold. Why not the warning or FiLM alone: harm follows local SNR (fine structure against shot noise), not one global σ, and a blind-spot network can't recover the centre pixel's detail at any noise level (A4 trained on avg8 frames still harms avg8). Also: all-level training for Noise2Void (Q1/Q11), and a per-image check of the output against the input |
 | Q1 | **Best supervised recipe**: U-Net + all five FMD noise levels + a longer budget | U-Net +0.98 dB supervised and still improving at the 30-epoch cap (P4); all-level training +0.5 to +3.0 dB on cleaner inputs for supervised models (P2) | ✅ brick 25, **measured, not adopted** ([results](docs/RESULTS.md#quality-pass-q1-the-best-supervised-recipe)). Pre-registered bar: raw within 0.1 dB of 34.73, avg2–avg16 +0.5 dB on average, no level −0.1. Result: raw **−0.47** (34.26), avg2–avg16 **+2.39** on average (avg16 40.15, the first model above the untouched image). Raw missed, so nothing shipped |
 | Q10 | **Noise-level routing**: pick the raw-trained or the all-level model per image from its estimated noise level | Q1: −0.47 dB at raw, +0.1 to +4.9 dB on cleaner inputs; P3's correlation routing worked | ✅ brick 27, **measured, not adopted** ([results](docs/RESULTS.md#quality-pass-q10-routing-each-image-by-its-noise-level)). The threshold chosen on validation sends every image to B: A's raw edge there is 0.34 dB, and noise σ can't pick out the images where A wins (even level-perfect routing: +0.06 dB). test_mix raw 34.28 vs the 34.63 needed. Lesson: with unknown noise levels, the all-level model alone is the better single supervised model (−0.3 to −0.5 dB on raw, +1 to +5 dB elsewhere): **a trade for the owner to weigh (see Q4)** |
 | Q18 | **DORA against CARE and Noise2Void on public data** (`ext-bench`, field validation): the same images, the same scoring (CARE's brightness-matched protocol), and the same patch budget for DORA and for CAREamics run on CPU | the viability question: nobody has compared DORA with the tools biologists already use | ✅ brick 31, **measured, not competitive** ([results](docs/RESULTS.md#quality-pass-q18-dora-against-care-and-noise2void-on-public-data)). Supervised: DORA's U-Net matches CAREamics CARE (+0.07 dB over three sets, ahead on each). Noise2Void: DORA's default (26k-parameter dilated network) is 0.72 dB behind on average and about 1 dB behind on the two sets where Noise2Void works; on CARE 2D neither works, and DORA's noise check says why (correlated noise). By the rule, Q12 moves ahead of the pilot |
@@ -414,7 +417,8 @@ bar and adoption rule are written here **before** it is measured.
 | Q14 | **Haar wavelet down- and upsampling in the U-Net** (as in MWCNN): keep the three detail bands that 2×2 average pooling throws away (average pooling already is the Haar low band, scaled), and invert the transform on the way up | Q12's question by other means: more detail reaches the ½ and ¼ levels without widening them. Exact tiling holds because the 2×2 blocks align with the U-Net's tile alignment of 4 | open |
 | Q15 | **Structural reparameterization**: train each 3×3 convolution with parallel 1×1 and identity branches, then fold them into one 3×3 kernel | inference is unchanged (same kernels, same speed, same function class); it only helps optimization, with reported gains around 0.1–0.2 dB for small super-resolution networks; costs about 1.5× per training step | open, low priority |
 | Q16 | **A detail-refinement stage for "Adapt to sample"** (Noise2Detail, MICCAI 2025) | a three-layer network trained on one noisy image, aimed at fast inference for smart microscopy. Caveat: refining against the noisy image leaks noise unless the first estimate is blind to each pixel | open, research |
-| Q28 | **MreB, a clean target for the U-Net** (post hoc, added after brick 44; owner, 2026-11-29): the noise check calls every MreB image independent, so the U-Net alone does the set, and it is the widest gap to CAREamics in brick 44 | brick 44: −0.27 dB behind N2V2 at DORA's budget with three seeds (part B, behind on every seed; interval [−0.47, −0.06], unresolved), −0.46 dB behind N2V2 run as documented (part C, behind) | open: a target to measure with Q3's blend and the NAFNet blocks (Q17) after the submission, not a pass of its own |
+| Q3b | **The posterior blend with a better uncertainty estimate** (parked after Q3, owner 2026-11-29: Track B, EMA and the NAFNet blocks first) | Q3: the blend removed the clean-input harm (avg16 A2 35.81 → 40.40 dB, input 39.70) but cost 2.4–3.2 dB at raw; the post-hoc readout (RESULTS.md, validation only) shows why: Immerkær's σ² reads 0.43–0.59 of the measured noise variance on confocal and 0.08–0.18 on widefield, NoiseCalibration's 0.58–0.87 at raw and up to 1.7–4.9× on structured-routed images at avg4–avg16. Candidates when it's picked: an estimate that sees correlated noise (residual-neighbour correlation, the noise check's own statistics), or a blind-spot network that predicts its own variance; better blind-spot predictions from rows 46–50 also shrink (x − ŷ)² | open, after rows 46–50; nothing built from the readout yet |
+| Q28 | **MreB, a clean target for the U-Net** (post hoc, added after brick 44; owner, 2026-11-29): the noise check calls every MreB image independent, so the U-Net alone does the set, and it is the widest gap to CAREamics in brick 44 | brick 44: −0.27 dB behind N2V2 at DORA's budget with three seeds (part B, behind on every seed; interval [−0.47, −0.06], unresolved), −0.46 dB behind N2V2 run as documented (part C, behind) | open: a target to measure with Q3's blend and the NAFNet blocks (Q17) after the submission, not a pass of its own. Brick 47 (2026-11-30): N2V2's U-Net (B2) reads +0.29 dB ahead of N2V2 on MreB's test images (competitive) but failed the pre-registered recall bound (−3.1 points), so it isn't shipped |
 | Q17 | **NAFNet-style blocks** (simple gates, channel attention) inside the U-Net | simple convolutional blocks rival transformers at a fraction of the cost. Channel attention pools over the whole image, which breaks exact tiling: pool over a fixed local window instead (the TLC fix), in training and at inference, and widen the tiling margin by half the window | open, after Q12 |
 
 
@@ -863,6 +867,304 @@ EMA weights (row 47) move down the backlog: part B's post-hoc split (docs/RESULT
 about 0.09 dB on FMD, Tribolium, the pits and MreB, and halving it would change no reading. After brick 44 and the
 submission, Q3's posterior blend (part A's harm from avg4 on) and the NAFNet blocks (Q17, rows 48–49) come first.
 Track B (rows 45–46) keeps its place until the owner says otherwise.
+
+### Blind submission pre-registration: AI4Life-MDC24
+
+Written 2026-11-29 after brick 44 closed (`d9b31d8` on main), before any MDC24 training, container or upload; the
+owner fixed the reference, the margin, the absence of predictions and where the image is built the same day, before
+this was committed. Facts checked that day on the challenge's own pages (Challenge results, Data description,
+Evaluation and metrics, Challenge details, Late submission at ai4life-mdc24.grand-challenge.org), the four Zenodo
+records, and the example submission (`ai4life-opencalls/AI4Life-MDC24-example-submission` at `88accba`, read, not run).
+
+- **Where the challenge stands:** submissions closed on 31/07/2024. Late submissions go through the organisers
+  (ai4life@fht.org, the owner's email); they appear on the main leaderboards, not in the final standings. Only entries
+  with public training and prediction code were eligible for the winner title; ours are public in this repository.
+- **What is submitted:** DORA's shipped default and nothing else: `train --mode n2v` (routed, Q20) at brick 38's budget
+  (30 × 50 steps, batch 16, 64 px patches), seed 2026, on each board's own noisy training file, then `denoise` with the
+  routed pair. The challenge denoises its training images, so each board's model trains on the very file it then
+  denoises. One model per board; no per-board tuning, no per-channel models, no temporal or 3-D modes, no ensembling, no
+  test-time augmentation. Multi-channel stacks are planes, as the example container treats them.
+- **Data:** Zenodo 10925855 (Hagen et al., structured noise 1), 10925939 (SUPPORT, structured noise 2: one confocal
+  Penicillium volume of 1001 slices at 1024², not voltage imaging), 10912386 (JUMP, unstructured noise 1), 10925783 (W2S,
+  unstructured noise 2), each one `noisy.tiff` under CC BY 4.0. Hagen's challenge record enters the manifest before it is
+  downloaded (the earlier exclusion concerned the original Hagen sets). Weights trained on these are never committed
+  (rule 12).
+- **Container:** linux/amd64, holding the self-contained `dora-bio` executable and the weights, no Python, no network.
+  It reads every `*.tif*` in `/input/images/image-stack-structured-noise/` (Hagen, SUPPORT) or
+  `/input/images/image-stack-unstructured-noise/` (JUMP, W2S) and writes `/output/images/image-stack-denoised/<stem>.tif`:
+  float32, the input's shape and page order, with ResolutionUnit, as the example does. It is run locally with
+  `--network none` before any upload. The training script, the prediction entrypoint and the Dockerfile are committed
+  before any training. The image is built in this container if a Docker daemon runs here, otherwise by the owner from
+  the committed Dockerfile.
+- **Single shot:** one upload per board. A container that fails to run may be fixed and resubmitted, with the fix
+  disclosed; once a board shows a score, nothing is resubmitted to it, and nothing changes on leaderboard feedback.
+- **Success bar, per board (owner, 2026-11-29: the reference is the best published CAREamics entry, the tool bricks 38
+  and 44 compare against, and the margin is theirs):** competitive when DORA's SI-PSNR ≥ that entry − 0.3 dB.
+
+  | Board | Best published CAREamics entry (SI-PSNR / SSIM) | Bar |
+  |---|---|---|
+  | Structured noise 1: Hagen et al. | N2V, mcroft, 30.8962 / 0.5534 (rank 2) | 30.5962 |
+  | Structured noise 2: SUPPORT | N2V, edoardogiacomello, 28.8547 / 0.5272 (rank 3) | 28.5547 |
+  | Unstructured noise 1: JUMP | N2V, mcroft, 35.4957 / 0.9413 (rank 2) | 35.1957 |
+  | Unstructured noise 2: W2S | N2V2, edoardogiacomello, 35.0505 / 0.9025 (rank 2) | 34.7505 |
+
+  Reported beside each, not read: SSIM, the gap to the rank-1 entry (COSDD on every board: 31.4847, 30.4415, 35.6282,
+  35.6855), and where DORA would place, which keeps SUPPORT's non-CAREamics Noise2Void (rank 2, 29.7744) and JUMP's
+  unranked entry without published code (35.6424) in view. No predictions are written (owner).
+- **Order:** Hagen first (2-D, 166 MB; its structured noise exercises the correlated route and the container end to
+  end), then W2S (already pinned and downloaded), JUMP (2.4 GB) and SUPPORT (2.1 GB, a volume denoised slice by slice).
+- **CIDC25 (owner, 2026-11-29):** MDC24 first; then decide whether a 2-D baseline upload on CIDC25 is worth the container
+  work, before Q3 and a temporal arm tested on data with real flashes.
+
+### Q3 pre-registration: a per-pixel posterior blend
+
+Written 2026-11-29, before any of its code exists or anything below is run; the owner fixed the margin (c = 1), the
+adoption rule (all four paths), the trust map's independence and its numbering (row 45) the same day, before this was
+committed. Nothing about the blend has been measured.
+
+**Why.** Brick 44 part A: every path pilots run harms cleaner images. A1–A3 fail Part A's rule from avg4 on and A4 from
+avg8 (at avg8, A2 is −0.70 dB with 19 of 48 images harmed); at avg4 A1–A3 still gain on average but harm 8–16 of 48. The
+σ warning chosen on validation caught 28–35% of each path's harmed images. Harm follows local signal to noise, and a
+blind-spot prediction can't recover the centre pixel's own information.
+
+**Candidate.** Per pixel p, in the frame's normalized units (x_n = (x − Low) / Scale, `IntensityMap`), after inference
+and on the whole frame:
+
+  out(p) = ŷ(p) + w(p) · (x(p) − ŷ(p)),  w = σ²_prior / (σ²_prior + σ²_n),
+
+x the normalized input and ŷ the network's normalized output (the denoised image: input − predicted noise).
+- **σ²_prior** (how uncertain ŷ is given the neighbours) by the empirical-Bayes residual estimator:
+  σ²_prior(p) = max(0, mean_k((x − ŷ)²)(p) − σ²_n(p)), mean_k the k × k box mean with reflected edges. It stays large
+  where ŷ disagrees with x by more than noise explains (a clean frame, a blurred edge). The spread of ŷ alone is not a
+  candidate: a network that over-smooths a structure makes it small exactly where it harmed. No margin: c = 1 (owner).
+- **σ²_n**, two sources:
+  - **N1**, NoiseCalibration's model fitted on the input frame in its original units (variance = gain · intensity +
+    intercept), evaluated at the output in those units and mapped to normalized units:
+    σ²_n(p) = (gain · ŷ_orig(p) + intercept) / Scale², with ŷ_orig = ŷ · Scale + Low;
+  - **N2**, the frame's global σ̂² from Immerkær's estimator (`Metrics.EstimateNoiseSigma`) on the normalized frame,
+    the measure part A's warning used.
+  Both are measured once per frame and floored at 10⁻⁶.
+- **Optional SVGF-style smoothing:** σ²_prior through one 3 × 3 edge-aware pass before w: binomial weights
+  (1 2 1)ᵀ(1 2 1) / 16 times exp(−(ŷ(q) − ŷ(p))² / (2 σ²_n(p))), renormalized.
+- **Arms:** N ∈ {N1, N2} × k ∈ {5, 9} × smoothing ∈ {off, on}: 8.
+- **Where it runs:** after the network's tiled inference, on the whole frame (FrameDenoiser holds the frame anyway);
+  σ²_n is a whole-frame estimate, so the blend itself is never tiled. Tiled inference already equals whole-frame
+  inference (rule 5), so the blended output is the same whichever way the frame was inferred.
+
+**Paths.** Part A's A1–A4, models and settings unchanged (A4 at avg2–avg16). In the routed paths the blend applies to
+whichever network denoised the image; results are reported per network (U-Net, structured dilated) and per modality,
+because on correlated noise (x − ŷ)² also carries the neighbours' shared noise and Immerkær underestimates correlated
+noise, and a failure there must not hide behind a win elsewhere.
+
+**Selection, validation only.** FMD's validation plan (seed 2026, one frame per FOV and level, 46 images per level, all
+five levels; never test_mix). Guard first: an arm whose median σ²_n doesn't fall at each step from raw to avg16 is
+excluded (N1 may fail on dim confocal, P3); every arm's per-level medians and their ratio to raw (about 1/N is expected
+for N averaged captures) are reported. Among the rest, the arm that passes the validation versions of bars 1 and 2 in
+the most (path, level) cells is chosen; ties by the higher mean PSNR over all cells.
+
+**Test bar** (test_mix, 48 images per level, FMD's protocol, each path separately, once, with the chosen arm):
+1. **Do no harm:** the blended path passes Part A's rule at every level: mean ≥ untouched input − 0.1 dB, and at most 5 of
+   48 images harmed by more than 0.5 dB.
+2. **Little cost where it was fine:** at raw, blended ≥ unblended − 0.05 dB, on all 48 images and on each network's
+   images separately; at every other level where the unblended path passed Part A's rule, blended ≥ unblended − 0.10 dB.
+
+**Adoption (owner: all four paths).** Only if bars 1 and 2 hold for A1, A2, A3 and A4 does the blend become the default
+after Noise2Void inference (`denoise`, the app's Denoise and Adapt to sample; the Software tag and the report say so; an
+option turns it off). Otherwise the blend ships as nothing, the README's limitation stays, and the numbers are recorded.
+Brightness is reported as in part A, not a gate.
+
+**Trust map (readout; ships on its own result).** Per 64 × 64 tile, the mean blend weight w̄ of the chosen arm: how
+much the output would lean on the input because the network disagreed with it beyond noise.
+- **τ, one global threshold, validation only:** the smallest τ at which each of A1, A2 and A3 flags (w̄ > τ) at most 10%
+  of its own raw validation tiles; A4, which has no raw frames, uses the same τ. One τ, because the report can't know
+  which path made the weights.
+- **Test:** at avg4–avg16, for each path that fails Part A's rule without the blend, at least 80% of its harmed tiles
+  (tile PSNR more than 0.5 dB below the untouched tile's, unblended) are flagged; and at most 10% of each of A1–A3's raw
+  test tiles.
+- **Independent of adoption (owner):** if the trust map passes, `denoise --report` and the app's report gain the tile
+  map as a diagnostic, even if the blend itself isn't adopted (the map then shows where the unblended output disagreed
+  with the input beyond noise); if it fails, nothing ships from it.
+
+**Not done here:** no retraining, no new architecture (a kernel-predicting head and the NAFNet blocks come later and are
+measured against this), no temporal use.
+
+**Gate 45:** unit tests: w = 0 where the residual is pure noise at the true σ²_n (in expectation, on synthetic frames),
+w → 1 as σ²_n → 0 with a residual present, N1 evaluated in original units (a frame and a rescaled copy give the same
+normalized σ²_n), tiled inference with the whole-frame blend equals whole-frame inference with the whole-frame blend,
+the blend switched off is bit for bit today's output; the recorded validation selection, guard, verdict and trust-map
+readout follow the rules above, computed from their own blocks; the shipped defaults follow the verdict; with the data
+and runs the blocks reproduce.
+
+### Bricks 46–47 pre-registration: N2V2's pieces and their ablation (Track B)
+
+Written 2026-11-29, before any of their code exists or anything below is run; the owner fixed the MreB bar, the fidelity
+tolerances, the stop-on-B0 rule, the BioSR+ pits as a third guard, the order-independent median and the reuse of
+structured-only runs the same day, before this was committed. Row 47's "to be pre-registered before 45's code is measured"
+predates the 2026-11-29 renumbering: it means brick 46's code.
+
+**Brick 46 (build): N2V2's two pieces** (Höck et al. 2022). DORA's U-Net already downsamples by 2 × 2 average pooling, a
+blurred pool, so N2V2's third change (max-blur pooling instead of max pooling) has nothing to replace here.
+- **Median replacement of masked pixels.** A plain blind spot's input value becomes the median of the other 24 pixels of
+  its 5 × 5 window; a structured one's, the median of the 12 pixels at |dx| + |dy| = 3 (just outside diamond-2). Sources
+  are read from the original, unreplaced patch, and only pixels that no blind spot in the patch hides count (pixels
+  outside the patch are left out; an even count takes the mean of the two middle values), so the result doesn't depend on
+  the order the blind spots are processed in, and no replacement carries a hidden pixel's value. A window with no
+  eligible pixel falls back to today's rule for that pixel. Today a plain blind spot copies a random neighbour within
+  radius 2, and a structured one a random pixel no footprint hides.
+- **A U-Net without the global residual and without the top (level-0) skip.** Without the residual the network predicts
+  the signal directly (denoised = net(x), not x − net(x)); the option lives in `NetConfig`, so inference, tiling, the
+  trainer's loss and Adapt to sample all follow it from one place. An untrained network without the residual outputs about
+  0 in normalized units, not about the input, so its untrained score is not comparable to the residual network's. Networks
+  with the option write weights format 6; formats 1–5 load, and are written, byte for byte as before.
+- **Gate 46:** finite-difference gradients for the option (unaligned shapes too); tiled = whole frame; FrameDenoiser,
+  TiledInference, the trainer and OnlineAdapter give the option's output with no residual subtraction; median replacement
+  never reads a pixel any footprint hides, doesn't depend on the order of blind spots, and is deterministic for a seed;
+  format 6 round-trips and older formats are unchanged.
+
+**Brick 47 (quality pass): the ablation.**
+- **Arms:** B0 the routed default as shipped; B1 median replacement in both routed networks; B2 the U-Net option (the
+  independent-noise network only; the structured dilated network has no skip and keeps its residual); B3 both.
+- **Data and budget:** brick 44 part B's sets, splits, protocols and budget (30 × 50 steps, batch 16, 64 px), seeds 2026,
+  2027 and 2028. B0 is part B's runs, reused. **MreB is primary.** **Guards:** FMD raw, Tribolium and the BioSR+ pits.
+  Reported: the nucleoid set and CARE 2D. On a set whose training images all route to the structured network (Tribolium),
+  B2's runs are B0's and B3's are B1's (the U-Net option can't reach them): each training log's routing line is checked,
+  and one such run per set is retrained to confirm it is bit-identical.
+- **Selection, validation only:** each set's validation split (the trainer's held-out images per seed; FMD's validation
+  plan), three-seed means. The chosen arm has the highest MreB mean among the arms that lose no more than 0.10 dB to B0 on
+  any guard. If B0 is chosen, nothing changes and the test splits are not used.
+- **Test bar** (once, the chosen arm against B0, three-seed means on the test splits):
+  1. MreB PSNR ≥ B0 + 0.10 dB (part B: DORA's seed sd on MreB 0.087 dB, so the three-seed mean is good to about ±0.05);
+  2. MreB fidelity (brick 32's `fidelity`, three-seed means): spots real (precision) at least B0's; spots found (recall)
+     at least B0's − 2.0 points; slope within ±0.05 of B0's; ratio error at most B0's + 0.5 points (row 47's "offset" read
+     as the ratio error, which `fidelity` reports);
+  3. Guards: FMD raw, Tribolium and the BioSR+ pits each at least B0 − 0.10 dB.
+  All three hold: the arm becomes `train --mode n2v`'s default (the app's training follows through `Pipeline`).
+  Otherwise nothing changes, and the numbers are recorded.
+- **Q28 readout (reported, not a gate):** the chosen arm's MreB three-seed mean against CAREamics N2V2's part B mean
+  (27.004 dB), with part B's interval (the wider of the two-level bootstrap and the seed-level t) and its 0.3 dB reading;
+  and each arm's untrained network on MreB (seed 2026), as row 47 asks.
+- **Gate 47:** the recorded selection follows the rule from its block; the test verdict follows bars 1–3 from their
+  blocks; `train --mode n2v`'s default follows the verdict; with the data and runs the blocks reproduce.
+
+### Brick 48 pre-registration: EMA weights (quality pass)
+
+Written 2026-11-30, before any of its code exists or anything below is run. The owner fixed on the same day, before this was
+committed: two arms (EMA on the shipped default, and on brick 47's B2), both decays, the fidelity bounds inside the
+validation selection, the slope bound's new form, bias-corrected averaging with the saved weights judged as averaged, and
+MreB as the primary set with the seed spread reported, not gated. **Disclosed:** arm E2
+exists because B2 (brick 47) gained on every PSNR number but failed the recall bound on MreB's *test* images; it is
+designed with that test result in view, so its selection runs on validation alone, with the same bounds the test applies.
+Row 48's warmup (β_t = min(β, (1 + t)/(10 + t))) is replaced by bias correction, which has no extra setting and leaves no
+trace of the random start (a dated note on row 48 records it).
+
+**The averaging (code).** After every optimizer step t = 1, 2, …: ema_t = d · ema_{t−1} + (1 − d) · w_t, ema_0 = 0. The
+weights evaluated and saved are ŵ_t = ema_t / (1 − d^t), computed only at an epoch's evaluation or at saving; a network of
+constant weights w gives ŵ_t = w (to rounding) at every t. It is a training option; the arms use it in `train --mode n2v`,
+on both routed networks. Validation, the best epoch, the plateau decay and patience (the dilated structured network) and
+the last epoch (the U-Net, rule C) are all judged on ŵ, the weights that are saved. Training without the option is bit for
+bit what it is today; with it, a seed still gives the same weights. Adapt to sample (the app's few-step `OnlineAdapter`)
+doesn't average, adopted or not.
+
+**Arms** (brick 44 part B's sets, splits, protocols, budget 30 × 50 steps, batch 16, 64 px, seeds 2026–2028):
+- E0: the routed default as shipped (brick 47's B0: part B's runs, reused).
+- E1(d): E0 with averaging, d ∈ {0.99, 0.995} (time constants 100 and 200 steps of the 1,500).
+- E2(d): brick 47's B2 (N2V2's U-Net on the independent-noise network) with averaging, same two d. On a set whose training
+  images all route to the structured network (Tribolium, CARE 2D), E2(d) is E1(d): each training log's routing line is
+  checked, and one such run per set is retrained to confirm it is bit-identical.
+
+**Selection, validation only** (each run's held-out training images; FMD's validation plan; three-seed means). An arm is
+eligible if, against E0:
+1. guards: FMD raw, Tribolium and the BioSR+ pits each at least E0 − 0.10 dB;
+2. MreB fidelity on its validation images (`fidelity --split validation`, three-seed means of the printed values): spots
+   real at least E0's; spots found at least E0's − 2.0 points; slope with |s − 1| ≤ |s_E0 − 1| + 0.05; ratio error at
+   most E0's + 0.5 points.
+The chosen arm has the highest MreB mean PSNR among the eligible arms and E0 (a tie goes to E0). If E0 is chosen, nothing
+changes and the test splits are not used.
+
+**Test bar** (once, the chosen arm against E0, three-seed means on the test splits; the same bar whichever arm, E1 or E2,
+validation chose):
+1. MreB PSNR ≥ E0 + 0.10 dB;
+2. MreB fidelity: the four bounds above, on the test images;
+3. guards: FMD raw, Tribolium and the BioSR+ pits each at least E0 − 0.10 dB.
+All three hold: the chosen arm becomes `train --mode n2v`'s default (averaging with its d; for an E2 arm, N2V2's U-Net too;
+`info --default-n2v-pieces` reports both). Otherwise nothing changes and the numbers are recorded.
+
+**Reported, not gates:** each arm's seed spread (the standard deviation of the three seeds' means, per set, validation and
+test), row 48's original aim; and, if the test runs, the chosen arm's MreB reading against CAREamics' N2V2 (part B's runs,
+part B's interval and 0.3 dB reading).
+
+**Gate 48:** the averaging's identities (constant weights; d = 0 is the last step's weights; off is today's training bit
+for bit; one seed, one result); the best epoch judged on the saved weights; the recorded selection, bars and verdict follow
+the rules from their blocks; the defaults follow the verdict; with the data and runs the blocks reproduce.
+
+### Bricks 49–50 pre-registration: NAFNet blocks in the U-Net
+
+Written 2026-11-30, before any of their code exists or anything below is run. The owner fixed on the same day, before this
+was committed: one block per level, small sliding windows for the channel attention, two arms (N1 and N2), budgets
+matched on measured CPU training time, and FiLM left to its own pass. **Disclosed:** arm N2 exists because brick 47's B2
+gained 0.56 dB on MreB's test images and 19 points of spot precision but missed the recall bound; its selection, like
+brick 48's, applies MreB's fidelity bounds on validation before any test. Brick 48 wasn't adopted, so the baseline is
+still the routed default as shipped.
+
+**Brick 49 (build): NAFNet-style blocks** (Chen et al. 2022, "Simple Baselines for Image Restoration").
+- **One block per U-Net level**, encoder, bottleneck and decoder, in place of each level's two 3 × 3 convolutions; pooling,
+  upsampling, the skips and the final 1-channel convolution stay. A block, on c channels:
+  x → LayerNorm → 1 × 1 (c → 2c) → 3 × 3 depthwise → SimpleGate (2c → c: the two halves multiplied) → local channel
+  attention → 1 × 1 (c → c) → y = x + β ⊙ (·); then y → LayerNorm → 1 × 1 (c → 2c) → SimpleGate → 1 × 1 (c → c) →
+  y + γ ⊙ (·). β and γ are per-channel and start at 0, so an untrained block is the identity. No ReLU (the gate is the
+  nonlinearity). Where a level's input has another channel count (the first level, a decoder's stacked input), a 1 × 1
+  convolution maps it to c first.
+- **LayerNorm** normalizes each pixel over its channels (NAFNet's LayerNorm2d), never over space, so it is pointwise and
+  can't break tiling.
+- **Local channel attention.** NAFNet pools each channel over the whole image, which would make every output pixel depend
+  on the whole frame. Here the pool is a box mean over a small fixed window around each pixel, the same in training and at
+  inference (no train/test mismatch, unlike TLC's switch): a = W · box(x) + b, out = x ⊙ a, the box normalized by the
+  pixels of the window inside the plane. Windows: 15 × 15 at level 0, 7 × 7 at level 1, 5 × 5 at level 2 (radii 7, 3, 2
+  level pixels: 7, 6 and 8 full-resolution pixels). With five blocks at depth 2 the attention adds 7 + 6 + 8 + 6 + 7 = 34
+  pixels to the receptive radius; the depthwise convolutions add 1 + 2 + 4 + 2 + 1 = 10. `ReceptiveRadius` gives the
+  exact bound, so `TiledInference`'s margin follows it.
+- **The box mean is computed separably, each pixel's window summed directly (2w additions per pixel, in a fixed order),
+  not as a running sum**: a running sum's rounding depends on where the row starts, so a tile and the whole frame would
+  differ in the last bits; a direct window sum depends only on the window, so tiles stay bit-identical.
+- **Kernels:** 1 × 1 pointwise, 3 × 3 depthwise, LayerNorm, SimpleGate, the box mean, the per-channel scales; each with
+  finite-difference gradients, the box mean also against a direct 2-D reference loop (to float rounding: the loop adds in
+  another order). Pointwise and depthwise get
+  register-blocked versions bit-identical to their reference kernels (rule 4).
+- `NetConfig.Blocks` (`Conv`, the default, or `Naf`), U-Net only; N2V2's options (no residual, no top skip) apply to it as
+  to the convolution U-Net. Without the top skip, decoder level 0's input is the upsampled level-1 features alone (2c
+  channels, where N1's stacked input has 3c), so its 1 × 1 map is narrower: that is N2V2's design, not matched. Weights
+  format 7, written only for NAF networks; formats 1–6 unchanged.
+- **Per-network step budget:** routed training trains both networks with one `--steps`; matching CPU time for the NAF
+  U-Net alone needs a separate count for the independent-noise network (`--steps-independent`), so the structured dilated
+  network keeps 30 × 50 exactly (bit-identical to N0's). The learning-rate schedule has no step horizon to rescale: it
+  decays on validation plateaus, checked once per epoch, and every arm keeps 30 epochs, so each gets the same checks.
+- **Gate 49:** finite differences for every new kernel and for whole NAF U-Nets (unaligned too, both N2V2 options); blocked
+  = reference bit for bit; the box mean equals the 2-D reference to 1e-5 (relative); tiled = whole frame bit for bit on ragged tiles, including
+  tiles at the minimum margin; `ReceptiveRadius` is an upper bound (a pixel just outside it never changes the output, at
+  every alignment); an untrained NAF network is the identity at every block; format 7 round-trips;
+  the default network and its training unchanged bit for bit.
+
+**Brick 50 (quality pass): NAF blocks against the routed default.**
+- **Arms:** N0 the routed default as shipped (part B's runs, reused); N1 NAF blocks in the independent-noise U-Net; N2 NAF
+  blocks with N2V2's changes (no residual, no top skip). The structured dilated network is unchanged in every arm, so on
+  Tribolium and CARE 2D N1 and N2 are N0 (checked as in bricks 47–48).
+- **Budget: equal measured CPU training time.** Before any run: on the run machine, the median wall-clock time of one
+  training step (synthetic 64 × 64 patches, batch 16, after a warm-up; 5 repetitions) for the default U-Net and for each
+  NAF arm's U-Net; the NAF arm's independent-noise network then trains 30 epochs × round(50 × t_U / t_arm) steps, the
+  structured network 30 × 50. The timings and step counts are recorded in a block before the runs, and each arm's step
+  count and inference time per 512² frame are reported beside its scores.
+- **Data, seeds, selection, bars:** as brick 48. Part B's sets and splits, seeds 2026–2028; selection on validation only:
+  eligible if FMD raw, Tribolium and the BioSR+ pits are each at least N0 − 0.10 dB and MreB's validation fidelity holds
+  (spots real ≥ N0's, spots found ≥ N0's − 2.0 points, |s − 1| ≤ |s_N0 − 1| + 0.05, ratio error ≤ N0's + 0.5 points); the
+  chosen arm has the highest MreB mean among the eligible arms and N0 (a tie goes to N0); if N0, nothing changes and the
+  test splits are not used. Test once, the chosen arm against N0: MreB ≥ N0 + 0.10 dB, the four fidelity bounds, the three
+  guards; all hold, and the arm becomes `train --mode n2v`'s default (`info --default-n2v-pieces` reports the blocks).
+  Seed spread reported, not gated.
+- **FiLM is not part of this pass.** Row 50's re-test of noise conditioning (as the fix for brick 44's harm on cleaner
+  inputs) is its own pass, on part A's protocol, after Q3b: both of DORA's noise estimates are biased (Q3b), and FiLM would
+  inherit that bias.
+- **Gate 50:** the recorded budget block, selection, bars and verdict follow their rules from their blocks; the default
+  follows the verdict; with the data and runs the blocks reproduce.
 
 ## Parking lot (deliberately not on the path)
 

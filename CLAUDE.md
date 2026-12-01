@@ -275,10 +275,10 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   None of the v1 scripts, MNIST data or `.dat` weights are used. v1 weights are rejected by v2's loader.
 - **Isolation:** `dora-bio/.gdignore` stops v1's Godot project from importing it, and `dora-bio/godot/project.godot`
   is a separate Godot project. Open that folder, not the repo root, to run v2.
-- **Built brick by brick:** `cd dora-bio && ./bricks.sh` runs 45 ordered gates (scaffold → nn → data → io →
+- **Built brick by brick:** `cd dora-bio && ./bricks.sh` runs 51 ordered gates (scaffold → nn → data → io →
   inference → training → cli → godot-build → godot-smoke → ci-core → ci-godot → fmd-fetch → fmd-loader → fmd-eval →
   n2v-diagnostic → structured-mask → vst → calibration → pool-upsample → unet → unet-tiling → arch-eval → bench →
-  blocked-conv → perf-budget → q1-recipe → tiff-stack-write → q10-routing → cli-batch → q13-conditioning → ext-data → q18-ext-bench → quant-fidelity → q12-n2v-recipe → ext-data-2 → q2-n2v-stop → roofline-wide → q19-routed → scoreboard → temporal → timelapse-modes → pilot-core → app → pair-check → pre-pilot) and stops at the first failure. Gates 11–13 check the real FMD dataset when `dora-bio/tools/fetch_fmd.sh` has
+  blocked-conv → perf-budget → q1-recipe → tiff-stack-write → q10-routing → cli-batch → q13-conditioning → ext-data → q18-ext-bench → quant-fidelity → q12-n2v-recipe → ext-data-2 → q2-n2v-stop → roofline-wide → q19-routed → scoreboard → temporal → timelapse-modes → pilot-core → app → pair-check → pre-pilot → posterior-blend → n2v2-pieces → n2v2-ablation → ema → naf-blocks → naf-ablation) and stops at the first failure. Gates 11–13 check the real FMD dataset when `dora-bio/tools/fetch_fmd.sh` has
   downloaded it (about 9 GB, gitignored); without it, their data checks report SKIPPED.
   CI (`.github/workflows/dora-bio.yml`) runs them all, with headless Godot, on PRs into `main`, pushes to `main`
   and manual runs (not on working-branch pushes or docs-only changes). Work on one brick at a time
@@ -302,7 +302,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   runs makes FMD's cleaner averaged frames worse and that no noise-level warning passed its bar (none ships; the README
   says so); with CAREamics trained as its documentation says (11–14× DORA's time), MreB reads behind (−0.46 dB), the
   nucleoid set competitive, and FMD, Tribolium and the pits couldn't run within 4 hours; the sealed BioSR+ microtubules
-  exam put DORA 3.16 dB ahead of CAREamics at the same budget.
+  exam put DORA 3.16 dB ahead of CAREamics at the same budget. Quality pass Q3 (gate 45) tried a per-pixel
+  blend back toward the input: it removed the clean-input harm but cost 2.4–3.2 dB at raw, so it wasn't adopted. Bricks 46–47 built N2V2's pieces (median replacement; a U-Net without the residual and top skip, weights format 6) and tested them against the routed default with three seeds: validation chose the U-Net option (B2; median replacement broke the residual networks), which on test gained 0.56 dB on MreB (+0.29 over CAREamics' N2V2, competitive) and 0.53 on FMD but found 3.1 points fewer spots than allowed, so it wasn't adopted and the default is unchanged. Brick 48 added a bias-corrected weight average (`--ema`): on validation it barely moved the default's PSNR and cost some precision, and on B2 it added at most 0.04 dB without recovering recall, so no arm was eligible, the test splits weren't used and nothing changed. Bricks 49–50 built NAFNet-style blocks for the U-Net (`--naf`, weights format 7; local channel attention, so tiles stay bit-identical) and tested them at equal measured CPU time (a NAF step costs 1.5×, so 33 steps per epoch to 50): with three seeds both arms gained on MreB (+0.23 and +0.38 dB) and in precision but lost on the BioSR+ pits (−0.20 and −0.34 dB) and missed the recall bound, so neither was eligible, the test splits weren't used and nothing changed; denoising with them is 3.3–3.5× slower.
 - **Rules, file map and gotchas:** `dora-bio/CLAUDE.md`. **Limitations:** `dora-bio/README.md`.
   The bundled sample and weights are **synthetic**. FMD data and FMD-trained weights are never committed.
   Every external dataset (licence, pins, whether it may train a shipped model) is in `dora-bio/tools/ext_manifest.json`;

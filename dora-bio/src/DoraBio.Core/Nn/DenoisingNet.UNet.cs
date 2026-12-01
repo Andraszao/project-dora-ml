@@ -10,6 +10,8 @@ namespace DoraBio.Core.Nn;
 /// decoder   l = D−1..0  dₗ = relu(conv(relu(conv([ up(dₗ₊₁) ; eₗ ]))))   d_D = e_D,  [a ; b] stacks channels
 /// output    r = conv(d₀)  (1 ch, linear), and denoised = image − r, as in the dilated network
 /// </code>
+/// <para>Without the top skip (<see cref="NetConfig.TopSkip"/> false, brick 46) the last decoder level is
+/// d₀ = relu(conv(relu(conv(up(d₁))))): e₀ feeds only the pool. Without the residual, denoised = r.</para>
 /// <para>Layer order in the parameter array: enc(0,a), enc(0,b), …, enc(D,a), enc(D,b), dec(D−1,a), dec(D−1,b), …,
 /// dec(0,a), dec(0,b), final. All convolutions are 3×3 with dilation 1.</para>
 ///
@@ -25,6 +27,12 @@ public sealed partial class DenoisingNet
     private int Enc(int level, int k) => 2 * level + k;
     private int Dec(int level, int k) => 2 * (Depth + 1) + 2 * (Depth - 1 - level) + k;
     private int FinalLayer => 4 * Depth + 2;
+
+    /// <summary>Whether encoder level <paramref name="level"/> is concatenated onto the decoder (every level but 0 without the top skip).</summary>
+    private bool HasSkip(int level) => level > 0 || Config.TopSkip;
+
+    /// <summary>Channels the skip at <paramref name="level"/> adds to the decoder's stacked input (0 where there is none).</summary>
+    private int SkipChannels(int level) => HasSkip(level) ? Channels(level) : 0;
 
     /// <summary>Resolution level of each layer, in parameter order.</summary>
     private int LevelOf(int layer)
@@ -46,7 +54,7 @@ public sealed partial class DenoisingNet
         }
         for (int l = d - 1; l >= 0; l--)
         {
-            shapes.Add(((f << (l + 1)) + (f << l), f << l, 1));
+            shapes.Add(((f << (l + 1)) + (l > 0 || config.TopSkip ? f << l : 0), f << l, 1));
             shapes.Add((f << l, f << l, 1));
         }
         shapes.Add((f, 1, 1));
@@ -76,9 +84,9 @@ public sealed partial class DenoisingNet
         for (int l = Depth - 1; l >= 0; l--)
         {
             int hl = height >> l, wl = width >> l, plane = hl * wl;
-            var stacked = ws.Cat[l].AsSpan(0, (Channels(l + 1) + Channels(l)) * plane);
+            var stacked = ws.Cat[l].AsSpan(0, (Channels(l + 1) + SkipChannels(l)) * plane);
             Resample.Upsample2(current, Channels(l + 1), height >> (l + 1), width >> (l + 1), stacked[..(Channels(l + 1) * plane)]);
-            ws.Activations[Enc(l, 1)].AsSpan(0, Channels(l) * plane).CopyTo(stacked[(Channels(l + 1) * plane)..]);
+            if (HasSkip(l)) ws.Activations[Enc(l, 1)].AsSpan(0, Channels(l) * plane).CopyTo(stacked[(Channels(l + 1) * plane)..]);
             current = ConvRelu(Dec(l, 0), stacked, hl, wl, ws);
             current = ConvRelu(Dec(l, 1), current, hl, wl, ws);
         }
@@ -114,7 +122,8 @@ public sealed partial class DenoisingNet
         MaskRelu(gDeep, ws.Activations[Dec(0, 1)]);
 
         // Decoder, shallow to deep. At each level the stacked input's gradient splits into the upsampled half (sent
-        // down through the transpose of upsampling) and the skip half (kept for the encoder sweep).
+        // down through the transpose of upsampling) and the skip half (kept for the encoder sweep); without the top
+        // skip, level 0's stacked input is the upsampled half alone.
         for (int l = 0; l < Depth; l++)
         {
             int hl = height >> l, wl = width >> l, plane = hl * wl;
@@ -123,7 +132,7 @@ public sealed partial class DenoisingNet
             var gStacked = ConvInputGradient(Dec(l, 0), g1, hl, wl, gradients, ws, c);
 
             int upLength = Channels(l + 1) * plane;
-            gStacked[upLength..].CopyTo(ws.SkipGrad[l]);
+            if (HasSkip(l)) gStacked[upLength..].CopyTo(ws.SkipGrad[l]);
             int hd = height >> (l + 1), wd = width >> (l + 1);
             var gLower = a.AsSpan(0, Channels(l + 1) * hd * wd);
             Resample.Upsample2Backward(gStacked[..upLength], Channels(l + 1), hd, wd, gLower);
@@ -133,13 +142,14 @@ public sealed partial class DenoisingNet
 
         // Bottleneck and encoder, deep to shallow. gOut is the gradient at eₗ: from the bottleneck, it arrives already
         // masked; at shallower levels it is the pooling path's gradient plus the stored skip gradient, masked once.
+        // Without the top skip, e₀'s gradient is the pooling path's alone, and it still needs e₀'s mask.
         var gOut = gDeep;
         for (int l = Depth; l >= 0; l--)
         {
             int hl = height >> l, wl = width >> l;
             if (l < Depth)
             {
-                Simd.Axpy(1f, ws.SkipGrad[l].AsSpan(0, gOut.Length), gOut);
+                if (HasSkip(l)) Simd.Axpy(1f, ws.SkipGrad[l].AsSpan(0, gOut.Length), gOut);
                 MaskRelu(gOut, ws.Activations[Enc(l, 1)]);
             }
             var gA = ConvInputGradient(Enc(l, 1), gOut, hl, wl, gradients, ws, b);
@@ -209,8 +219,8 @@ public sealed partial class DenoisingNet
             Padded = layers.Select((l, i) => new float[l.PaddedLength(h >> _net.LevelOf(i), w >> _net.LevelOf(i))]).ToArray();
             Activations = layers.Select((l, i) => new float[l.OutChannels * Plane(_net.LevelOf(i))]).ToArray();
             Pooled = Enumerable.Range(0, depth + 1).Select(l => l == 0 ? [] : new float[_net.Channels(l - 1) * Plane(l)]).ToArray();
-            Cat = Enumerable.Range(0, depth).Select(l => new float[(_net.Channels(l + 1) + _net.Channels(l)) * Plane(l)]).ToArray();
-            SkipGrad = Enumerable.Range(0, depth).Select(l => new float[_net.Channels(l) * Plane(l)]).ToArray();
+            Cat = Enumerable.Range(0, depth).Select(l => new float[(_net.Channels(l + 1) + _net.SkipChannels(l)) * Plane(l)]).ToArray();
+            SkipGrad = Enumerable.Range(0, depth).Select(l => _net.HasSkip(l) ? new float[_net.Channels(l) * Plane(l)] : []).ToArray();
             int scratch = layers.Select((l, i) => Math.Max(l.InChannels, l.OutChannels) * Plane(_net.LevelOf(i))).Max();
             GradA = new float[scratch];
             GradB = new float[scratch];

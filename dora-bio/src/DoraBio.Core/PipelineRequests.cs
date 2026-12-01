@@ -156,6 +156,38 @@ public sealed record TrainRequest
     /// <summary>Noise2Void mask ratio (default 0.02).</summary>
     public double? MaskRatio { get; init; }
 
+    /// <summary>
+    /// What fills a Noise2Void blind spot: neighbour (the default) or median (N2V2's, brick 46). Not a recipe option: with
+    /// routing it applies to both networks, and routing stays on.
+    /// </summary>
+    public string? Replacement { get; init; }
+
+    /// <summary>
+    /// N2V2's U-Net (brick 46): no global residual and no top skip. With routing it applies to the independent-noise
+    /// U-Net only (the correlated-noise dilated network has no skip and keeps its residual); without, the network must be a
+    /// U-Net. Not a recipe option, so routing stays on. Null: <see cref="Recipes.DefaultN2vUNet"/> (brick 47's verdict).
+    /// </summary>
+    public bool? N2v2Unet { get; init; }
+
+    /// <summary>
+    /// The decay of a bias-corrected moving average of the weights (brick 48), at least 0 and below 1; null:
+    /// <see cref="Recipes.DefaultEma"/> in Noise2Void, none otherwise. Not a recipe option: with routing it applies to both
+    /// networks, and routing stays on.
+    /// </summary>
+    public double? Ema { get; init; }
+
+    /// <summary>
+    /// NAF blocks (brick 49) in the U-Net: with routing, the independent-noise network; without, the network must be a U-Net.
+    /// Null: <see cref="Recipes.DefaultN2vBlocks"/> in routed Noise2Void. Not a recipe option, so routing stays on.
+    /// </summary>
+    public bool? Naf { get; init; }
+
+    /// <summary>
+    /// Routed training only: steps per epoch for the independent-noise network alone (brick 49), so its budget can be matched
+    /// on CPU time while the correlated-noise network keeps <see cref="Steps"/>. Not a recipe option.
+    /// </summary>
+    public int? StepsIndependent { get; init; }
+
     /// <summary>Learning rate (default 1e-3).</summary>
     public double? LearningRate { get; init; }
 

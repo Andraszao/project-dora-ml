@@ -1683,6 +1683,650 @@ prediction 3 (at least 2 dB above bilateral overall): held (+3.16 dB)
   `runs/b44/exam/` (`run1_fetch.log`, `run1_crash.log`). After scoring, the raw microtubules files were deleted too;
   the 2D export and the score files stay, and gate 44 re-derives this block from them.
 
+## The AI4Life-MDC24 blind submission
+
+Pre-registered in PATHWAY.md (`cbd0f5e`) before any MDC24 data was downloaded; the scripts and the container
+(`tools/mdc24/`, `9aa1ec1`) were committed and pushed before any board was trained. One upload per board, the owner's;
+the bar per board is the best published CAREamics entry − 0.3 dB SI-PSNR. Each board's record below is written before
+its score exists; the score is added once the leaderboard shows it.
+
+**Structured noise 1: Hagen et al.** (Zenodo 10925855, 79 uint16 images of 1024², pinned as `mdc24-hagen`; bar
+**30.5962**)
+- **Trained** 2026-11-29 by `tools/mdc24/train.sh hagen` in 331 s on this 4-thread CPU. The noise check called 4 of
+  the 79 training images correlated, so the routed default trained both networks: the U-Net (content hash
+  `sha256:c356e79b850cbf5c91b2e3a5bfbbdda56ec538fef965fd0b60cb4690c4e835fa`) and the structured-blind-spot dilated
+  network (`sha256:9f5c4676a5dc6e5b1fea21032b52aaef76e058b3b8d4cb9ef8fc6e5cd31ab7fa`). The challenge calls this board
+  structured noise; DORA's check sees mostly independent noise, and, as shipped, decides routing once per stack: on the
+  denoised stack it found 0 of 9 sampled planes correlated, so every plane went through the U-Net (the output's
+  Software tag records it). A post-hoc note, not a change: the recipe is fixed.
+- **Container:** `tools/mdc24/build.sh hagen` at `9aa1ec1`: image `sha256:f3fe3a979c559b74311be50dc92be443c9d278b656e9772aadd862f1be4ff216`
+  (279 MB), archive `dora-mdc24-hagen.tar.gz` (77,968,363 bytes, SHA-256
+  `fe2ca5860b946b87b07df51c3dec504ef1d9926271a6a02b6f5a128aeda177ab`). `tools/mdc24/test_run.sh hagen` passed: with no
+  network, a read-only input and a `/tmp` volume, it wrote `image-stack-denoised/noisy.tif` (IYX, 79 planes of 1024²,
+  float32, the input's resolution tags: ResolutionUnit 1, as the challenge's inputs carry), byte-identical to the
+  same executable run outside the container. 0.69 s per plane on this CPU, about 300 MB peak memory.
+- **Score:** not yet uploaded.
+
+## Quality pass Q3: a per-pixel posterior blend (gate 45)
+
+Pre-registered in PATHWAY.md (`0bb414b`) before any of its code existed; the code (`7207df3`) was committed before
+anything was measured and pushed before the test ran. Reproduce: `tools/experiments/q3_blend.sh`. **Question:** brick 44
+part A found that every path pilots run harms cleaner images. Does leaning the Noise2Void output back toward the input,
+wherever it disagrees with the input by more than noise explains, remove that harm without costing the noisy images?
+**Candidate:** out = ŷ + w (x − ŷ), w = σ²_prior / (σ²_prior + σ²_n), σ²_prior = max(0, mean_k((x − ŷ)²) − σ²_n), on the
+whole frame after inference; eight arms (σ²_n from NoiseCalibration, N1, or the frame's Immerkær σ², N2; k = 5 or 9;
+with or without one 3 × 3 edge-aware pass). **Bars, per path, on test_mix:** (1) part A's rule at every level; (2) at most
+0.05 dB lost at raw (all 48 images and each network's), at most 0.10 dB elsewhere where the path already passed part A's
+rule. Adopted only if all four paths pass both. The trust map (per 64 × 64 tile, the mean weight w̄ above one global τ)
+ships on its own: at least 80% of each failing path's harmed tiles flagged at avg4–avg16, at most 10% of A1–A3's raw tiles.
+
+**Validation** (FMD's validation plan, seed 2026, 46 images per level; never test_mix): the guard, every arm's cells
+(path level: blended − input, harmed of 46, bar 1, bar 2), the choice by the rule, and τ with the chosen arm:
+
+<!-- q3-validation -->
+```text
+Q3 validation (seed 2026, FMD's validation plan, one frame per FOV and level): 8 arms, FMD's protocol
+guard: each arm's median noise variance over every image and path per level (raw, avg2, avg4, avg8, avg16), ratio to raw
+arm N1,k5,plain    3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k5,smooth   3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k9,plain    3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N1,k9,smooth   3.431e-03 2.710e-03 1.827e-03 1.189e-03 9.284e-04  ratios 1.000 0.790 0.533 0.346 0.271  falls: yes  ran on 874/874
+arm N2,k5,plain    1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k5,smooth   1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k9,plain    1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+arm N2,k9,smooth   1.551e-03 9.306e-04 5.471e-04 3.251e-04 2.012e-04  ratios 1.000 0.600 0.353 0.210 0.130  falls: yes  ran on 874/874
+cells (path level: blended - input, harmed, bar 1, bar 2): per arm
+arm N1,k5,plain: A1 raw: +4.68 0/46 yes NO; A2 raw: +5.51 0/46 yes NO; A3 raw: +5.06 0/46 yes NO; A1 avg2: +3.68 1/46 yes NO; A2 avg2: +4.40 0/46 yes NO; A3 avg2: +3.92 0/46 yes NO; A4 avg2: +4.35 0/46 yes NO; A1 avg4: +2.13 9/46 NO n/a; A2 avg4: +2.84 3/46 yes yes; A3 avg4: +2.29 4/46 yes yes; A4 avg4: +2.80 3/46 yes yes; A1 avg8: +0.22 18/46 NO n/a; A2 avg8: +1.08 9/46 NO n/a; A3 avg8: +0.41 14/46 NO n/a; A4 avg8: +1.19 5/46 NO n/a; A1 avg16: -2.33 34/46 NO n/a; A2 avg16: -1.23 30/46 NO n/a; A3 avg16: -2.05 36/46 NO n/a; A4 avg16: -0.85 22/46 NO n/a
+arm N1,k5,plain: cells passed 3/19, mean PSNR 35.5831
+arm N1,k5,smooth: A1 raw: +4.84 0/46 yes NO; A2 raw: +5.67 0/46 yes NO; A3 raw: +5.20 0/46 yes NO; A1 avg2: +3.79 1/46 yes yes; A2 avg2: +4.52 0/46 yes NO; A3 avg2: +4.02 0/46 yes yes; A4 avg2: +4.46 0/46 yes NO; A1 avg4: +2.20 9/46 NO n/a; A2 avg4: +2.92 3/46 yes yes; A3 avg4: +2.37 4/46 yes yes; A4 avg4: +2.87 3/46 yes yes; A1 avg8: +0.27 18/46 NO n/a; A2 avg8: +1.14 8/46 NO n/a; A3 avg8: +0.49 14/46 NO n/a; A4 avg8: +1.24 5/46 NO n/a; A1 avg16: -2.29 34/46 NO n/a; A2 avg16: -1.16 30/46 NO n/a; A3 avg16: -1.98 36/46 NO n/a; A4 avg16: -0.79 21/46 NO n/a
+arm N1,k5,smooth: cells passed 5/19, mean PSNR 35.6699
+arm N1,k9,plain: A1 raw: +4.78 0/46 yes NO; A2 raw: +5.81 0/46 yes NO; A3 raw: +5.25 0/46 yes NO; A1 avg2: +3.72 1/46 yes yes; A2 avg2: +4.57 0/46 yes NO; A3 avg2: +4.02 0/46 yes yes; A4 avg2: +4.51 0/46 yes yes; A1 avg4: +2.11 9/46 NO n/a; A2 avg4: +2.86 3/46 yes yes; A3 avg4: +2.28 4/46 yes yes; A4 avg4: +2.83 3/46 yes yes; A1 avg8: +0.13 18/46 NO n/a; A2 avg8: +0.98 9/46 NO n/a; A3 avg8: +0.30 14/46 NO n/a; A4 avg8: +1.13 5/46 NO n/a; A1 avg16: -2.46 34/46 NO n/a; A2 avg16: -1.42 32/46 NO n/a; A3 avg16: -2.27 37/46 NO n/a; A4 avg16: -0.97 24/46 NO n/a
+arm N1,k9,plain: cells passed 6/19, mean PSNR 35.5843
+arm N1,k9,smooth: A1 raw: +4.90 0/46 yes NO; A2 raw: +5.93 0/46 yes NO; A3 raw: +5.35 0/46 yes NO; A1 avg2: +3.80 1/46 yes yes; A2 avg2: +4.65 0/46 yes yes; A3 avg2: +4.10 0/46 yes yes; A4 avg2: +4.58 0/46 yes yes; A1 avg4: +2.15 9/46 NO n/a; A2 avg4: +2.91 3/46 yes yes; A3 avg4: +2.33 4/46 yes yes; A4 avg4: +2.86 3/46 yes yes; A1 avg8: +0.16 18/46 NO n/a; A2 avg8: +1.02 8/46 NO n/a; A3 avg8: +0.34 14/46 NO n/a; A4 avg8: +1.16 5/46 NO n/a; A1 avg16: -2.43 34/46 NO n/a; A2 avg16: -1.39 31/46 NO n/a; A3 avg16: -2.23 37/46 NO n/a; A4 avg16: -0.95 24/46 NO n/a
+arm N1,k9,smooth: cells passed 7/19, mean PSNR 35.6432
+arm N2,k5,plain: A1 raw: +2.03 0/46 yes NO; A2 raw: +2.18 0/46 yes NO; A3 raw: +2.06 0/46 yes NO; A1 avg2: +1.71 0/46 yes NO; A2 avg2: +1.86 0/46 yes NO; A3 avg2: +1.75 0/46 yes NO; A4 avg2: +1.82 0/46 yes NO; A1 avg4: +1.35 0/46 yes n/a; A2 avg4: +1.46 0/46 yes NO; A3 avg4: +1.37 0/46 yes NO; A4 avg4: +1.49 0/46 yes NO; A1 avg8: +0.99 0/46 yes n/a; A2 avg8: +1.08 0/46 yes n/a; A3 avg8: +1.00 0/46 yes n/a; A4 avg8: +1.11 0/46 yes n/a; A1 avg16: +0.64 0/46 yes n/a; A2 avg16: +0.71 1/46 yes n/a; A3 avg16: +0.65 0/46 yes n/a; A4 avg16: +0.73 1/46 yes n/a
+arm N2,k5,plain: cells passed 9/19, mean PSNR 34.9443
+arm N2,k5,smooth: A1 raw: +2.04 0/46 yes NO; A2 raw: +2.18 0/46 yes NO; A3 raw: +2.06 0/46 yes NO; A1 avg2: +1.71 0/46 yes NO; A2 avg2: +1.86 0/46 yes NO; A3 avg2: +1.75 0/46 yes NO; A4 avg2: +1.82 0/46 yes NO; A1 avg4: +1.36 0/46 yes n/a; A2 avg4: +1.46 0/46 yes NO; A3 avg4: +1.38 0/46 yes NO; A4 avg4: +1.49 0/46 yes NO; A1 avg8: +1.00 0/46 yes n/a; A2 avg8: +1.09 0/46 yes n/a; A3 avg8: +1.00 0/46 yes n/a; A4 avg8: +1.11 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.74 1/46 yes n/a
+arm N2,k5,smooth: cells passed 9/19, mean PSNR 34.9502
+arm N2,k9,plain: A1 raw: +2.13 0/46 yes NO; A2 raw: +2.29 0/46 yes NO; A3 raw: +2.15 0/46 yes NO; A1 avg2: +1.77 0/46 yes NO; A2 avg2: +1.94 0/46 yes NO; A3 avg2: +1.82 0/46 yes NO; A4 avg2: +1.90 0/46 yes NO; A1 avg4: +1.40 0/46 yes n/a; A2 avg4: +1.51 0/46 yes NO; A3 avg4: +1.41 0/46 yes NO; A4 avg4: +1.54 0/46 yes NO; A1 avg8: +1.01 0/46 yes n/a; A2 avg8: +1.10 0/46 yes n/a; A3 avg8: +1.02 0/46 yes n/a; A4 avg8: +1.13 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.74 1/46 yes n/a
+arm N2,k9,plain: cells passed 9/19, mean PSNR 34.9921
+arm N2,k9,smooth: A1 raw: +2.13 0/46 yes NO; A2 raw: +2.29 0/46 yes NO; A3 raw: +2.16 0/46 yes NO; A1 avg2: +1.78 0/46 yes NO; A2 avg2: +1.94 0/46 yes NO; A3 avg2: +1.82 0/46 yes NO; A4 avg2: +1.90 0/46 yes NO; A1 avg4: +1.40 0/46 yes n/a; A2 avg4: +1.51 0/46 yes NO; A3 avg4: +1.42 0/46 yes NO; A4 avg4: +1.54 0/46 yes NO; A1 avg8: +1.01 0/46 yes n/a; A2 avg8: +1.11 0/46 yes n/a; A3 avg8: +1.02 0/46 yes n/a; A4 avg8: +1.13 0/46 yes n/a; A1 avg16: +0.65 0/46 yes n/a; A2 avg16: +0.72 1/46 yes n/a; A3 avg16: +0.66 0/46 yes n/a; A4 avg16: +0.75 1/46 yes n/a
+arm N2,k9,smooth: cells passed 9/19, mean PSNR 34.9946
+chosen arm: N2,k9,smooth (9/19 cells, mean PSNR 34.9946)
+trust threshold (chosen arm; the smallest tau flagging at most 10% of each of A1-A3's raw validation tiles): tau 0.9050 (A1 0.8769, A2 0.9023, A3 0.9050)
+```
+<!-- /q3-validation -->
+
+**Test** (test_mix, 48 images per level, the chosen arm once; per path the means, harmed images, bars 1 and 2 and part A's
+rule without the blend, then the networks', modalities' and the trust map's lines):
+
+<!-- q3-test-raw -->
+```text
+Q3 test level raw (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             27.22     32.15    29.79   +2.57    0/48  yes  NO   yes
+    networks: single 48: 32.15 -> 29.79
+    modalities: Confocal 20: 32.70 -> 31.29; TwoPhoton 16: 31.98 -> 30.68; WideField 12: 31.45 -> 26.08
+    trust: raw tiles flagged 39/3072
+A2 default (raw)       27.22     33.24    30.02   +2.80    0/48  yes  NO   yes
+    networks: U-Net 36: 33.74 -> 31.37; structured 12: 31.76 -> 25.96
+    modalities: Confocal 20: 34.45 -> 31.64; TwoPhoton 16: 32.86 -> 31.04; WideField 12: 31.76 -> 25.96
+    trust: raw tiles flagged 195/3072
+A3 adapt (app)         27.22     32.62    29.85   +2.63    0/48  yes  NO   yes
+    networks: single 48: 32.62 -> 29.85
+    modalities: Confocal 20: 33.30 -> 31.42; TwoPhoton 16: 32.26 -> 30.79; WideField 12: 31.96 -> 25.97
+    trust: raw tiles flagged 245/3072
+```
+<!-- /q3-test-raw -->
+
+<!-- q3-test-avg2 -->
+```text
+Q3 test level avg2 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             30.08     33.21    32.09   +2.01    0/48  yes  NO   yes
+    networks: single 48: 33.21 -> 32.09
+    modalities: Confocal 20: 33.66 -> 33.97; TwoPhoton 16: 32.20 -> 32.05; WideField 12: 33.81 -> 29.00
+A2 default (raw)       30.08     34.13    32.31   +2.23    0/48  yes  NO   yes
+    networks: U-Net 36: 34.44 -> 33.45; structured 12: 33.19 -> 28.90
+    modalities: Confocal 20: 35.57 -> 34.36; TwoPhoton 16: 33.04 -> 32.32; WideField 12: 33.19 -> 28.90
+A3 adapt (app)         30.08     33.51    32.14   +2.07    0/48  yes  NO   yes
+    networks: single 48: 33.51 -> 32.14
+    modalities: Confocal 20: 34.49 -> 34.15; TwoPhoton 16: 32.41 -> 32.09; WideField 12: 33.35 -> 28.87
+A4 default (avg2)      30.08     34.27    32.33   +2.25    0/48  yes  NO   yes
+    networks: U-Net 36: 34.52 -> 33.46; structured 12: 33.53 -> 28.92
+    modalities: Confocal 20: 35.60 -> 34.34; TwoPhoton 16: 33.18 -> 32.36; WideField 12: 33.53 -> 28.92
+```
+<!-- /q3-test-avg2 -->
+
+<!-- q3-test-avg4 -->
+```text
+Q3 test level avg4 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             32.86     34.18    34.49   +1.63    0/48  yes  n/a  NO
+    networks: single 48: 34.18 -> 34.49
+    modalities: Confocal 20: 34.19 -> 36.26; TwoPhoton 16: 33.11 -> 34.14; WideField 12: 35.59 -> 32.02
+    trust: harmed tiles flagged 0/702
+A2 default (raw)       32.86     34.77    34.66   +1.80    0/48  yes  n/a  NO
+    networks: U-Net 32: 35.75 -> 35.71; structured 16: 32.82 -> 32.57
+    modalities: Confocal 20: 35.28 -> 36.48; TwoPhoton 16: 34.28 -> 34.46; WideField 12: 34.58 -> 31.91
+    trust: harmed tiles flagged 27/424
+A3 adapt (app)         32.86     34.28    34.53   +1.66    0/48  yes  n/a  NO
+    networks: single 48: 34.28 -> 34.53
+    modalities: Confocal 20: 34.75 -> 36.35; TwoPhoton 16: 33.52 -> 34.23; WideField 12: 34.52 -> 31.88
+    trust: harmed tiles flagged 18/516
+A4 default (avg4)      32.86     35.14    34.72   +1.86    0/48  yes  NO   yes
+    networks: U-Net 32: 36.13 -> 35.79; structured 16: 33.14 -> 32.60
+    modalities: Confocal 20: 35.80 -> 36.57; TwoPhoton 16: 34.59 -> 34.52; WideField 12: 34.77 -> 31.92
+    trust: harmed tiles flagged 0/285
+```
+<!-- /q3-test-avg4 -->
+
+<!-- q3-test-avg8 -->
+```text
+Q3 test level avg8 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             36.03     34.86    37.07   +1.04    0/48  yes  n/a  NO
+    networks: single 48: 34.86 -> 37.07
+    modalities: Confocal 20: 34.46 -> 38.92; TwoPhoton 16: 33.44 -> 35.85; WideField 12: 37.41 -> 35.60
+    trust: harmed tiles flagged 1/1468
+A2 default (raw)       36.03     35.33    37.25   +1.23    0/48  yes  n/a  NO
+    networks: U-Net 32: 36.32 -> 37.91; structured 16: 33.36 -> 35.94
+    modalities: Confocal 20: 35.78 -> 39.20; TwoPhoton 16: 34.85 -> 36.16; WideField 12: 35.23 -> 35.46
+    trust: harmed tiles flagged 114/963
+A3 adapt (app)         36.03     34.81    37.10   +1.07    0/48  yes  n/a  NO
+    networks: single 48: 34.81 -> 37.10
+    modalities: Confocal 20: 35.19 -> 39.04; TwoPhoton 16: 34.11 -> 35.93; WideField 12: 35.11 -> 35.43
+    trust: harmed tiles flagged 182/1415
+A4 default (avg8)      36.03     36.16    37.36   +1.33    0/48  yes  n/a  NO
+    networks: U-Net 32: 37.03 -> 38.04; structured 16: 34.44 -> 36.00
+    modalities: Confocal 20: 36.52 -> 39.27; TwoPhoton 16: 35.53 -> 36.35; WideField 12: 36.40 -> 35.52
+    trust: harmed tiles flagged 31/586
+```
+<!-- /q3-test-avg8 -->
+
+<!-- q3-test-avg16 -->
+```text
+Q3 test level avg16 (test_mix, FMD's protocol), arm N2,k9,smooth, tau 0.9050
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             39.70     35.50    40.26   +0.56    0/48  yes  n/a  NO
+    networks: single 48: 35.50 -> 40.26
+    modalities: Confocal 20: 34.52 -> 41.40; TwoPhoton 16: 34.49 -> 39.35; WideField 12: 38.49 -> 39.59
+    trust: harmed tiles flagged 52/2198
+A2 default (raw)       39.70     35.81    40.40   +0.69    1/48  yes  n/a  NO
+    networks: U-Net 28: 37.70 -> 41.21; structured 20: 33.17 -> 39.26
+    modalities: Confocal 20: 35.92 -> 41.67; TwoPhoton 16: 35.44 -> 39.53; WideField 12: 36.13 -> 39.42
+    trust: harmed tiles flagged 293/2157
+A3 adapt (app)         39.70     35.30    40.29   +0.59    0/48  yes  n/a  NO
+    networks: single 48: 35.30 -> 40.29
+    modalities: Confocal 20: 35.37 -> 41.54; TwoPhoton 16: 34.82 -> 39.39; WideField 12: 35.81 -> 39.39
+    trust: harmed tiles flagged 432/2286
+A4 default (avg16)     39.70     36.85    40.48   +0.78    1/48  yes  n/a  NO
+    networks: U-Net 28: 38.95 -> 41.37; structured 20: 33.91 -> 39.24
+    modalities: Confocal 20: 37.17 -> 41.79; TwoPhoton 16: 36.44 -> 39.64; WideField 12: 36.85 -> 39.42
+    trust: harmed tiles flagged 247/2038
+```
+<!-- /q3-test-avg16 -->
+
+**Reading, by the pre-registered rules.**
+- **Not adopted** <!-- q3-verdict: not-adopted -->: bar 1 holds for every path at every level (0 or 1 of 48 images
+  harmed, the blended mean above the untouched input everywhere), but bar 2 fails for all four: at raw the blend costs
+  2.36 to 3.22 dB (A2 33.24 → 30.02), at avg2 1.12 to 1.94 dB, and A4 loses 0.42 dB at avg4. The safety comes from
+  retreating toward the input. Nothing ships; the README's limitation stays.
+- **Where it helps:** on the cleaner frames it lifts every path above both the input and its own unblended output: at
+  avg16 A2 goes from 35.81 to 40.40 dB (input 39.70), at avg8 from 35.33 to 37.25 (input 36.03). That is the harm part A
+  found, removed, at the price of raw.
+- **Why the chosen arm retreats.** Validation picked N2,k9,smooth by the rule (every N2 arm passes 9 of 19 cells, the
+  higher mean PSNR breaks the tie; N1's arms pass 3 to 7). Wherever the local residual power r² exceeds σ²_n, the weight
+  is 1 − σ²_n / r², so the blend follows σ²_n's bias directly. N2's Immerkær σ² is the smaller (median 1.55e-3 at raw,
+  N1 3.43e-3): on noisy frames the residual exceeds it even where ŷ is right, w stays high, and the output keeps much of
+  the noise. N1 kept the denoising but overestimates the noise on clean frames (its median falls only to 0.271 of raw by
+  avg16, N2 to 0.130, where averaging 16 captures predicts 0.0625), so it blends too little where the harm is (its best arm
+  fails bar 1 at avg8 and avg16 in validation, 24 to 37 of 46 images harmed at avg16). Neither source falls as averaging
+  predicts.
+- **Per network** (test, A2 at raw): the U-Net's images go from 33.74 to 31.37 dB (−2.37), the structured network's (the
+  12 widefield images) from 31.76 to 25.96 (−5.80). The correlated-noise images lose most, consistent with Immerkær
+  underestimating correlated noise; σ²_n wasn't recorded per network, so that remains an explanation, not a measurement.
+- **Trust map: not shipped** <!-- q3-trust: not-shipped -->. τ = 0.905 kept the raw false flags inside the cap (39, 195
+  and 245 of 3,072 tiles for A1–A3: 1.3%, 6.3%, 8.0%), but it caught at most 18.9% of a failing path's harmed tiles (A3 at
+  avg16, 432 of 2,286; A1 at avg4, 0 of 702), far from 80%. N2's weight is already high on raw tiles, so their 90th
+  percentile leaves no room above it to tell harmed tiles apart.
+- **After the verdict (post hoc, the owner's request; validation only, test_mix untouched; nothing ships from it):** per level,
+  modality and the network the routed default picks, the noise variance measured against FMD's truth and N1's and N2's
+  estimates of it (`blend-eval --validation-seed 2026 --noise-readout`):
+
+<!-- q3-noise-readout -->
+```text
+Q3b, post hoc after Q3's verdict (validation only, seed 2026): noise variance measured against FMD's truth (normalized units;
+an avgN input shares N of the truth's 50 captures, so this is sigma^2 (1/N - 1/50)) and N1's and N2's estimates over it (medians)
+level  modality   network    images     measured   N1/meas   N2/meas
+raw    Confocal   U-Net          22    3.256e-03     0.701     0.589
+raw    TwoPhoton  U-Net           7    4.058e-03     0.754     0.785
+raw    WideField  structured     17    1.094e-02     0.871     0.080
+avg2   Confocal   U-Net          22    2.055e-03     0.712     0.561
+avg2   TwoPhoton  U-Net           7    2.283e-03     0.785     0.756
+avg2   WideField  structured     17    5.932e-03     0.841     0.086
+avg4   Confocal   U-Net          18    1.057e-03     0.630     0.529
+avg4   Confocal   structured      4    1.474e-03     1.744     0.595
+avg4   TwoPhoton  U-Net           7    1.336e-03     0.831     0.734
+avg4   WideField  structured     17    3.196e-03     0.970     0.098
+avg8   Confocal   U-Net          16    4.688e-04     0.673     0.442
+avg8   Confocal   structured      6    1.177e-03     2.281     0.526
+avg8   TwoPhoton  U-Net           7    9.461e-04     0.775     0.777
+avg8   WideField  structured     17    1.623e-03     1.131     0.122
+avg16  Confocal   U-Net          16    2.516e-04     0.580     0.427
+avg16  Confocal   structured      6    6.719e-04     3.647     0.570
+avg16  TwoPhoton  U-Net           5    2.175e-04     1.158     1.102
+avg16  TwoPhoton  structured      2    5.224e-04     4.909     1.317
+avg16  WideField  structured     17    7.102e-04     1.531     0.182
+measured variance against raw's (medians; averaging N captures with this truth predicts (1/N - 1/50) / (1 - 1/50)): raw 1.000 (predicted 1.000), avg2 0.685 (predicted 0.490), avg4 0.431 (predicted 0.235), avg8 0.264 (predicted 0.107), avg16 0.122 (predicted 0.043)
+```
+<!-- /q3-noise-readout -->
+
+  Immerkær (N2) reads low everywhere: about half the measured variance on confocal, three quarters on two-photon, and
+  0.08–0.18 on widefield, whose correlated noise its 3 × 3 Laplacian barely sees. NoiseCalibration (N1) reads low at raw
+  (0.70–0.87) and climbs with averaging, overestimating 1.7–4.9× on the images routed to the structured network at
+  avg4–avg16. The measured variance itself falls only to 0.122 of raw by avg16, where 16 of 50 shared captures predict
+  0.043, so at the clean levels it holds more than noise (FMD's captures bleach, brick 43) and its ratios there are upper
+  bounds on the estimators' bias. This goes to the backlog as Q3b; no estimator is built from it.
+- **Disclosed:** the pre-registration was silent on a frame N1 can't calibrate; the code excludes such an arm from
+  selection (the conservative reading, stated in `7207df3` before the run). It never applied: N1 calibrated all 874
+  validation frame-path pairs. Validation ran on its own first; then the full gate set ran and the code was pushed; then
+  the test ran once. Gate 45 recomputes the selection, the bars, the verdict and the trust readout from these blocks,
+  checks each path's unblended mean and rule against part A's recorded blocks (they match), and, with the data and part A's
+  models, reproduces every block.
+
+## N2V2's pieces against the routed default (bricks 46–47)
+
+Pre-registered in PATHWAY.md (`5f18f10`) before any of brick 46's code existed; brick 46's code (`4fe17fd`) and brick 47's
+validation harness (`745ec05`) were pushed before anything was trained. Reproduce: `tools/experiments/n2v2_ablation.sh`.
+**Question:** do N2V2's two changes (Höck et al. 2022) improve DORA's routed Noise2Void default, above all on MreB, where
+brick 44 found DORA 0.27 dB behind CAREamics' N2V2 at the same budget (Q28)? **Arms:** B0 the routed default as shipped,
+B1 median replacement of blind spots (both routed networks), B2 the U-Net without the global residual and the top skip
+(the independent-noise network only), B3 both; brick 44 part B's sets, splits, budget and seeds (2026–2028).
+
+- **B0 is part B's runs, reused.** Before anything else, today's build retrained two of them (seed 2026): the default on
+  MreB (the U-Net path) and B2 on Tribolium (the dilated path), and both match part B's files bit for bit
+  (`sha256:50daed2a…` and `sha256:fc24ae95…`). Every new training log's noise check matches B0's.
+- **Where the U-Net option can't reach:** on Tribolium and CARE 2D every training image routes to the structured
+  network, so B2 is B0 and B3 is B1 there, each confirmed by one retrained run:
+
+<!-- n2v2-routing -->
+```text
+fmd: B0's noise check, every seed: 228 of 912 training images correlated (mixed)
+deepbacs-mreb: B0's noise check, every seed: 0 of 30 training images correlated (independent only)
+deepbacs-nucleoid: B0's noise check, every seed: 0 of 28 training images correlated (independent only)
+zerocost-care2d: B0's noise check, every seed: 22 of 22 training images correlated (structured only)
+mdc25-tribolium-2d: B0's noise check, every seed: 32000 of 32000 training images correlated (structured only)
+biosr-ccps-2d: B0's noise check, every seed: 0 of 2880 training images correlated (independent only)
+zerocost-care2d: B2 retrained with --n2v2-unet, seed 2026, equals B0 bit for bit (sha256:9c01b421d184b3966618536d33e2d11efee110475d960840be73d05d8346d6ea); B2 = B0 and B3 = B1 on every seed
+mdc25-tribolium-2d: B2 retrained with --n2v2-unet, seed 2026, equals B0 bit for bit (sha256:fc24ae957cf1ca2a48648a13a2e02a70b1bc3175db55e8d03f96d46d8dc4e580); B2 = B0 and B3 = B1 on every seed
+```
+<!-- /n2v2-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw):
+
+<!-- n2v2-validation -->
+```text
+brick 47 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw)
+set                 role     arm images            s2026    s2027    s2028     mean    vs B0
+deepbacs-mreb       primary  B0  6/6/6           26.9546  25.8407  27.4646  26.7533
+deepbacs-mreb       primary  B1  6/6/6           24.1508  23.2922  24.3560  23.9330  -2.8203
+deepbacs-mreb       primary  B2  6/6/6           27.4332  26.5292  28.0563  27.3396  +0.5863
+deepbacs-mreb       primary  B3  6/6/6           27.3725  26.5467  28.0028  27.3073  +0.5540
+fmd                 guard    B0  46/46/46        33.8948  34.1575  34.0679  34.0401
+fmd                 guard    B1  46/46/46        30.1696  30.2887  29.5310  29.9964  -4.0437
+fmd                 guard    B2  46/46/46        34.3386  34.6138  34.6448  34.5324  +0.4923
+fmd                 guard    B3  46/46/46        32.5715  33.4558  32.6879  32.9051  -1.1350
+mdc25-tribolium-2d  guard    B0  6400/6400/6400  18.3304  18.6452  18.4982  18.4913
+mdc25-tribolium-2d  guard    B1  6400/6400/6400  17.6950  17.8251  17.7991  17.7731  -0.7182
+mdc25-tribolium-2d  guard    B2  6400/6400/6400  18.3304  18.6452  18.4982  18.4913  +0.0000
+mdc25-tribolium-2d  guard    B3  6400/6400/6400  17.6950  17.8251  17.7991  17.7731  -0.7182
+biosr-ccps-2d       guard    B0  576/576/576     28.1984  27.1631  28.3285  27.8967
+biosr-ccps-2d       guard    B1  576/576/576     24.4448  23.1259  25.1533  24.2413  -3.6554
+biosr-ccps-2d       guard    B2  576/576/576     28.2674  27.5931  28.6783  28.1796  +0.2829
+biosr-ccps-2d       guard    B3  576/576/576     28.2073  27.3450  28.7291  28.0938  +0.1971
+deepbacs-nucleoid   reported B0  6/6/6           34.9118  35.4661  35.0102  35.1294
+deepbacs-nucleoid   reported B1  6/6/6           32.0387  32.5501  31.9110  32.1666  -2.9628
+deepbacs-nucleoid   reported B2  6/6/6           35.2144  35.9545  35.2944  35.4877  +0.3583
+deepbacs-nucleoid   reported B3  6/6/6           35.4818  35.7047  35.6651  35.6172  +0.4878
+zerocost-care2d     reported B0  4/4/4           19.8972  19.4446  20.3931  19.9116
+zerocost-care2d     reported B1  4/4/4           20.0295  19.5733  20.5916  20.0648  +0.1532
+zerocost-care2d     reported B2  4/4/4           19.8972  19.4446  20.3931  19.9116  +0.0000
+zerocost-care2d     reported B3  4/4/4           20.0295  19.5733  20.5916  20.0648  +0.1532
+guards B1: fmd -4.0437, mdc25-tribolium-2d -0.7182, biosr-ccps-2d -3.6554: beyond 0.10 dB of B0 on some guard
+guards B2: fmd +0.4923, mdc25-tribolium-2d +0.0000, biosr-ccps-2d +0.2829: within 0.10 dB of B0 on every guard
+guards B3: fmd -1.1350, mdc25-tribolium-2d -0.7182, biosr-ccps-2d +0.1971: beyond 0.10 dB of B0 on some guard
+chosen arm: B2 (deepbacs-mreb mean 27.3396 dB, +0.5863 vs B0; the highest of B0, B2, the arms within the guards): tested once against B0
+```
+<!-- /n2v2-validation -->
+
+- **Chosen: B2**, +0.59 dB on MreB's validation images, and ahead of B0 on every guard (FMD raw +0.49, the BioSR+ pits
+  +0.28; Tribolium unchanged, B2 being B0 there). B1 and B3 fall outside the guards. B2 is tested once against B0.
+- **Post hoc, not part of the rule:** median replacement breaks the residual networks. B1 loses 2.8–4.0 dB on every set the
+  U-Net serves, its gain over the noisy input falling from about +6.3 to about +2.5 dB, and 0.72 dB on Tribolium through the
+  structured network. A likely reason: a blind spot filled with its neighbourhood's median already holds a good estimate of
+  the signal, so a network that outputs its input minus a correction learns to keep the centre pixel; at inference that
+  pixel is the raw noisy value, so the noise stays. Without the residual (B3) the U-Net sets recover, close to B2, but FMD
+  still loses 1.1 dB through its structured network, which keeps its residual. Gate 46's tests show the median reads only
+  unhidden pixels, as specified, so as far as they can tell this is how the networks respond to it, not a masking bug.
+
+**Test, once** (`tools/experiments/n2v2_test.sh`, run after the validation result and the test step were pushed in
+`334b133`): B2 against B0, each seed's models on part B's test splits. B0's scores are part B's own, and MreB's and FMD's
+rescore exactly as part B recorded them; on Tribolium and CARE 2D B2's model is B0's, so its scores are too.
+
+<!-- n2v2-test -->
+```text
+brick 47 test: B2 against B0 on brick 44 part B's test splits (FMD: test_mix raw), mean PSNR (dB)
+set                 role     arm images            s2026    s2027    s2028     mean    vs B0
+deepbacs-mreb       primary  B0  5/5/5           26.7967  26.6388  26.7796  26.7384
+deepbacs-mreb       primary  B2  5/5/5           27.2666  27.2929  27.3362  27.2986  +0.5602
+fmd                 guard    B0  48/48/48        33.2439  33.3478  33.4271  33.3396
+fmd                 guard    B2  48/48/48        33.7437  33.8814  33.9714  33.8655  +0.5259
+mdc25-tribolium-2d  guard    B0  4000/4000/4000  18.3813  18.5402  18.5319  18.4844
+mdc25-tribolium-2d  guard    B2  4000/4000/4000  18.3813  18.5402  18.5319  18.4844  +0.0000
+biosr-ccps-2d       guard    B0  576/576/576     28.8241  28.6934  28.6552  28.7243
+biosr-ccps-2d       guard    B2  576/576/576     28.8136  28.9685  28.9242  28.9021  +0.1778
+deepbacs-nucleoid   reported B0  2/2/2           34.4197  34.8277  34.5325  34.5933
+deepbacs-nucleoid   reported B2  2/2/2           34.7171  35.3524  34.8211  34.9635  +0.3702
+zerocost-care2d     reported B0  2/2/2           19.1208  19.1471  19.1226  19.1302
+zerocost-care2d     reported B2  2/2/2           19.1208  19.1471  19.1226  19.1302  +0.0000
+deepbacs-mreb fidelity (brick 32's `fidelity`, as printed)
+arm seed   slope  ratio err  spots found  spots real
+B0  2026    0.96       6.5%        43.4%       43.9%
+B0  2027    0.92       6.7%        42.7%       47.1%
+B0  2028    0.84       7.3%        44.0%       47.1%
+B0  mean  0.9067    6.8333%     43.3667%    46.0333%
+B2  2026    0.99       7.1%        40.6%       63.8%
+B2  2027    1.02       7.4%        39.7%       64.7%
+B2  2028    1.02       7.1%        40.6%       66.9%
+B2  mean  1.0100    7.2000%     40.3000%    65.1333%
+bar 1: deepbacs-mreb +0.5602 dB vs B0 (at least +0.10): pass
+bar 2: spots real 65.1333% vs B0 46.0333% (at least B0's): pass; spots found 40.3000% vs B0 43.3667% (at least B0's - 2.0): FAIL; slope 1.0100 vs B0 0.9067 (within 0.05): FAIL; ratio error 7.2000% vs B0 6.8333% (at most B0's + 0.5): pass: FAIL
+bar 3: fmd +0.5259, mdc25-tribolium-2d +0.0000, biosr-ccps-2d +0.1778 (each at least -0.10): pass
+verdict: not adopted (nothing changes; the numbers are recorded)
+```
+<!-- /n2v2-test -->
+
+<!-- n2v2-verdict: not-adopted -->
+- **Not adopted.** Bar 1 holds: MreB +0.56 dB, +0.47 to +0.65 on each seed. Bar 3 holds: FMD raw +0.53, the BioSR+ pits
+  +0.18, Tribolium unchanged. Bar 2 fails on two of its four bounds: spots found fall 3.1 points (43.4% to 40.3%; 2.0
+  allowed), and the slope moves by 0.10 (0.91 to 1.01; ±0.05 allowed). Spots real rise from 46.0% to 65.1%, and the
+  ratio error rises 0.37 points (0.5 allowed). Nothing changes: `train --mode n2v` keeps the U-Net with its residual and top
+  skip, and the neighbour rule (`dora-bio info --default-n2v-pieces`: `unet=residual replacement=neighbour`).
+- **Read with care (post hoc, not part of the bars):** the slope bound is two-sided around B0's, as written, and B2's
+  slope is nearer the ideal 1.00 than B0's, so that failure is a move toward proportionality, not away from it. The recall
+  bound fails on its own, so the verdict doesn't rest on the slope. B2 trades about 3 points of spots found for 19 points
+  of spots real: far fewer invented spots and a few more missed, the trade the recall bound was set to catch.
+- **Q28 readout** (reported, not a gate): B2's MreB test scores against CAREamics' part B runs, read as part B read
+  them (the wider of the two-level bootstrap and the seed-level t interval, 0.3 dB):
+
+<!-- n2v2-q28 -->
+```text
+set deepbacs-mreb: 5 test images, 3 seeds; DORA 27.299, CAREamics N2V 26.894, N2V2 27.004 dB (means over seeds and images); better: N2V2
+per-seed DORA − N2V2: +0.225 +0.457 +0.201 (min +0.201, max +0.457)
+bootstrap +0.294 [+0.194, +0.446]; seed t +0.294 [-0.057, +0.646]; wider +0.294 [-0.057, +0.646]
+reading: competitive
+```
+<!-- /n2v2-q28 -->
+
+  B2 would close MreB's gap: +0.29 dB ahead of N2V2, competitive, where the shipped default reads −0.27, unresolved (part
+  B). It isn't adopted, so DORA's shipped MreB reading stays part B's.
+- **Untrained networks** (reported, as row 47 asks; MreB's validation images, seed 2026). B0 and B1 start from the same
+  network, as do B2 and B3: the replacement acts only in training. `dora-bio init` writes exactly the U-Net routed training
+  starts from (gate 47 checks it):
+
+<!-- n2v2-untrained-residual -->
+```text
+deepbacs-mreb validation (seed 2026), 6 images: PSNR (dB) / SSIM vs the high-SNR reference, CARE's normalization
+method: untrained: the routed independent-noise U-Net as training starts it, seed 2026; brick 47's untrained readout, not a denoiser
+image        noisy           bilateral       method         
+m14.tif       22.59 / 0.432   22.59 / 0.433   23.15 / 0.501
+m22.tif       21.31 / 0.316   21.33 / 0.319   21.85 / 0.377
+m25.tif       22.26 / 0.404   22.29 / 0.410   22.82 / 0.481
+m28.tif       20.07 / 0.238   20.54 / 0.295   20.59 / 0.279
+m7.tif        22.49 / 0.424   22.50 / 0.426   23.09 / 0.501
+m8.tif        21.74 / 0.363   21.74 / 0.363   22.26 / 0.427
+mean          21.74 / 0.363   21.83 / 0.374   22.29 / 0.428
+mean, unrounded: noisy 21.7400 dB, bilateral 21.8318 dB, method 22.2930 dB
+```
+<!-- /n2v2-untrained-residual -->
+
+<!-- n2v2-untrained-n2v2 -->
+```text
+deepbacs-mreb validation (seed 2026), 6 images: PSNR (dB) / SSIM vs the high-SNR reference, CARE's normalization
+method: untrained: the routed independent-noise U-Net (N2V2's: no residual, no top skip) as training starts it, seed 2026; brick 47's untrained readout, not a denoiser
+image        noisy           bilateral       method         
+m14.tif       22.59 / 0.432   22.59 / 0.433   21.48 / 0.375
+m22.tif       21.31 / 0.316   21.33 / 0.319   20.18 / 0.250
+m25.tif       22.26 / 0.404   22.29 / 0.410   20.72 / 0.313
+m28.tif       20.07 / 0.238   20.54 / 0.295   18.69 / 0.166
+m7.tif        22.49 / 0.424   22.50 / 0.426   20.95 / 0.334
+m8.tif        21.74 / 0.363   21.74 / 0.363   20.67 / 0.303
+mean          21.74 / 0.363   21.83 / 0.374   20.45 / 0.290
+mean, unrounded: noisy 21.7400 dB, bilateral 21.8318 dB, method 20.4485 dB
+```
+<!-- /n2v2-untrained-n2v2 -->
+
+  The residual U-Net starts 0.55 dB above the noisy input (its input minus a small correction); N2V2's starts at
+  20.45 dB, an output near 0 scored after CARE's brightness match. As the pre-registration said, the two starting scores
+  aren't comparable.
+- **Disclosed:** B0's test scores are part B's per-image scores (the same models, reused as the pre-registration reuses
+  the runs), after MreB and FMD rescored to the same bits. Gate 47 recomputes the
+  selection, the bars and the verdict from these blocks, checks that B0's test means are part B's, and, with the data and
+  runs, reproduces every block.
+
+## EMA weights (brick 48)
+
+Pre-registered in PATHWAY.md (`de6c1bf`) before any of its code existed; the code (`5a05e09`, after a full green run)
+and the harness (`6bd2c05`) were pushed before anything was trained. Reproduce: `tools/experiments/ema_ablation.sh`.
+**Question:** does a bias-corrected moving average of the weights (ema_0 = 0, saved weights ema_t / (1 − d^t), every epoch
+judged on them) improve the routed Noise2Void default, or brick 47's B2, whose recall missed its bound? **Arms:** E0 the
+shipped default (part B's runs), E1@d the default with the average, E2@d B2 with it, d = 0.99 and 0.995; part B's sets,
+budget and seeds. **Disclosed in advance:** E2 exists because B2 failed the recall bound on MreB's test images, so this
+time MreB's fidelity bounds were applied on validation, before the test.
+
+- On Tribolium and CARE 2D every image routes to the structured network, so E2@d is E1@d there, each confirmed by one
+  retrained run; every training log's noise check matches B0's:
+
+<!-- ema-routing -->
+```text
+zerocost-care2d: every image routes to the structured network (brick 47); E2@0.99 retrained, seed 2026, equals E1@0.99 bit for bit (sha256:27ef54dbc99f1da3b8f0b887aa1ef0cd63e219656bcec454215bd72e8a57ad95); E2@d = E1@d on every seed
+mdc25-tribolium-2d: every image routes to the structured network (brick 47); E2@0.99 retrained, seed 2026, equals E1@0.99 bit for bit (sha256:ecac296748693680aeba55ee10ae70faf19f760d411a56255a8e6b6b706e8312); E2@d = E1@d on every seed
+```
+<!-- /ema-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw;
+MreB's fidelity on its held-out images):
+
+<!-- ema-validation -->
+```text
+brick 48 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw);
+sd = the three seeds' standard deviation (reported, not a bar)
+set                 role     arm      images            s2026    s2027    s2028     mean      sd    vs E0
+deepbacs-mreb       primary  E0       6/6/6           26.9546  25.8407  27.4646  26.7533  0.8305        -
+deepbacs-mreb       primary  E1@0.99  6/6/6           26.8534  25.9516  27.5003  26.7684  0.7778  +0.0151
+deepbacs-mreb       primary  E1@0.995 6/6/6           26.8352  25.9490  27.4778  26.7540  0.7676  +0.0007
+deepbacs-mreb       primary  E2@0.99  6/6/6           27.4696  26.5466  28.0342  27.3501  0.7510  +0.5968
+deepbacs-mreb       primary  E2@0.995 6/6/6           27.4518  26.5442  28.0330  27.3430  0.7503  +0.5897
+fmd                 guard    E0       46/46/46        33.8948  34.1575  34.0679  34.0401  0.1336        -
+fmd                 guard    E1@0.99  46/46/46        33.9013  34.2720  33.9181  34.0305  0.2093  -0.0096
+fmd                 guard    E1@0.995 46/46/46        33.8655  34.2706  33.8851  34.0071  0.2284  -0.0330
+fmd                 guard    E2@0.99  46/46/46        34.3018  34.7876  34.5413  34.5436  0.2429  +0.5035
+fmd                 guard    E2@0.995 46/46/46        34.2941  34.7923  34.5768  34.5544  0.2499  +0.5143
+mdc25-tribolium-2d  guard    E0       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575        -
+mdc25-tribolium-2d  guard    E1@0.99  6400/6400/6400  18.4582  18.5978  18.6236  18.5599  0.0890  +0.0686
+mdc25-tribolium-2d  guard    E1@0.995 6400/6400/6400  18.4750  18.5828  18.6234  18.5604  0.0767  +0.0691
+mdc25-tribolium-2d  guard    E2@0.99  6400/6400/6400  18.4582  18.5978  18.6236  18.5599  0.0890  +0.0686
+mdc25-tribolium-2d  guard    E2@0.995 6400/6400/6400  18.4750  18.5828  18.6234  18.5604  0.0767  +0.0691
+biosr-ccps-2d       guard    E0       576/576/576     28.1984  27.1631  28.3285  27.8967  0.6386        -
+biosr-ccps-2d       guard    E1@0.99  576/576/576     28.1512  27.3544  28.5484  28.0180  0.6080  +0.1213
+biosr-ccps-2d       guard    E1@0.995 576/576/576     28.1266  27.3491  28.5250  28.0002  0.5981  +0.1035
+biosr-ccps-2d       guard    E2@0.99  576/576/576     28.3075  27.6254  28.7209  28.2179  0.5532  +0.3212
+biosr-ccps-2d       guard    E2@0.995 576/576/576     28.2856  27.5862  28.6860  28.1859  0.5566  +0.2892
+deepbacs-nucleoid   reported E0       6/6/6           34.9118  35.4661  35.0102  35.1294  0.2958        -
+deepbacs-nucleoid   reported E1@0.99  6/6/6           35.0890  35.3508  35.0236  35.1545  0.1732  +0.0251
+deepbacs-nucleoid   reported E1@0.995 6/6/6           35.0714  35.3151  35.0799  35.1555  0.1383  +0.0261
+deepbacs-nucleoid   reported E2@0.99  6/6/6           35.5250  35.8333  35.5822  35.6468  0.1640  +0.5174
+deepbacs-nucleoid   reported E2@0.995 6/6/6           35.5773  35.8429  35.5872  35.6691  0.1506  +0.5397
+zerocost-care2d     reported E0       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744        -
+zerocost-care2d     reported E1@0.99  4/4/4           19.9110  19.4332  20.3892  19.9112  0.4780  -0.0004
+zerocost-care2d     reported E1@0.995 4/4/4           19.9202  19.4370  20.3903  19.9158  0.4767  +0.0042
+zerocost-care2d     reported E2@0.99  4/4/4           19.9110  19.4332  20.3892  19.9112  0.4780  -0.0004
+zerocost-care2d     reported E2@0.995 4/4/4           19.9202  19.4370  20.3903  19.9158  0.4767  +0.0042
+deepbacs-mreb validation fidelity (brick 32's `fidelity --split validation`, as printed)
+fid arm      seed   slope  ratio%  found%   real%
+fid E0       2026    0.95     6.5    41.8    43.7
+fid E0       2027    0.92     6.7    42.6    47.2
+fid E0       2028    0.84     7.4    40.9    46.2
+fid E0       mean  0.9033  6.8667 41.7667 45.7000
+fid E1@0.99  2026    0.94     6.5    42.1    42.1
+fid E1@0.99  2027    0.96     6.8    42.5    47.3
+fid E1@0.99  2028    0.89     6.9    41.2    46.1
+fid E1@0.99  mean  0.9300  6.7333 41.9333 45.1667
+fid E1@0.995 2026    0.94     6.6    41.7    41.3
+fid E1@0.995 2027    0.97     7.0    43.0    46.6
+fid E1@0.995 2028    0.90     6.8    41.1    45.4
+fid E1@0.995 mean  0.9367  6.8000 41.9333 44.4333
+fid E2@0.99  2026    0.97     7.0    38.7    64.6
+fid E2@0.99  2027    1.02     7.4    40.2    61.3
+fid E2@0.99  2028    1.00     7.7    37.1    64.5
+fid E2@0.99  mean  0.9967  7.3667 38.6667 63.4667
+fid E2@0.995 2026    0.96     6.9    38.8    65.2
+fid E2@0.995 2027    1.01     7.5    39.5    60.5
+fid E2@0.995 2028    0.99     7.7    36.8    64.4
+fid E2@0.995 mean  0.9867  7.3667 38.3667 63.3667
+eligible E1@0.99: fmd -0.0096, mdc25-tribolium-2d +0.0686, biosr-ccps-2d +0.1213; spots real -0.5333, spots found +0.1666, |s-1| 0.0700 vs 0.1467, ratio error -0.1334: no (spots real)
+eligible E1@0.995: fmd -0.0330, mdc25-tribolium-2d +0.0691, biosr-ccps-2d +0.1035; spots real -1.2667, spots found +0.1666, |s-1| 0.0633 vs 0.1467, ratio error -0.0667: no (spots real)
+eligible E2@0.99: fmd +0.5035, mdc25-tribolium-2d +0.0686, biosr-ccps-2d +0.3212; spots real +17.7667, spots found -3.1000, |s-1| 0.0033 vs 0.1467, ratio error +0.5000: no (spots found)
+eligible E2@0.995: fmd +0.5143, mdc25-tribolium-2d +0.0691, biosr-ccps-2d +0.2892; spots real +17.6667, spots found -3.4000, |s-1| 0.0133 vs 0.1467, ratio error +0.5000: no (spots found)
+chosen arm: E0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothing changes, and the test splits are not used
+```
+<!-- /ema-validation -->
+
+<!-- ema-verdict: not-adopted -->
+- **Chosen: E0. Not adopted, and the test splits are not used.** No arm passes every bound. Both E1 arms fail the
+  precision bound (spots real 0.5 and 1.3 points below E0's, where at least E0's is required); their PSNR barely moves
+  (MreB +0.02 and +0.00 dB, the pits +0.12 and +0.10, FMD −0.01 and −0.03). Both E2 arms fail the recall bound (spots
+  found 3.1 and 3.4 points below E0's, 2.0 allowed), the same miss B2 made on test (−3.07), caught here before the test.
+  Their ratio error sits exactly on its bound (+0.50, allowed). `train --mode n2v` keeps no average
+  (`info --default-n2v-pieces`: `… ema=off`).
+- **What the average adds to B2** (reported; same validation images as brick 47's): MreB +0.5968 and +0.5897 dB against B2's
+  +0.5863, FMD +0.5035 and +0.5143 against +0.4923, the pits +0.3212 and +0.2892 against +0.2829: at most 0.04 dB. Brick 47
+  didn't measure fidelity on validation, so whether the average moved B2's recall can't be read on the same images.
+- **Seed spread** (reported, row 48's original aim): the average lowers the three seeds' standard deviation on MreB
+  (0.83 to 0.78 and 0.77 dB), Tribolium (0.158 to 0.089 and 0.077), the pits (0.64 to 0.61 and 0.60) and nucleoid (0.30 to
+  0.17 and 0.14), raises it on FMD (0.134 to 0.209 and 0.228) and leaves CARE 2D as it was. From three seeds a standard
+  deviation is itself uncertain (its 95% interval runs from about half to six times the estimate), so no conclusion is
+  drawn from these, as the pre-registration set out.
+- Gate 48 recomputes every mean, spread and fidelity mean, each arm's eligibility and the choice from this block, checks
+  the default follows it, and, with the data and runs, reproduces the block and rescores E2@0.99's seed-2026 MreB
+  validation scores and fidelity to the same bits.
+
+## NAF blocks against the routed default (brick 50)
+
+Pre-registered in PATHWAY.md (`0a27f6b`) before brick 49's code existed; the blocks (`98270c5`, after a full green run),
+and this harness and budget, were pushed before anything was trained. Reproduce: `tools/experiments/naf_budget.sh`, then
+`tools/experiments/naf_ablation.sh`. **Question:** do NAFNet-style blocks in the independent-noise U-Net (N1), or with
+N2V2's changes as well (N2), improve the routed Noise2Void default (N0, part B's runs) at equal measured CPU training
+time? **Disclosed in advance:** N2 exists because brick 47's B2 gained 0.56 dB on MreB's test images but missed the
+recall bound; as in brick 48, MreB's fidelity bounds apply on validation, before any test. Brick 48 wasn't adopted, so N0
+is the default as shipped.
+
+- **Budget, fixed before any run** (this machine, idle; `dora-bio step-time`: one warm-up, then the median of 5 training
+  steps on synthetic 64 px patches, batch 16, and a 512 × 512 denoise). Each NAF arm's independent-noise network trains
+  30 epochs × round(50 × t_N0 / t_arm) steps; the structured dilated network keeps 30 × 50 in every arm:
+
+<!-- naf-budget -->
+```text
+brick 50 budget: one Noise2Void training step (64 px, batch 16, median of 5) and one 512x512 denoise, this machine
+N0 U-Net, depth 2, 16→32→64 features, 11 conv layers, receptive field up to 55px: train step 122.31 ms median (min 116.32, 5 runs, batch 16 @ 64px); denoise 512x512 0.211 s median (2 runs)
+N1 NAF U-Net, depth 2, 16→32→64 features, one NAFNet block per level, receptive field up to 103px: train step 186.83 ms median (min 169.29, 5 runs, batch 16 @ 64px); denoise 512x512 0.729 s median (2 runs)
+N2 NAF U-Net, depth 2, 16→32→64 features, one NAFNet block per level, receptive field up to 103px, no residual (predicts the signal), no top skip: train step 184.42 ms median (min 178.20, 5 runs, batch 16 @ 64px); denoise 512x512 0.691 s median (2 runs)
+steps per epoch, independent-noise network: N0 50, N1 33 (50 x 122.31 / 186.83), N2 33 (50 x 122.31 / 184.42); the structured network 50 in every arm
+```
+<!-- /naf-budget -->
+
+- A NAF U-Net step costs about 1.5× the convolution U-Net's, so N1 and N2 train 33 steps per epoch (990 in all) where N0
+  trains 50 (1,500). Denoising slows more than training does: 0.73 and 0.69 s per 512² frame against 0.21 s (3.3–3.5×; not
+  profiled, so where that time goes isn't known). Inference time is reported beside the scores, not a bar.
+- On Tribolium and CARE 2D every image routes to the structured network, so N1 and N2 are N0 there, each confirmed by one
+  retrained run; on FMD every NAF run's structured network equals N0's, and every training log's noise check matches B0's:
+
+<!-- naf-routing -->
+```text
+zerocost-care2d: every image routes to the structured network (brick 47); N1 retrained, seed 2026, equals N0 bit for bit (sha256:9c01b421d184b3966618536d33e2d11efee110475d960840be73d05d8346d6ea); N1 = N2 = N0 on every seed
+mdc25-tribolium-2d: every image routes to the structured network (brick 47); N1 retrained, seed 2026, equals N0 bit for bit (sha256:fc24ae957cf1ca2a48648a13a2e02a70b1bc3175db55e8d03f96d46d8dc4e580); N1 = N2 = N0 on every seed
+fmd, seed 2026: N1's and N2's structured networks equal N0's bit for bit (sha256:042d7cd774cc2bc9ad4af706c6872e53bf26bf242eb868c8a078a402e7046c5c)
+fmd, seed 2027: N1's and N2's structured networks equal N0's bit for bit (sha256:f9e5c7678bc6d4450f608ae04772b4cb5db7a746ed0cc5394dd7ef1742dcad2f)
+fmd, seed 2028: N1's and N2's structured networks equal N0's bit for bit (sha256:afdbabf4b3ac23308004934da094ebb178607a43fae85bbccf97e1550c8e81d0)
+```
+<!-- /naf-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw;
+MreB's fidelity on its held-out images). N0's rows are brick 48's E0 rows (the same models and images):
+
+<!-- naf-validation -->
+```text
+brick 50 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw);
+sd = the three seeds' standard deviation (reported, not a bar)
+set                 role     arm      images            s2026    s2027    s2028     mean      sd    vs N0
+deepbacs-mreb       primary  N0       6/6/6           26.9546  25.8407  27.4646  26.7533  0.8305        -
+deepbacs-mreb       primary  N1       6/6/6           27.1007  26.0774  27.7756  26.9846  0.8550  +0.2313
+deepbacs-mreb       primary  N2       6/6/6           27.2342  26.3264  27.8415  27.1341  0.7625  +0.3808
+fmd                 guard    N0       46/46/46        33.8948  34.1575  34.0679  34.0401  0.1336        -
+fmd                 guard    N1       46/46/46        33.9646  34.1827  34.1085  34.0853  0.1109  +0.0452
+fmd                 guard    N2       46/46/46        33.9773  34.4500  34.2787  34.2353  0.2393  +0.1952
+mdc25-tribolium-2d  guard    N0       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575        -
+mdc25-tribolium-2d  guard    N1       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575  +0.0000
+mdc25-tribolium-2d  guard    N2       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575  +0.0000
+biosr-ccps-2d       guard    N0       576/576/576     28.1984  27.1631  28.3285  27.8967  0.6386        -
+biosr-ccps-2d       guard    N1       576/576/576     27.7536  27.0522  28.2784  27.6947  0.6152  -0.2020
+biosr-ccps-2d       guard    N2       576/576/576     27.6482  26.7742  28.2490  27.5571  0.7416  -0.3396
+deepbacs-nucleoid   reported N0       6/6/6           34.9118  35.4661  35.0102  35.1294  0.2958        -
+deepbacs-nucleoid   reported N1       6/6/6           34.9870  35.2098  35.1514  35.1161  0.1155  -0.0133
+deepbacs-nucleoid   reported N2       6/6/6           35.3405  35.4635  35.2854  35.3631  0.0912  +0.2337
+zerocost-care2d     reported N0       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744        -
+zerocost-care2d     reported N1       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744  +0.0000
+zerocost-care2d     reported N2       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744  +0.0000
+deepbacs-mreb validation fidelity (brick 32's `fidelity --split validation`, as printed)
+fid arm      seed   slope  ratio%  found%   real%
+fid N0       2026    0.95     6.5    41.8    43.7
+fid N0       2027    0.92     6.7    42.6    47.2
+fid N0       2028    0.84     7.4    40.9    46.2
+fid N0       mean  0.9033  6.8667 41.7667 45.7000
+fid N1       2026    0.93     6.9    38.8    55.5
+fid N1       2027    0.97     6.8    40.1    59.1
+fid N1       2028    0.92     6.9    37.8    58.6
+fid N1       mean  0.9400  6.8667 38.9000 57.7333
+fid N2       2026    0.99     7.0    36.6    58.8
+fid N2       2027    1.03     7.2    39.0    58.8
+fid N2       2028    0.94     7.2    36.6    61.2
+fid N2       mean  0.9867  7.1333 37.4000 59.6000
+eligible N1: fmd +0.0452, mdc25-tribolium-2d +0.0000, biosr-ccps-2d -0.2020; spots real +12.0333, spots found -2.8667, |s-1| 0.0600 vs 0.1467, ratio error +0.0000: no (guards, spots found)
+eligible N2: fmd +0.1952, mdc25-tribolium-2d +0.0000, biosr-ccps-2d -0.3396; spots real +13.9000, spots found -4.3667, |s-1| 0.0133 vs 0.1467, ratio error +0.2666: no (guards, spots found)
+chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothing changes, and the test splits are not used
+```
+<!-- /naf-validation -->
+
+<!-- naf-verdict: not-adopted -->
+- **Chosen: N0. Not adopted, and the test splits are not used.** Neither arm passes. Both miss the BioSR+ pits guard
+  (−0.20 and −0.34 dB, where −0.10 is allowed) and MreB's recall bound (spots found 2.9 and 4.4 points below N0's, 2.0
+  allowed). Their precision rises by 12.0 and 13.9 points, their slopes come nearer 1 (0.94 and 0.99 against 0.90) and
+  their ratio errors stay within bounds: the same trade brick 47's B2 made, fewer spots found but more of them real.
+  `train --mode n2v` keeps its convolution U-Net (`info --default-n2v-pieces`: `… blocks=conv`).
+- **At equal CPU time the NAF arms trained 990 steps against N0's 1,500**, so these results can't separate the blocks
+  from their budget: whether NAF blocks would win at equal steps isn't measured here. Equal time was the pre-registered
+  comparison because time is what a user spends. Denoising with them is also 3.3–3.5× slower (the budget block).
+- **Against B2** (reported, not part of the rule; the same validation images, B2's arms at 1,500 steps): N2 gains
+  less than B2 did on MreB (+0.38 against +0.59 dB) and FMD (+0.20 against +0.49), and loses on the pits where B2 gained
+  (−0.34 against +0.28). At this budget, N2V2's changes on the convolution U-Net did better than with NAF blocks.
+- **Seed spread** (reported): N1's and N2's standard deviations are within about 0.1 dB of N0's on every set except
+  nucleoid (0.30 to 0.12 and 0.09).
+- Gate 50 recomputes the step counts from the budget block's timings, and every mean, spread and fidelity mean, each
+  arm's eligibility and the choice from the validation block; it checks the default follows the verdict and, with the
+  data and runs, reproduces the routing and validation blocks, finds each arm's step count in its weights' provenance,
+  and rescores N2's seed-2026 MreB validation scores and fidelity to the same bits.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
