@@ -229,6 +229,13 @@ public static class Pipeline
             throw new ArgumentException("Noise2Noise takes one input frame (--frames 1): with several, its target would be part of the input.");
         if (skipCentre && frames != 2)
             throw new ArgumentException("Skip-centre Noise2Noise takes two input frames (t − 1, t + 1); leave --frames out.");
+        // N2V2's U-Net and NAF blocks are single-frame networks: asked for with several input frames, say so in the user's
+        // terms before any lower check names an internal parameter.
+        if (r.N2v2Unet == true && frames != 1)
+            throw new ArgumentException($"N2V2's U-Net (--unet n2v2 / --n2v2-unet) is for single-frame training, and this trains {frames} " +
+                "input frames: leave it out (multi-frame training uses the U-Net with its residual) or train single frames.");
+        if (r.Naf == true && frames != 1)
+            throw new ArgumentException($"NAF blocks (--naf) are for single-frame training, and this trains {frames} input frames.");
         bool timeLapse = frames > 1 || neighbourPairs || skipCentre || r.FrameRange is not null;
         if (r.ValidationRange is { } v0 && r.FrameRange is { } f0 && v0.First <= f0.Last && f0.First <= v0.Last)
             throw new ArgumentException($"--validation-range {v0} overlaps --frame-range {f0}: validation frames must never be trained on.");

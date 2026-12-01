@@ -1698,6 +1698,7 @@ gate_52() {   # b2-recheck (brick 52: B2 re-checked at matched precision, pre-re
   test_gate 52-b2-recheck || return 1
   dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
   local s1 s2="" want verdict pieces
+  local t52="$LOG_DIR/b2-scope"
   [[ -n "$(recorded_block b2-step1)" && -n "$(recorded_block b2-step1-reported)" ]] \
     || { echo ">> docs/RESULTS.md needs the b2-step1 and b2-step1-reported blocks"; return 1; }
   # Every M1, M2, mean and bar, and each step's verdict, recomputed from its block by the pre-registered rule.
@@ -1719,7 +1720,17 @@ gate_52() {   # b2-recheck (brick 52: B2 re-checked at matched precision, pre-re
   pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1 }')"
   local wanted=unet=residual; [[ "$want" == adopted ]] && wanted=unet=n2v2
   [[ "$pieces" == "$wanted" ]] || { echo ">> brick 52 is '$want', so the default U-Net must be '$wanted', not '$pieces'"; return 1; }
-  echo ">> $s1; ${s2:-step 2 not run}; brick 52: $verdict; the default: $pieces"
+  # The default's scope is single-frame training: 3-frame training keeps the residual U-Net and refuses N2V2's in plain words.
+  local code msg
+  dotnet "$CLI_DLL" synth --out "$t52/seq" --count 2 --size 48 --sequence 5 --seed 52 >/dev/null || return 1
+  dotnet "$CLI_DLL" train --data "$t52/seq" --frames 3 --out "$t52/f3.bin" --epochs 1 --steps 1 --batch 2 --patch 32 >/dev/null || return 1
+  dotnet "$CLI_DLL" info --weights "$t52/f3.bin" | grep -q "no residual" && { echo ">> 3-frame training must keep the residual U-Net"; return 1; }
+  for args in "--n2v2-unet" "--unet n2v2" "--route off --arch unet --n2v2-unet"; do
+    code=0; msg="$(dotnet "$CLI_DLL" train --data "$t52/seq" --frames 3 $args --out "$t52/x.bin" --epochs 1 --steps 1 2>&1)" || code=$?
+    [[ $code -eq 2 ]] && grep -q "is for single-frame training" <<<"$msg" \
+      || { echo ">> train --frames 3 $args must be refused (exit 2) as single-frame only, got $code: $msg"; return 1; }
+  done
+  echo ">> $s1; ${s2:-step 2 not run}; brick 52: $verdict; the default: $pieces (single-frame); --frames 3 keeps the residual U-Net and refuses N2V2's"
   # With the data and the runs: the blocks reproduce from runs/b52, and B2's seed-2026 MreB validation sweep rescores
   # to the same bits (the fast spot check; the pits' sweeps take minutes each).
   local need w=runs/b47/s2026/B2/dora_deepbacs-mreb.bin t="$LOG_DIR/b2-recheck" target
@@ -1928,6 +1939,7 @@ MUTATIONS=(
   '52|docs/RESULTS.md|2028  B2      576    268931  0.745280  0.750381  0.045568  0.747822  0.684422|2028  B2      576    268931  0.745280  0.750381  0.045568  0.747822  0.694422'
   '52|tools/experiments/b2_check.awk|floor = r6(MM2["B0"] - 0.02)|floor = r6(MM2["B0"] - 0.0)'
   '52|src/DoraBio.Core/Pipeline.cs|bool n2v2Unet = r.N2v2Unet ?? (n2vMode && frames == 1 && Recipes.DefaultN2vUNet == "n2v2");|bool n2v2Unet = r.N2v2Unet ?? false;'
+  '52|src/DoraBio.Core/Pipeline.cs|if (r.N2v2Unet == true && frames != 1)|if (r.N2v2Unet == true && frames > 3)'
 )
 
 self_test() {

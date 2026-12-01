@@ -33,8 +33,9 @@ public static class Program
                    [--mask-ratio 0.02]    (Noise2Void: fraction of pixels hidden per patch)
                    [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
                    [--unet residual|n2v2 | --n2v2-unet]  (N2V2's U-Net: no residual, no top skip; with routing, the
-                    independent-noise network only, and routed Noise2Void's default since brick 52; --unet residual
-                    trains the earlier U-Net. Neither option turns routing off)
+                    independent-noise network only. The default for single-frame routed Noise2Void since brick 52;
+                    3-frame training keeps the residual U-Net and refuses n2v2. --unet residual trains the earlier
+                    U-Net. Neither option turns routing off)
                    [--naf] [--steps-independent N]  (NAF blocks in the U-Net, brick 49; with routing the independent-noise
                     network only, and N sets its steps per epoch while the correlated one keeps --steps; routing stays on)
                    [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
@@ -88,7 +89,8 @@ public static class Program
                     for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
-                   |   info --default-n2v-pieces   (bricks 47-49's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D blocks=conv|naf)
+                   |   info --default-n2v-pieces   (bricks 47-52's defaults: unet=residual|n2v2 (for single-frame training; --frames 3
+                                  keeps the residual U-Net) replacement=neighbour|median ema=off|D blocks=conv|naf)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
