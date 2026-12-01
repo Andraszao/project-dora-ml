@@ -54,6 +54,7 @@ internal static class Bricks
     public const string N2v2Pieces = "46-n2v2-pieces";         // N2V2's pieces: median replacement, the U-Net without residual and top skip
     public const string N2v2Ablation = "47-n2v2-ablation";     // quality pass: N2V2's pieces against the routed default, three seeds
     public const string Ema = "48-ema";                         // quality pass: a bias-corrected weight average (EMA), three seeds
+    public const string NafBlocks = "49-naf-blocks";           // NAFNet-style blocks in the U-Net: kernels, graph, exact tiling, format 7
 }
 
 [Trait(Bricks.Trait, Bricks.Scaffold)]
@@ -63,7 +64,7 @@ public class BrickWiringTests
         [Bricks.Scaffold, Bricks.Nn, Bricks.Data, Bricks.IO, Bricks.Inference, Bricks.Training, Bricks.Fmd, Bricks.FmdEval,
          Bricks.NoiseDiagnostic, Bricks.StructuredMask, Bricks.Vst, Bricks.Calibration,
          Bricks.PoolUpsample, Bricks.UNet, Bricks.UNetTiling, Bricks.ArchEval,
-         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot, Bricks.PosteriorBlend, Bricks.N2v2Pieces, Bricks.N2v2Ablation, Bricks.Ema];
+         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot, Bricks.PosteriorBlend, Bricks.N2v2Pieces, Bricks.N2v2Ablation, Bricks.Ema, Bricks.NafBlocks];
 
     /// <summary>An untagged test would silently run in no gate, so treat a missing or unknown brick as a build error.</summary>
     [Xunit.Fact]

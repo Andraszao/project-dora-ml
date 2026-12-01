@@ -176,6 +176,18 @@ public sealed record TrainRequest
     /// </summary>
     public double? Ema { get; init; }
 
+    /// <summary>
+    /// NAF blocks (brick 49) in the U-Net: with routing, the independent-noise network; without, the network must be a U-Net.
+    /// Null: <see cref="Recipes.DefaultN2vBlocks"/> in routed Noise2Void. Not a recipe option, so routing stays on.
+    /// </summary>
+    public bool? Naf { get; init; }
+
+    /// <summary>
+    /// Routed training only: steps per epoch for the independent-noise network alone (brick 49), so its budget can be matched
+    /// on CPU time while the correlated-noise network keeps <see cref="Steps"/>. Not a recipe option.
+    /// </summary>
+    public int? StepsIndependent { get; init; }
+
     /// <summary>Learning rate (default 1e-3).</summary>
     public double? LearningRate { get; init; }
 

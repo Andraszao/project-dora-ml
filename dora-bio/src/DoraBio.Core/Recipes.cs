@@ -47,11 +47,17 @@ public static class Recipes
     public static readonly float? DefaultEma = null;
 
     /// <summary>
-    /// Bricks 47 and 48's defaults, as <c>info --default-n2v-pieces</c> prints them: "unet=… replacement=… ema=…" (ema "off"
-    /// or the decay).
+    /// <c>train --mode n2v</c>'s default blocks in the independent-noise U-Net (brick 50 decides; gate 50 checks it): "conv",
+    /// two 3 × 3 convolutions per level, or "naf", one NAF block per level (brick 49).
+    /// </summary>
+    public static readonly string DefaultN2vBlocks = "conv";
+
+    /// <summary>
+    /// Bricks 47, 48 and 50's defaults, as <c>info --default-n2v-pieces</c> prints them: "unet=… replacement=… ema=… blocks=…"
+    /// (ema "off" or the decay).
     /// </summary>
     public static string DescribeN2vPieces() =>
-        $"unet={DefaultN2vUNet} replacement={DefaultReplacement} ema={(DefaultEma is { } d ? d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "off")}";
+        $"unet={DefaultN2vUNet} replacement={DefaultReplacement} ema={(DefaultEma is { } d ? d.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "off")} blocks={DefaultN2vBlocks}";
 
     /// <summary>What <see cref="DefaultN2vRoute"/> trains, as <c>info --default-n2v-route</c> prints it.</summary>
     public static string DescribeN2vRoute() => DefaultN2vRoute == "auto"

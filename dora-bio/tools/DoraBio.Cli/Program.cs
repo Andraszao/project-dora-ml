@@ -34,6 +34,8 @@ public static class Program
                    [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
                    [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
                     network only. Neither option turns routing off)
+                   [--naf] [--steps-independent N]  (NAF blocks in the U-Net, brick 49; with routing the independent-noise
+                    network only, and N sets its steps per epoch while the correlated one keeps --steps; routing stays on)
                    [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
                     validated, checkpointed and saved on the average; both routed networks; routing stays on)
                    [--route auto|off] [--out-correlated FILE.bin]  (Noise2Void default since Q20: route each image by the noise
@@ -77,12 +79,15 @@ public static class Program
           eval     --weights WEIGHTS.bin --data DIR
                    Per-image PSNR/SSIM of noisy, bilateral and DORA against clean (needs clean images).
           info     --weights WEIGHTS.bin   |   info --default-arch   (prints dilated or unet)
+          step-time [--naf] [--n2v2-unet] [--runs 5] [--batch 16] [--patch 64] [--frame 512]
+                   (median time of one Noise2Void training step of the routed default's U-Net, or its NAF/N2V2 variant, on
+                    synthetic patches, and of denoising one frame: brick 50's equal-CPU-time budget)
           init     --out WEIGHTS.bin [--seed 1234] [--n2v2-unet]
                    (the untrained independent-noise U-Net exactly as routed Noise2Void training starts it for that seed;
                     for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
-                   |   info --default-n2v-pieces   (bricks 47-48's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D)
+                   |   info --default-n2v-pieces   (bricks 47-49's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D blocks=conv|naf)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
@@ -206,6 +211,7 @@ public static class Program
                 "eval" => Eval(options),
                 "info" => Info(options),
                 "init" => Init(options),
+                "step-time" => StepTime(options),
                 "fmd-check" => FmdCheck(options),
                 "ext-check" => ExtCheck(options),
                 "stack-check" => StackCheck(options),
@@ -337,6 +343,8 @@ public static class Program
             Replacement = o.StringOrNull("replacement"),
             Ema = o.DoubleOrNull("ema"),
             N2v2Unet = o.Has("n2v2-unet") ? true : null,
+            Naf = o.Has("naf") ? true : null,
+            StepsIndependent = o.IntOrNull("steps-independent"),
             LearningRate = o.DoubleOrNull("lr"),
             Seed = o.IntOrNull("seed"),
             Patience = o.IntOrNull("patience"),
@@ -1521,6 +1529,24 @@ public static class Program
         return 0;
     }
 
+    /// <summary>
+    /// <c>step-time</c> (brick 49): the median wall time of one Noise2Void training step of the independent-noise U-Net as
+    /// routed training builds it (with <c>--naf</c> / <c>--n2v2-unet</c> as given), via <see cref="PerformanceBench.TrainStep"/>,
+    /// and of denoising one synthetic frame. Brick 50 fixes its step budgets from these before any run.
+    /// </summary>
+    private static int StepTime(Options o)
+    {
+        int runs = o.Int("runs", 5), batch = o.Int("batch", 16), patch = o.Int("patch", 64), frame = o.Int("frame", 512);
+        if (runs < 1 || batch < 1 || patch < 16 || frame < 16) throw new ArgumentException("--runs, --batch, --patch and --frame must be positive (patch and frame at least 16).");
+        var net = RoutedNoise2Void.Untrained(1, o.Has("n2v2-unet"), o.Has("naf"));
+        var step = PerformanceBench.TrainStep(net, TrainingMode.Noise2Void, batch, patch, runs);
+        var denoise = PerformanceBench.Denoise(net, frame, Math.Max(1, runs / 2));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{net.Config}: train step {step.MedianSeconds * 1000:F2} ms median (min {step.MinSeconds * 1000:F2}, {runs} runs, batch {batch} @ {patch}px); " +
+            $"denoise {frame}x{frame} {denoise.MedianSeconds:F3} s median ({denoise.Runs} runs)"));
+        return 0;
+    }
+
     /// <summary>Shortens <paramref name="s"/> to <paramref name="n"/> characters, keeping the end (file names differ at the end).</summary>
     private static string Truncate(string s, int n) => s.Length <= n ? s : "…" + s[^(n - 1)..];
 
@@ -1557,11 +1583,11 @@ public static class Program
         "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
-        "fmd-levels", "footprint", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "noise-readout", "noise-threshold",
+        "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "struct", "subset", "tau", "threshold", "tile",
+        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "struct", "subset", "tau", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 

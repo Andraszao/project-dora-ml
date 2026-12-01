@@ -169,7 +169,7 @@ public class EmaTests
         Assert.False(new TrainRequest { Out = "w.bin", Ema = 0.99 }.ChoosesRecipe);
         Assert.DoesNotContain("ema", Recipes.RecipeOptions);
         Assert.Null(Recipes.DefaultEma);
-        Assert.EndsWith(" ema=off", Recipes.DescribeN2vPieces());
+        Assert.Equal("ema=off", Recipes.DescribeN2vPieces().Split(' ')[2]);   // the third field; brick 49 added a fourth
 
         var images = SyntheticFluorescence.GenerateDataset(5, 64, 4).Select(p => new ImagePair(p.Normalize().Pair.Noisy, null, p.GroupId, p.Name)).ToList();
         string dir = TestUtil.TempDirectory();

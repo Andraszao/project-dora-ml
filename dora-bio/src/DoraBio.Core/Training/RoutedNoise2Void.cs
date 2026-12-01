@@ -41,12 +41,19 @@ public static class RoutedNoise2Void
     /// <param name="baseConfig">Budget, batch, patch, learning rate, masking and seed.</param>
     /// <param name="inputFrames">1, or 3 for the spatiotemporal blind spot on a time-lapse (brick 39).</param>
     /// <param name="n2v2UNet">N2V2's U-Net (brick 46, <see cref="NetConfig.N2v2"/>): no residual, no top skip. Single-frame only.</param>
-    public static RoutedRecipe Independent(TrainerConfig baseConfig, int inputFrames = 1, bool n2v2UNet = false)
+    /// <param name="naf">NAF blocks (brick 49, <see cref="NetConfig.NafUNet"/>) in place of the convolutions. Single-frame only.</param>
+    /// <param name="steps">Steps per epoch for this network alone (brick 49's <c>--steps-independent</c>); null: the base config's.</param>
+    public static RoutedRecipe Independent(TrainerConfig baseConfig, int inputFrames = 1, bool n2v2UNet = false, bool naf = false, int? steps = null)
     {
-        if (n2v2UNet && inputFrames != 1) throw new ArgumentException("N2V2's U-Net is for single frames.", nameof(n2v2UNet));
-        var unet = NetConfig.UNet(16, 2) with { InputFrames = inputFrames };
+        if ((n2v2UNet || naf) && inputFrames != 1) throw new ArgumentException("N2V2's U-Net and NAF blocks are for single frames.", nameof(inputFrames));
+        if (steps is < 1) throw new ArgumentOutOfRangeException(nameof(steps));
+        var unet = naf ? NetConfig.NafUNet(16, 2) : NetConfig.UNet(16, 2) with { InputFrames = inputFrames };
         return new(NoiseKind.Independent, n2v2UNet ? NetConfig.N2v2(unet) : unet,
-            baseConfig with { Mode = TrainingMode.Noise2Void, Selection = ValidationSignal.Loss, EarlyStopPatience = int.MaxValue, KeepLastEpoch = true },
+            baseConfig with
+            {
+                Mode = TrainingMode.Noise2Void, Selection = ValidationSignal.Loss, EarlyStopPatience = int.MaxValue, KeepLastEpoch = true,
+                StepsPerEpoch = steps ?? baseConfig.StepsPerEpoch,
+            },
             null);
     }
 
@@ -57,9 +64,10 @@ public static class RoutedNoise2Void
     /// </summary>
     /// <param name="seed">The training seed (<see cref="TrainerConfig.Seed"/>).</param>
     /// <param name="n2v2UNet">N2V2's U-Net (no residual, no top skip) instead of the default.</param>
-    public static DenoisingNet Untrained(int seed, bool n2v2UNet = false)
+    /// <param name="naf">NAF blocks (brick 49).</param>
+    public static DenoisingNet Untrained(int seed, bool n2v2UNet = false, bool naf = false)
     {
-        var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet);
+        var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet, naf);
         return DenoisingNet.Create(recipe.Network, recipe.Trainer.Seed);
     }
 
@@ -133,10 +141,14 @@ public static class RoutedNoise2Void
     /// N2V2's U-Net for the independent-image network (brick 46). The correlated-image network is the dilated stack, which
     /// has no skip to remove, and keeps its residual. <paramref name="baseConfig"/>'s blind-spot replacement reaches both.
     /// </param>
+    /// <param name="naf">NAF blocks in the independent-image U-Net (brick 49).</param>
+    /// <param name="independentSteps">Steps per epoch for the independent-image network alone (brick 49); the correlated one keeps
+    /// <paramref name="baseConfig"/>'s.</param>
     /// <exception cref="ArgumentException">No images.</exception>
     public static List<RoutedNetwork> Train(IReadOnlyList<ImagePair> images, TrainerConfig baseConfig, string outPath, string description,
         string? journalPath = null, Action<NoiseKind, EpochReport>? onEpoch = null, string? correlatedPath = null, IReadOnlyList<bool?>? verdicts = null,
-        int minimumImages = MinimumImages, Action<string>? onNotice = null, CancellationToken cancellation = default, bool n2v2UNet = false)
+        int minimumImages = MinimumImages, Action<string>? onNotice = null, CancellationToken cancellation = default, bool n2v2UNet = false,
+        bool naf = false, int? independentSteps = null)
     {
         if (images.Count == 0) throw new ArgumentException("No training images.", nameof(images));
         int frames = images[0].FrameCount;   // 3 for a time-lapse trained with the spatiotemporal blind spot
@@ -146,7 +158,7 @@ public static class RoutedNoise2Void
         if (note is not null) onNotice?.Invoke(note);
         bool mixed = independent.Count > 0 && correlated.Count > 0;
         var trained = new List<RoutedNetwork>();
-        foreach (var (recipe, part) in new[] { (Independent(baseConfig, frames, n2v2UNet), independent), (Correlated(baseConfig, frames), correlated) })
+        foreach (var (recipe, part) in new[] { (Independent(baseConfig, frames, n2v2UNet, naf, independentSteps), independent), (Correlated(baseConfig, frames), correlated) })
         {
             if (part.Count == 0) continue;
             if (cancellation.IsCancellationRequested && trained.Count > 0) break;   // the first network kept what it had; don't start the second
@@ -154,7 +166,9 @@ public static class RoutedNoise2Void
             var data = recipe.Footprint is null ? part : StructuredMasking.Assign(part, StructuredMaskMode.Always, recipe.Footprint);
             string kind = (recipe.Kind == NoiseKind.Independent
                 ? "routed (Q20): images whose noise check says independent; U-Net under Q2's rule C"
+                  + (recipe.Network.IsNaf ? " with NAF blocks" : "")
                   + (recipe.Network.PredictsSignal ? " (N2V2's: no residual, no top skip)" : "")
+                  + (independentSteps is { } s ? $", {s} steps per epoch" : "")
                 : $"routed (Q20): images whose noise check says correlated; structured blind spots ({recipe.Footprint})")
                 + (recipe.Trainer.Replacement == BlindSpotReplacement.Median ? "; median blind-spot replacement (N2V2)" : "");
             var net = DenoisingNet.Create(recipe.Network, recipe.Trainer.Seed);   // for the U-Net, what Untrained gives

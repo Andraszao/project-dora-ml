@@ -13,6 +13,20 @@ public enum NetArchitecture
     UNet,
 }
 
+/// <summary>What a U-Net's levels are built from (brick 49).</summary>
+public enum NetBlocks
+{
+    /// <summary>Two 3 × 3 convolutions with ReLU per level: every U-Net before brick 49.</summary>
+    Conv,
+
+    /// <summary>
+    /// One NAFNet-style block per level (Chen et al. 2022; DenoisingNet.Naf.cs): LayerNorm over channels, 1 × 1, 3 × 3
+    /// depthwise, SimpleGate, local channel attention, then a gated feed-forward half, each half added back with a
+    /// learned per-channel scale that starts at 0.
+    /// </summary>
+    Naf,
+}
+
 /// <summary>What a network is told about each frame besides its pixels.</summary>
 public enum NetConditioning
 {
@@ -113,6 +127,21 @@ public sealed record NetConfig(int Features, int[] Dilations)
     /// </summary>
     public bool TopSkip { get; init; } = true;
 
+    /// <summary>U-Net only: two convolutions per level (the default) or one NAF block per level (brick 49).</summary>
+    public NetBlocks Blocks { get; init; }
+
+    /// <summary>True for a NAF U-Net (<see cref="NetBlocks.Naf"/>).</summary>
+    public bool IsNaf => Blocks == NetBlocks.Naf;
+
+    /// <summary>A NAF U-Net (brick 49) with <paramref name="features"/> channels at full resolution and <paramref name="depth"/> levels below it.</summary>
+    public static NetConfig NafUNet(int features = 16, int depth = 2) => UNet(features, depth) with { Blocks = NetBlocks.Naf };
+
+    /// <summary>
+    /// The radius, in that level's pixels, of a NAF block's local channel attention at <paramref name="level"/>: 7, 3, then 2
+    /// (windows 15, 7, 5; pre-registered for bricks 49–50), so the attention adds 7, 6 and 8 full-resolution pixels.
+    /// </summary>
+    public static int NafAttentionRadius(int level) => level switch { 0 => 7, 1 => 3, _ => 2 };
+
     /// <summary>
     /// N2V2's two architectural changes (brick 46) on a U-Net: no global residual (<see cref="NetResidualBase.None"/>)
     /// and no top skip (<see cref="TopSkip"/> false). DORA's U-Net already pools by averaging, a blurred pool, so N2V2's
@@ -153,6 +182,15 @@ public sealed record NetConfig(int Features, int[] Dilations)
         get
         {
             if (Architecture != NetArchitecture.UNet) return Dilations.Sum();
+            if (IsNaf)
+            {
+                // Per block at level l: the 3 × 3 depthwise (one level pixel) and the attention window (its radius), each
+                // 2ˡ full-resolution pixels per level pixel; per level below the bottleneck, an encoder and a decoder
+                // block, the pool and the upsample; then the bottleneck's block and the final 3 × 3 convolution.
+                int n = 1;
+                for (int l = 0; l < Depth; l++) n += 2 * (1 + NafAttentionRadius(l)) * (1 << l) + (1 << l) + (1 << l);
+                return n + (1 + NafAttentionRadius(Depth)) * (1 << Depth);
+            }
             int r = 1;   // the final full-resolution convolution
             for (int l = 0; l < Depth; l++) r += (2 + 2) * (1 << l) + (1 << l) + (1 << l);   // encoder + decoder convs, pool, upsample
             return r + 2 * (1 << Depth);                                                       // the bottleneck's two convs
@@ -183,6 +221,9 @@ public sealed record NetConfig(int Features, int[] Dilations)
             throw new ArgumentException("A network without the residual must be single-frame and unconditioned.", nameof(ResidualBase));
         if (!TopSkip && Architecture != NetArchitecture.UNet)
             throw new ArgumentException("Only a U-Net has a top skip to remove.", nameof(TopSkip));
+        if (!Enum.IsDefined(Blocks)) throw new ArgumentOutOfRangeException(nameof(Blocks));
+        if (IsNaf && (Architecture != NetArchitecture.UNet || InputFrames != 1 || IsConditioned))
+            throw new ArgumentException("NAF blocks are for single-frame, unconditioned U-Nets.", nameof(Blocks));
         if (Architecture == NetArchitecture.UNet)
         {
             if (Depth is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(Depth), "U-Net depth must be 1 to 4.");
@@ -194,7 +235,10 @@ public sealed record NetConfig(int Features, int[] Dilations)
     }
 
     /// <summary>Human-readable summary, e.g. "7 conv layers × 24 features, dilations [1,2,4,8,4,2,1], receptive field 45px".</summary>
-    public override string ToString() => (Architecture == NetArchitecture.UNet
+    public override string ToString() => (IsNaf
+        ? $"NAF U-Net, depth {Depth}, {string.Join("→", Enumerable.Range(0, Depth + 1).Select(l => Features << l))} features, " +
+          $"one NAFNet block per level, receptive field up to {2 * ReceptiveRadius + 1}px"
+        : Architecture == NetArchitecture.UNet
         ? $"U-Net, depth {Depth}, {string.Join("→", Enumerable.Range(0, Depth + 1).Select(l => Features << l))} features, " +
           $"{LayerCount} conv layers, receptive field up to {2 * ReceptiveRadius + 1}px"
         : $"{LayerCount} conv layers × {Features} features, dilations [{string.Join(",", Dilations)}], receptive field {2 * ReceptiveRadius + 1}px")
@@ -211,7 +255,7 @@ public sealed record NetConfig(int Features, int[] Dilations)
     public bool Equals(NetConfig? other) =>
         other is not null && Architecture == other.Architecture && Features == other.Features && Depth == other.Depth
         && Conditioning == other.Conditioning && InputFrames == other.InputFrames && ResidualBase == other.ResidualBase
-        && TopSkip == other.TopSkip && Dilations.AsSpan().SequenceEqual(other.Dilations);
+        && TopSkip == other.TopSkip && Blocks == other.Blocks && Dilations.AsSpan().SequenceEqual(other.Dilations);
 
     /// <summary>Content-based hash, consistent with <see cref="Equals(NetConfig?)"/>.</summary>
     public override int GetHashCode()
@@ -224,6 +268,7 @@ public sealed record NetConfig(int Features, int[] Dilations)
         hash.Add(InputFrames);
         hash.Add(ResidualBase);
         hash.Add(TopSkip);
+        hash.Add(Blocks);
         foreach (int d in Dilations) hash.Add(d);
         return hash.ToHashCode();
     }
@@ -289,7 +334,9 @@ public sealed partial class DenoisingNet
         config.Validate();
         Config = config;
 
-        var shapes = config.Architecture == NetArchitecture.UNet ? UNetLayerShapes(config) : DilatedLayerShapes(config);
+        // A NAF U-Net's only convolution is its final 3 × 3 one; its blocks are laid out after it (SetUpNaf).
+        var shapes = config.IsNaf ? [(config.Features, 1, 1)]
+            : config.Architecture == NetArchitecture.UNet ? UNetLayerShapes(config) : DilatedLayerShapes(config);
         int offset = 0;
         _layers = new ConvLayer[shapes.Count];
         for (int i = 0; i < shapes.Count; i++)
@@ -298,6 +345,7 @@ public sealed partial class DenoisingNet
             offset += _layers[i].ParameterCount;
         }
         offset += SetUpConditioning(offset);
+        offset += SetUpNaf(offset);
 
         if (parameters is not null && parameters.Length != offset)
             throw new ArgumentException($"Architecture needs {offset} parameters but {parameters.Length} were given.");
@@ -330,6 +378,7 @@ public sealed partial class DenoisingNet
                 net.Parameters[layer.WeightOffset + k] = (rng.NextSingle() * 2f - 1f) * bound;
         }
         net.InitializeConditioning(rng);   // after the convolutions, so they match a plain network with the same seed
+        net.InitializeNaf(rng);
         return net;
     }
 
@@ -538,6 +587,7 @@ public sealed partial class DenoisingNet
     private Span<float> Forward(ReadOnlySpan<float> input, int height, int width, Workspace ws, float condition)
     {
         ws.Active = ActiveParameters(condition, ws);
+        if (Config.IsNaf) return ForwardNaf(input, height, width, ws);
         if (Config.Architecture == NetArchitecture.UNet) return ForwardUNet(input, height, width, ws);
         ws.Ensure(height, width);
         int plane = height * width;
@@ -566,6 +616,7 @@ public sealed partial class DenoisingNet
     /// </remarks>
     private void Backward(int height, int width, ReadOnlySpan<float> gradResidual, Span<float> gradients, Workspace ws)
     {
+        if (Config.IsNaf) { BackwardNaf(height, width, gradResidual, gradients, ws); return; }
         if (Config.Architecture == NetArchitecture.UNet) { BackwardUNet(height, width, gradResidual, gradients, ws); return; }
         int plane = height * width;
         float[] gradOut = ws.GradA, gradIn = ws.GradB;
@@ -706,6 +757,7 @@ public sealed partial class DenoisingNet
         /// <summary>Grows the buffers if this image is larger than any seen before; otherwise does nothing.</summary>
         internal void Ensure(int height, int width)
         {
+            if (_net.Config.IsNaf) { EnsureNaf(height, width); return; }
             if (_net.Config.Architecture == NetArchitecture.UNet) { EnsureUNet(height, width); return; }
             int pixels = height * width;
             int padded = _net._layers.Max(l => l.PaddedLength(height, width));

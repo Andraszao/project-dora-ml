@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -77,6 +77,7 @@ CHECKS=(
   "N2V2's pieces (pre-registered, 5f18f10): without the residual the output is the network's own in Predict, tiling, the denoiser, the trainer's loss and Adapt to sample, with finite-difference gradients; without the top skip e₀ feeds only the pool; format 6 round-trips and formats 2-5 are unchanged; median replacement reads only pixels no blind spot hides, from the original patch, whatever the order, and the neighbour rule draws as before; both options train from the CLI with routing on, and the misuses are refused"
   "N2V2's ablation (pre-registered, 5f18f10): the recorded selection follows the rule from its block (means, guards, the chosen arm), the test block's bars and verdict follow its numbers, B0's test means are part B's, train --mode n2v's defaults follow the verdict; init writes the network routed training starts from; with data + runs/b47 every block reproduces and spot checks rescore to the same bits"
   "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: E0) follows the rule from its block, the test splits stay unused, and train --mode n2v's default follows (ema=off); with data + runs/b48 the blocks reproduce and spot checks rescore to the same bits"
+  "NAF blocks (pre-registered, 0a27f6b): finite-difference gradients through whole NAF U-Nets (N2V2 options, unaligned), blocked pointwise and depthwise = reference bit for bit, the box mean = a 2-D loop to rounding and its backward its adjoint, LayerNorm per pixel, tiled = whole frame bit for bit, nothing outside the receptive radius reaches a pixel, identity at the start, format 7; --naf, --steps-independent and step-time from the CLI, the misuses refused, the default blocks conv"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1539,6 +1540,34 @@ gate_48() {   # ema (brick 48: a bias-corrected weight average, pre-registered i
   echo ">> brick 48's blocks reproduce, and E2@0.99's spot checks rescore to the same bits"
 }
 
+gate_49() {   # naf-blocks (brick 49: NAFNet-style blocks in the U-Net, pre-registered in PATHWAY.md, 0a27f6b)
+  test_gate 49-naf-blocks || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/naf" code info first
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 4 --size 64 --seed 5 >/dev/null || return 1
+  first="$(ls "$t/data/noisy/"*.tif | head -1)"
+  # --naf with routing: the independent-noise U-Net gets NAF blocks (format 7) and its own step count; it denoises.
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --naf --steps-independent 3 --out "$t/naf.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  info="$(dotnet "$CLI_DLL" info --weights "$t/naf.bin")" || return 1
+  grep -q "NAF U-Net, depth 2" <<<"$info" || { echo ">> --naf didn't give the independent-noise network NAF blocks:"; echo "$info"; return 1; }
+  grep -q "with NAF blocks, 3 steps per epoch" <<<"$info" || { echo ">> the provenance doesn't record the NAF blocks and their steps"; return 1; }
+  [[ "$(od -An -tu2 -j8 -N2 "$t/naf.bin" | tr -d ' ')" == 7 ]] || { echo ">> a NAF U-Net must be written as weights format 7"; return 1; }
+  dotnet "$CLI_DLL" denoise --weights "$t/naf.bin" --in "$first" --out "$t/naf.tif" >/dev/null || return 1
+  # The budget tool names the network it timed and reports both timings.
+  dotnet "$CLI_DLL" step-time --naf --runs 1 --batch 2 --patch 32 --frame 64 | grep -qE "^NAF U-Net.*: train step [0-9.]+ ms median.*denoise 64x64 [0-9.]+ s median" \
+    || { echo ">> step-time --naf doesn't report the NAF U-Net's step and denoise times"; return 1; }
+  # Refused: NAF blocks on the dilated network, --steps-independent without routing or below 1.
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch dilated --naf --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --naf on the dilated network must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch unet --steps-independent 3 --out "$t/y.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --steps-independent without routing must be refused: exit 2, got $code"; return 1; }
+  code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --steps-independent 0 --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+  [[ $code -eq 2 ]] || { echo ">> --steps-independent 0 must be refused: exit 2, got $code"; return 1; }
+  # Until brick 50 decides, the default U-Net keeps its convolutions.
+  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')" == "blocks=conv" ]] || { echo ">> the default blocks must stay conv until brick 50"; return 1; }
+  echo ">> --naf trains routed with its own steps (format 7) and denoises; step-time reports; the misuses exit 2; default blocks conv"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1689,7 +1718,7 @@ MUTATIONS=(
   '47|tools/experiments/n2v2_test_check.awk|c[2] = fid[arm, 5] - fid["B0", 5] >= -2.0 - 1e-9|c[2] = fid[arm, 5] - fid["B0", 5] >= -4.0 - 1e-9'
   '47|tools/experiments/n2v2_check.awk|mean[s, arm] - mean[s, "B0"] < -0.10 - 1e-9) ok = 0|mean[s, arm] - mean[s, "B0"] < -5.0) ok = 0'
   '47|tools/DoraBio.Cli/Program.cs|        bool n2v2 = o.Has("n2v2-unet");|        bool n2v2 = false;'
-  '47|src/DoraBio.Core/Training/RoutedNoise2Void.cs|var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet);|var recipe = Independent(new TrainerConfig { Seed = seed + 1 }, 1, n2v2UNet);'
+  '47|src/DoraBio.Core/Training/RoutedNoise2Void.cs|var recipe = Independent(new TrainerConfig { Seed = seed }, 1, n2v2UNet, naf);|var recipe = Independent(new TrainerConfig { Seed = seed + 1 }, 1, n2v2UNet, naf);'
   '48|src/DoraBio.Core/Training/WeightAverage.cs|float scale = (float)(1.0 / (1.0 - Math.Pow(Decay, Steps)));|float scale = 1f;'
   '48|src/DoraBio.Core/Training/Trainer.cs|                average?.Update(_net.Parameters);|'
   '48|src/DoraBio.Core/Training/Trainer.cs|            if (average is not null && epoch > 1) Array.Copy(live!, _net.Parameters, live!.Length);   // back to the live weights|'
@@ -1698,6 +1727,13 @@ MUTATIONS=(
   '48|docs/RESULTS.md|<!-- ema-verdict: not-adopted -->|<!-- ema-verdict: adopted-0.99 -->'
   '48|docs/RESULTS.md|26.7684  0.7778|26.8684  0.7778'
   '48|tools/experiments/ema_check.awk|if (fid[a, 7] - fid["E0", 7] < -1e-9) ok = 0|if (fid[a, 7] - fid["E0", 7] < -2.0) ok = 0'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|(Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 1) *|(Math.Min(height - 1, y + radius) - Math.Max(0, y - radius) + 2) *'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|dx[i] += rstd[i] * (dy[i] * g - meanD[i] - xh[i] * meanDx[i]);|dx[i] += rstd[i] * (dy[i] * g - xh[i] * meanDx[i]);'
+  '49|src/DoraBio.Core/Nn/NafKernels.cs|acc += new Vector<float>(w[ky * 3 + kx]) * new Vector<float>(src.Slice(kx, lanes));|acc += new Vector<float>(w[kx * 3 + ky]) * new Vector<float>(src.Slice(kx, lanes));'
+  '49|src/DoraBio.Core/Nn/DenoisingNet.cs|public static int NafAttentionRadius(int level) => level switch { 0 => 7, 1 => 3, _ => 2 };|public static int NafAttentionRadius(int level) => level switch { 0 => 8, 1 => 3, _ => 2 };'
+  '49|src/DoraBio.Core/IO/WeightsFile.cs|: net.Config.IsNaf ? NafFormat|: false ? NafFormat'
+  '49|src/DoraBio.Core/Nn/DenoisingNet.Naf.cs|            if (HasSkip(l)) Simd.Axpy(1f, gStacked[(Channels(l + 1) * plane)..], ws.Naf[l].GradOut.AsSpan(0, Channels(l) * plane));|'
+  '49|tools/DoraBio.Cli/Program.cs|            Naf = o.Has("naf") ? true : null,|            Naf = null,'
 )
 
 self_test() {
