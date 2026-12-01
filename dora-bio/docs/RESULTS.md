@@ -2327,6 +2327,89 @@ chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothi
   data and runs, reproduces the routing and validation blocks, finds each arm's step count in its weights' provenance,
   and rescores N2's seed-2026 MreB validation scores and fidelity to the same bits.
 
+## B2 re-checked at matched precision (bricks 51–52)
+
+Pre-registered in PATHWAY.md (`6902b95`) before any of its code existed; brick 51's spot curves (`3965277`, after a full
+green run) and brick 52's harness (`6597826`) were pushed before anything was measured. Reproduce:
+`tools/experiments/b2_recheck.sh step1`, then `step2`. **Question:** brick 47's B2 (`--n2v2-unet`), and N1, N2 and E2 after
+it, gained PSNR and spot precision on MreB but missed the fixed-threshold recall bound. Is that recall loss real, or the
+fixed threshold rewarding the noise B0 leaves behind? On MreB's validation images, the unprocessed noisy input finds
+52–54% of the spots at 7–10% precision, more than B0's 41–43%. **Measures** (brick 51): M1 is F1 at today's threshold;
+M2 is recall net of chance (detections moved on a torus) at B0's own precision. **Disclosed in advance:** the measure
+changed after those failures, so only B2 is re-examined, step 1 is read on validation, and step 2 is a blind test on
+the BioSR+ pits, whose spot fidelity hadn't been measured. B2 is adopted directly if both steps pass (owner,
+2026-12-01).
+
+**Step 1, MreB validation** (each run's held-out images; the bars):
+
+<!-- b2-step1 -->
+```text
+brick 52 step 1: MreB validation (each run's held-out images), spot curves from `fidelity --sweep` (brick 51)
+P = precision, NR = net recall (recall minus chance recall) at each threshold k; the reference's spots fixed at k = 5
+    k   B0/2026 P  B0/2026 NR   B2/2026 P  B2/2026 NR   B0/2027 P  B0/2027 NR   B2/2027 P  B2/2027 NR   B0/2028 P  B0/2028 NR   B2/2028 P  B2/2028 NR
+  2.0    0.155196    0.367948    0.605830    0.388435    0.297250    0.395793    0.586808    0.385994    0.156846    0.370319    0.629822    0.359373
+  2.5    0.211606    0.382581    0.612785    0.385710    0.350561    0.398263    0.593019    0.382091    0.229236    0.382878    0.633295    0.357414
+  3.0    0.276168    0.389141    0.618470    0.381270    0.391434    0.401131    0.600994    0.380975    0.298635    0.384491    0.637059    0.355917
+  3.5    0.324238    0.389949    0.624113    0.379453    0.415185    0.399458    0.606257    0.379382    0.358959    0.386680    0.642815    0.354188
+  4.0    0.371262    0.391462    0.627629    0.377334    0.440575    0.398901    0.609898    0.377470    0.402402    0.386565    0.645858    0.353612
+  4.5    0.410272    0.390150    0.631528    0.375719    0.458641    0.398423    0.611397    0.374522    0.434719    0.384376    0.650091    0.352460
+  5.0    0.437164    0.389141    0.635122    0.374609    0.472303    0.394598    0.617647    0.374203    0.462441    0.382072    0.654835    0.352230
+  5.5    0.458125    0.388637    0.638602    0.373499    0.483279    0.391332    0.618584    0.372291    0.485845    0.378269    0.655343    0.349234
+  6.0    0.478581    0.386618    0.642644    0.372389    0.493631    0.387588    0.621734    0.370379    0.500432    0.376195    0.655687    0.347505
+  6.5    0.497061    0.384297    0.646439    0.371380    0.502616    0.384481    0.625718    0.368866    0.510638    0.374352    0.658506    0.345547
+  7.0    0.507356    0.382077    0.649443    0.369462    0.510131    0.381373    0.628858    0.367830    0.522176    0.371587    0.662445    0.344625
+  7.5    0.518634    0.380159    0.649974    0.366535    0.517410    0.377629    0.631333    0.365599    0.532394    0.369858    0.665176    0.343012
+  8.0    0.525000    0.376728    0.652935    0.365425    0.525445    0.375797    0.633675    0.363050    0.537170    0.365826    0.667095    0.341975
+  8.5    0.536049    0.375315    0.656120    0.364719    0.530385    0.372690    0.636436    0.361536    0.543808    0.363175    0.670123    0.340592
+  9.0    0.541667    0.371077    0.659162    0.363104    0.536417    0.365758    0.638520    0.358827    0.548144    0.357414    0.672763    0.339440
+  9.5    0.548593    0.367545    0.660686    0.361288    0.543231    0.362890    0.640065    0.355003    0.554192    0.354880    0.674556    0.338403
+ 10.0    0.552460    0.362499    0.662227    0.358866    0.546416    0.358907    0.643034    0.352135    0.558577    0.349925    0.675083    0.334946
+seed  arm  images ref spots  recall@5    prec@5 chanceR@5        M1        M2
+2026  B0        6      3303  0.418105  0.437164  0.028964  0.427422  0.389141
+2026  B2        6      3303  0.394187  0.635122  0.019578  0.486456  0.388435
+2027  B0        6      4184  0.425908  0.472303  0.031310  0.447907  0.394598
+2027  B2        6      4184  0.396511  0.617647  0.022307  0.482970  0.385994
+2028  B0        6      2893  0.408572  0.462441  0.026501  0.433841  0.382072
+2028  B2        6      2893  0.369858  0.654835  0.017629  0.472719  0.359373
+mean B0: M1 0.436390  M2 0.388604
+mean B2: M1 0.480715  M2 0.377934
+bar M1: B2 0.480715 at least B0's 0.436390: pass
+bar M2: B2 0.377934 at least B0's 0.388604 - 0.020000 = 0.368604, no seed failing: pass
+step 1: pass: the pits' test split is scored once (step 2)
+```
+<!-- /b2-step1 -->
+
+- **Step 1 passes.** M1: B2 0.4807 against B0's 0.4364. M2: B2 0.3779 against a floor of 0.3686 (B0's 0.3886 − 0.02);
+  B2 is 1.1 points below B0 there, inside the tolerance.
+- **M2 fell back to k = 2.** B2's precision is above B0's operating precision at every threshold (0.59–0.68 against
+  0.44–0.47), so its M2 is its net recall at k = 2, the conservative edge case. B2 was never compared at a precision as
+  low as B0's, so its matched-precision recall wasn't read.
+- **Chance pairs are a small part of the recall here:** 2.6–3.1 points for B0 and 1.8–2.2 for B2 at k = 5. Most of the
+  recall gap at today's threshold (2.4–3.9 points) is in the real pairs.
+- Every M2 the reading computed agrees with the CLI's (`Fidelity.MatchedNetRecall`) to 1e-5.
+
+**Reported only** (MreB's test split, already seen in brick 47, and CAREamics N2V2's saved seed-2026 outputs; P\* is B0's
+test precision, same seed):
+
+<!-- b2-step1-reported -->
+```text
+brick 52, reported only: MreB's test split (seen in brick 47) and CAREamics N2V2's saved seed-2026 outputs; P* = B0's test precision at k = 5, same seed
+what                               images  recall@5    prec@5 chanceR@5        M1 M2 at B0 P*
+B0 seed 2026                            5  0.434096  0.438596  0.025388  0.436334    0.408708
+B2 seed 2026                            5  0.405683  0.637717  0.015785  0.495900    0.399369
+CAREamics N2V2 seed 2026 (saved)        5  0.354775  0.643062  0.013154  0.457274    0.355696
+B0 seed 2027                            5  0.426993  0.470844  0.023283  0.447848    0.403710
+B2 seed 2027                            5  0.397001  0.647362  0.015654  0.492172    0.392002
+B0 seed 2028                            5  0.440016  0.470663  0.024730  0.454824    0.415285
+B2 seed 2028                            5  0.405683  0.668835  0.015654  0.505036    0.406077
+```
+<!-- /b2-step1-reported -->
+
+- On MreB's test images B2's F1 is higher than B0's on every seed (0.492–0.505 against 0.436–0.455), and its M2 is 0.9–1.2
+  points lower. CAREamics N2V2 shows the same profile, high precision (0.643) and low fixed-threshold recall (0.355).
+  Its M1 is 0.457 and its M2 0.356, below both B0 and B2.
+- Step 2 (the BioSR+ pits' test split, blind) follows below, computed once.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
