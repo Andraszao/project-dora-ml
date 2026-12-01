@@ -2249,7 +2249,83 @@ steps per epoch, independent-noise network: N0 50, N1 33 (50 x 122.31 / 186.83),
 - A NAF U-Net step costs about 1.5× the convolution U-Net's, so N1 and N2 train 33 steps per epoch (990 in all) where N0
   trains 50 (1,500). Denoising slows more than training does: 0.73 and 0.69 s per 512² frame against 0.21 s (3.3–3.5×; not
   profiled, so where that time goes isn't known). Inference time is reported beside the scores, not a bar.
-- The runs and the selection follow below once measured.
+- On Tribolium and CARE 2D every image routes to the structured network, so N1 and N2 are N0 there, each confirmed by one
+  retrained run; on FMD every NAF run's structured network equals N0's, and every training log's noise check matches B0's:
+
+<!-- naf-routing -->
+```text
+zerocost-care2d: every image routes to the structured network (brick 47); N1 retrained, seed 2026, equals N0 bit for bit (sha256:9c01b421d184b3966618536d33e2d11efee110475d960840be73d05d8346d6ea); N1 = N2 = N0 on every seed
+mdc25-tribolium-2d: every image routes to the structured network (brick 47); N1 retrained, seed 2026, equals N0 bit for bit (sha256:fc24ae957cf1ca2a48648a13a2e02a70b1bc3175db55e8d03f96d46d8dc4e580); N1 = N2 = N0 on every seed
+fmd, seed 2026: N1's and N2's structured networks equal N0's bit for bit (sha256:042d7cd774cc2bc9ad4af706c6872e53bf26bf242eb868c8a078a402e7046c5c)
+fmd, seed 2027: N1's and N2's structured networks equal N0's bit for bit (sha256:f9e5c7678bc6d4450f608ae04772b4cb5db7a746ed0cc5394dd7ef1742dcad2f)
+fmd, seed 2028: N1's and N2's structured networks equal N0's bit for bit (sha256:afdbabf4b3ac23308004934da094ebb178607a43fae85bbccf97e1550c8e81d0)
+```
+<!-- /naf-routing -->
+
+**Selection, validation only** (each run's held-out training images; FMD: the validation plan of the run's seed, raw;
+MreB's fidelity on its held-out images). N0's rows are brick 48's E0 rows (the same models and images):
+
+<!-- naf-validation -->
+```text
+brick 50 validation: mean PSNR (dB) on each training run's held-out images (FMD: its validation plan, raw);
+sd = the three seeds' standard deviation (reported, not a bar)
+set                 role     arm      images            s2026    s2027    s2028     mean      sd    vs N0
+deepbacs-mreb       primary  N0       6/6/6           26.9546  25.8407  27.4646  26.7533  0.8305        -
+deepbacs-mreb       primary  N1       6/6/6           27.1007  26.0774  27.7756  26.9846  0.8550  +0.2313
+deepbacs-mreb       primary  N2       6/6/6           27.2342  26.3264  27.8415  27.1341  0.7625  +0.3808
+fmd                 guard    N0       46/46/46        33.8948  34.1575  34.0679  34.0401  0.1336        -
+fmd                 guard    N1       46/46/46        33.9646  34.1827  34.1085  34.0853  0.1109  +0.0452
+fmd                 guard    N2       46/46/46        33.9773  34.4500  34.2787  34.2353  0.2393  +0.1952
+mdc25-tribolium-2d  guard    N0       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575        -
+mdc25-tribolium-2d  guard    N1       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575  +0.0000
+mdc25-tribolium-2d  guard    N2       6400/6400/6400  18.3304  18.6452  18.4982  18.4913  0.1575  +0.0000
+biosr-ccps-2d       guard    N0       576/576/576     28.1984  27.1631  28.3285  27.8967  0.6386        -
+biosr-ccps-2d       guard    N1       576/576/576     27.7536  27.0522  28.2784  27.6947  0.6152  -0.2020
+biosr-ccps-2d       guard    N2       576/576/576     27.6482  26.7742  28.2490  27.5571  0.7416  -0.3396
+deepbacs-nucleoid   reported N0       6/6/6           34.9118  35.4661  35.0102  35.1294  0.2958        -
+deepbacs-nucleoid   reported N1       6/6/6           34.9870  35.2098  35.1514  35.1161  0.1155  -0.0133
+deepbacs-nucleoid   reported N2       6/6/6           35.3405  35.4635  35.2854  35.3631  0.0912  +0.2337
+zerocost-care2d     reported N0       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744        -
+zerocost-care2d     reported N1       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744  +0.0000
+zerocost-care2d     reported N2       4/4/4           19.8972  19.4446  20.3931  19.9116  0.4744  +0.0000
+deepbacs-mreb validation fidelity (brick 32's `fidelity --split validation`, as printed)
+fid arm      seed   slope  ratio%  found%   real%
+fid N0       2026    0.95     6.5    41.8    43.7
+fid N0       2027    0.92     6.7    42.6    47.2
+fid N0       2028    0.84     7.4    40.9    46.2
+fid N0       mean  0.9033  6.8667 41.7667 45.7000
+fid N1       2026    0.93     6.9    38.8    55.5
+fid N1       2027    0.97     6.8    40.1    59.1
+fid N1       2028    0.92     6.9    37.8    58.6
+fid N1       mean  0.9400  6.8667 38.9000 57.7333
+fid N2       2026    0.99     7.0    36.6    58.8
+fid N2       2027    1.03     7.2    39.0    58.8
+fid N2       2028    0.94     7.2    36.6    61.2
+fid N2       mean  0.9867  7.1333 37.4000 59.6000
+eligible N1: fmd +0.0452, mdc25-tribolium-2d +0.0000, biosr-ccps-2d -0.2020; spots real +12.0333, spots found -2.8667, |s-1| 0.0600 vs 0.1467, ratio error +0.0000: no (guards, spots found)
+eligible N2: fmd +0.1952, mdc25-tribolium-2d +0.0000, biosr-ccps-2d -0.3396; spots real +13.9000, spots found -4.3667, |s-1| 0.0133 vs 0.1467, ratio error +0.2666: no (guards, spots found)
+chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothing changes, and the test splits are not used
+```
+<!-- /naf-validation -->
+
+<!-- naf-verdict: not-adopted -->
+- **Chosen: N0. Not adopted, and the test splits are not used.** Neither arm passes. Both miss the BioSR+ pits guard
+  (−0.20 and −0.34 dB, where −0.10 is allowed) and MreB's recall bound (spots found 2.9 and 4.4 points below N0's, 2.0
+  allowed). Their precision rises by 12.0 and 13.9 points, their slopes come nearer 1 (0.94 and 0.99 against 0.90) and
+  their ratio errors stay within bounds: the same trade brick 47's B2 made, fewer spots found but more of them real.
+  `train --mode n2v` keeps its convolution U-Net (`info --default-n2v-pieces`: `… blocks=conv`).
+- **At equal CPU time the NAF arms trained 990 steps against N0's 1,500**, so these results can't separate the blocks
+  from their budget: whether NAF blocks would win at equal steps isn't measured here. Equal time was the pre-registered
+  comparison because time is what a user spends. Denoising with them is also 3.3–3.5× slower (the budget block).
+- **Against B2** (reported, not part of the rule; the same validation images, B2's arms at 1,500 steps): N2 gains
+  less than B2 did on MreB (+0.38 against +0.59 dB) and FMD (+0.20 against +0.49), and loses on the pits where B2 gained
+  (−0.34 against +0.28). At this budget, N2V2's changes on the convolution U-Net did better than with NAF blocks.
+- **Seed spread** (reported): N1's and N2's standard deviations are within about 0.1 dB of N0's on every set except
+  nucleoid (0.30 to 0.12 and 0.09).
+- Gate 50 recomputes the step counts from the budget block's timings, and every mean, spread and fidelity mean, each
+  arm's eligibility and the choice from the validation block; it checks the default follows the verdict and, with the
+  data and runs, reproduces the routing and validation blocks, finds each arm's step count in its weights' provenance,
+  and rescores N2's seed-2026 MreB validation scores and fidelity to the same bits.
 
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 

@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -78,6 +78,7 @@ CHECKS=(
   "N2V2's ablation (pre-registered, 5f18f10): the recorded selection follows the rule from its block (means, guards, the chosen arm), the test block's bars and verdict follow its numbers, B0's test means are part B's, train --mode n2v's defaults follow the verdict; init writes the network routed training starts from; with data + runs/b47 every block reproduces and spot checks rescore to the same bits"
   "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: E0) follows the rule from its block, the test splits stay unused, and train --mode n2v's default follows (ema=off); with data + runs/b48 the blocks reproduce and spot checks rescore to the same bits"
   "NAF blocks (pre-registered, 0a27f6b): finite-difference gradients through whole NAF U-Nets (N2V2 options, unaligned), blocked pointwise and depthwise = reference bit for bit, the box mean = a 2-D loop to rounding and its backward its adjoint, LayerNorm per pixel, tiled = whole frame bit for bit, nothing outside the receptive radius reaches a pixel, identity at the start, format 7; --naf, --steps-independent and step-time from the CLI, the misuses refused, the default blocks conv"
+  "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1563,9 +1564,72 @@ gate_49() {   # naf-blocks (brick 49: NAFNet-style blocks in the U-Net, pre-regi
   [[ $code -eq 2 ]] || { echo ">> --steps-independent without routing must be refused: exit 2, got $code"; return 1; }
   code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --steps-independent 0 --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
   [[ $code -eq 2 ]] || { echo ">> --steps-independent 0 must be refused: exit 2, got $code"; return 1; }
-  # Until brick 50 decides, the default U-Net keeps its convolutions.
-  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')" == "blocks=conv" ]] || { echo ">> the default blocks must stay conv until brick 50"; return 1; }
+  # The default U-Net keeps its convolutions (brick 50 didn't adopt the blocks; gate 50 checks this against its verdict).
+  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')" == "blocks=conv" ]] || { echo ">> the default blocks must stay conv (brick 50: not adopted)"; return 1; }
   echo ">> --naf trains routed with its own steps (format 7) and denoises; step-time reports; the misuses exit 2; default blocks conv"
+}
+
+gate_50() {   # naf-ablation (brick 50: NAF blocks against the routed default, pre-registered in PATHWAY.md, 0a27f6b)
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/naf-ablation" budget want s1 s2 verdict chosen pieces
+  mkdir -p "$t"
+  budget="$(recorded_block naf-budget)"
+  [[ -n "$budget" && -n "$(recorded_block naf-routing)" && -n "$(recorded_block naf-validation)" ]] \
+    || { echo ">> docs/RESULTS.md needs the naf-budget, naf-routing and naf-validation blocks"; return 1; }
+  # The budget follows its recorded timings: each NAF arm's independent-noise network trains round(50 x t_N0 / t_arm)
+  # steps per epoch (at least 1), the structured network 50.
+  want="$(awk '$1 ~ /^N[012]$/ { for (i = 2; i < NF; i++) if ($(i - 1) == "train" && $i == "step") t[$1] = $(i + 1) }
+    END {
+      if (!(("N0" in t) && ("N1" in t) && ("N2" in t))) exit 1
+      s1 = int(50 * t["N0"] / t["N1"] + 0.5); s2 = int(50 * t["N0"] / t["N2"] + 0.5)
+      print (s1 < 1 ? 1 : s1), (s2 < 1 ? 1 : s2)
+    }' <<<"$budget")" || { echo ">> the budget block needs a training-step time for N0, N1 and N2"; return 1; }
+  s1="$(sed -n 's/.*N1 \([0-9]*\) (50 x.*/\1/p' <<<"$budget")"
+  s2="$(sed -n 's/.*N2 \([0-9]*\) (50 x.*/\1/p' <<<"$budget")"
+  [[ "$s1 $s2" == "$want" ]] || { echo ">> the budget gives N1 and N2 '$s1 $s2' steps per epoch, but its timings give '$want'"; return 1; }
+  echo ">> budget: N1 $s1 and N2 $s2 steps per epoch, round(50 x t_N0 / t_arm) of the recorded timings"
+  # The selection, recomputed from the validation block by the pre-registered rule; with N0 chosen, the test splits stay
+  # unused, nothing changes, and the default U-Net keeps its convolutions.
+  verdict="$(sed -n 's/.*<!-- naf-verdict: \([a-z0-9-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  chosen="$(recorded_block naf-validation | awk -f tools/experiments/naf_check.awk 2>&1)" \
+    || { echo ">> the validation block doesn't follow the rule: $chosen"; return 1; }
+  if [[ "$chosen" == N0 ]]; then
+    [[ -z "$(recorded_block naf-test)" ]] || { echo ">> validation chose N0, so the test splits must not have been used"; return 1; }
+    [[ "$verdict" == not-adopted ]] || { echo ">> validation chose N0, so brick 50 is not adopted, not '${verdict:-not recorded}'"; return 1; }
+  else
+    echo ">> validation chose $chosen, but brick 50's test step was never built (validation chose N0 when it ran)"; return 1
+  fi
+  pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $4 }')"
+  [[ "$pieces" == blocks=conv ]] || { echo ">> brick 50 is '$verdict', so the default blocks must be conv, not '$pieces'"; return 1; }
+  echo ">> validation chose $chosen; brick 50: $verdict; the default: $pieces"
+  # With the data and the runs: the blocks reproduce, every NAF run records its budget, and N2's seed-2026 MreB scores
+  # and fidelity rescore to the same bits.
+  local need w=runs/b50/s2026/N2/dora_deepbacs-mreb.bin
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b50/routing.txt runs/b50/val/s2026/N2_deepbacs-mreb.tsv "$w"; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b50)"; return 77; }
+  done
+  [[ "$(recorded_block naf-routing)" == "$(cat runs/b50/routing.txt)" ]] || { echo ">> naf-routing differs from runs/b50/routing.txt"; return 1; }
+  [[ "$(recorded_block naf-validation)" == "$(python3 -I tools/experiments/naf_reading.py runs/b50/val)" ]] \
+    || { echo ">> naf-validation differs from a fresh reading of runs/b50/val"; return 1; }
+  local seed a s f info runs=0
+  for seed in 2026 2027 2028; do
+    for a in N1 N2; do
+      s=$s1; [[ $a == N2 ]] && s=$s2
+      for f in runs/b50/s$seed/$a/dora_*.bin; do
+        [[ "$f" == *.correlated.bin ]] && continue
+        info="$(dotnet "$CLI_DLL" info --weights "$f")" || return 1
+        grep -q "U-Net under Q2's rule C with NAF blocks" <<<"$info" && grep -q ", $s steps per epoch" <<<"$info" \
+          || { echo ">> $f doesn't record NAF blocks at $s steps per epoch"; return 1; }
+        runs=$((runs + 1))
+      done
+    done
+  done
+  [[ $runs -eq 24 ]] || { echo ">> expected 24 NAF runs (2 arms x 3 seeds x 4 sets), found $runs"; return 1; }
+  dotnet "$CLI_DLL" ext-eval --dataset deepbacs-mreb --split validation --seed 2026 --weights "$w" --scores "$t/val.tsv" >/dev/null || return 1
+  cmp -s "$t/val.tsv" runs/b50/val/s2026/N2_deepbacs-mreb.tsv || { echo ">> N2's seed-2026 MreB validation scores don't rescore to the same bits"; return 1; }
+  [[ "$(dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --weights "$w" --split validation --seed 2026)" == "$(cat runs/b50/val/s2026/N2_fidelity.txt)" ]] \
+    || { echo ">> N2's seed-2026 MreB validation fidelity doesn't reproduce"; return 1; }
+  echo ">> brick 50's blocks reproduce, all 24 NAF runs record their budget, and N2's spot checks rescore to the same bits"
 }
 
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
@@ -1734,6 +1798,11 @@ MUTATIONS=(
   '49|src/DoraBio.Core/IO/WeightsFile.cs|: net.Config.IsNaf ? NafFormat|: false ? NafFormat'
   '49|src/DoraBio.Core/Nn/DenoisingNet.Naf.cs|            if (HasSkip(l)) Simd.Axpy(1f, gStacked[(Channels(l + 1) * plane)..], ws.Naf[l].GradOut.AsSpan(0, Channels(l) * plane));|'
   '49|tools/DoraBio.Cli/Program.cs|            Naf = o.Has("naf") ? true : null,|            Naf = null,'
+  '50|docs/RESULTS.md|<!-- naf-verdict: not-adopted -->|<!-- naf-verdict: adopted -->'
+  '50|docs/RESULTS.md|N1 33 (50 x 122.31 / 186.83)|N1 34 (50 x 122.31 / 186.83)'
+  '50|docs/RESULTS.md|chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)|chosen arm: N2 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)'
+  '50|tools/experiments/naf_check.awk|if (ok && mean[p, a] > mean[p, chosen]) chosen = a|if (mean[p, a] > mean[p, chosen]) chosen = a'
+  '50|src/DoraBio.Core/Recipes.cs|DefaultN2vBlocks = "conv";|DefaultN2vBlocks = "naf";'
 )
 
 self_test() {
