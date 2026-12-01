@@ -2222,6 +2222,35 @@ chosen arm: E0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher): nothi
   the default follows it, and, with the data and runs, reproduces the block and rescores E2@0.99's seed-2026 MreB
   validation scores and fidelity to the same bits.
 
+## NAF blocks against the routed default (brick 50)
+
+Pre-registered in PATHWAY.md (`0a27f6b`) before brick 49's code existed; the blocks (`98270c5`, after a full green run),
+and this harness and budget, were pushed before anything was trained. Reproduce: `tools/experiments/naf_budget.sh`, then
+`tools/experiments/naf_ablation.sh`. **Question:** do NAFNet-style blocks in the independent-noise U-Net (N1), or with
+N2V2's changes as well (N2), improve the routed Noise2Void default (N0, part B's runs) at equal measured CPU training
+time? **Disclosed in advance:** N2 exists because brick 47's B2 gained 0.56 dB on MreB's test images but missed the
+recall bound; as in brick 48, MreB's fidelity bounds apply on validation, before any test. Brick 48 wasn't adopted, so N0
+is the default as shipped.
+
+- **Budget, fixed before any run** (this machine, idle; `dora-bio step-time`: one warm-up, then the median of 5 training
+  steps on synthetic 64 px patches, batch 16, and a 512 × 512 denoise). Each NAF arm's independent-noise network trains
+  30 epochs × round(50 × t_N0 / t_arm) steps; the structured dilated network keeps 30 × 50 in every arm:
+
+<!-- naf-budget -->
+```text
+brick 50 budget: one Noise2Void training step (64 px, batch 16, median of 5) and one 512x512 denoise, this machine
+N0 U-Net, depth 2, 16→32→64 features, 11 conv layers, receptive field up to 55px: train step 122.31 ms median (min 116.32, 5 runs, batch 16 @ 64px); denoise 512x512 0.211 s median (2 runs)
+N1 NAF U-Net, depth 2, 16→32→64 features, one NAFNet block per level, receptive field up to 103px: train step 186.83 ms median (min 169.29, 5 runs, batch 16 @ 64px); denoise 512x512 0.729 s median (2 runs)
+N2 NAF U-Net, depth 2, 16→32→64 features, one NAFNet block per level, receptive field up to 103px, no residual (predicts the signal), no top skip: train step 184.42 ms median (min 178.20, 5 runs, batch 16 @ 64px); denoise 512x512 0.691 s median (2 runs)
+steps per epoch, independent-noise network: N0 50, N1 33 (50 x 122.31 / 186.83), N2 33 (50 x 122.31 / 184.42); the structured network 50 in every arm
+```
+<!-- /naf-budget -->
+
+- A NAF U-Net step costs about 1.5× the convolution U-Net's, so N1 and N2 train 33 steps per epoch (990 in all) where N0
+  trains 50 (1,500). Denoising slows more than training does: 0.73 and 0.69 s per 512² frame against 0.21 s (3.3–3.5×; not
+  profiled, so where that time goes isn't known). Inference time is reported beside the scores, not a bar.
+- The runs and the selection follow below once measured.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
