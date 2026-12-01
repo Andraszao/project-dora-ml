@@ -323,7 +323,9 @@ public static class Pipeline
         if (!n2vMode) config = config with { Replacement = BlindSpotReplacement.Neighbour };   // no blind spots to fill
         if (r.Ema is { } ema && !(ema >= 0 && ema < 1)) throw new ArgumentException($"--ema must be at least 0 and below 1 (e.g. 0.99), not {ema}.");
         config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };
-        bool n2v2Unet = r.N2v2Unet ?? (n2vMode && Recipes.DefaultN2vUNet == "n2v2");
+        // The default reaches single-frame Noise2Void only: N2V2's U-Net is a single-frame network (brick 46), and B2 was
+        // measured single-frame (bricks 47 and 52), so 3-frame training keeps the residual U-Net unless asked otherwise.
+        bool n2v2Unet = r.N2v2Unet ?? (n2vMode && frames == 1 && Recipes.DefaultN2vUNet == "n2v2");
         bool naf = r.Naf ?? (n2vMode && Recipes.DefaultN2vBlocks == "naf");
         if (r.StepsIndependent is < 1) throw new ArgumentException("--steps-independent must be at least 1.");
         int patience = r.Patience ?? (n2vMode ? Recipes.DefaultN2v.Patience : 6);

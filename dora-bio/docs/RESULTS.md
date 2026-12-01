@@ -2408,7 +2408,96 @@ B2 seed 2028                            5  0.405683  0.668835  0.015654  0.50503
 - On MreB's test images B2's F1 is higher than B0's on every seed (0.492–0.505 against 0.436–0.455), and its M2 is 0.9–1.2
   points lower. CAREamics N2V2 shows the same profile, high precision (0.643) and low fixed-threshold recall (0.355).
   Its M1 is 0.457 and its M2 0.356, below both B0 and B2.
-- Step 2 (the BioSR+ pits' test split, blind) follows below, computed once.
+- Step 1's record was pushed (`9c59453`) before the pits' test split was touched.
+
+**Step 2, the BioSR+ pits' test split** (576 images, the same for each seed, scored once; the bars):
+
+<!-- b2-step2 -->
+```text
+brick 52 step 2: the BioSR+ pits' test split (576 images, scored once), spot curves from `fidelity --sweep` (brick 51)
+P = precision, NR = net recall (recall minus chance recall) at each threshold k; the reference's spots fixed at k = 5
+    k   B0/2026 P  B0/2026 NR   B2/2026 P  B2/2026 NR   B0/2027 P  B0/2027 NR   B2/2027 P  B2/2027 NR   B0/2028 P  B0/2028 NR   B2/2028 P  B2/2028 NR
+  2.0    0.465356    0.723156    0.535555    0.719579    0.451510    0.721645    0.614626    0.722179    0.469116    0.722081    0.475136    0.730208
+  2.5    0.543611    0.723726    0.606291    0.715436    0.522721    0.723120    0.684548    0.716734    0.544476    0.722134    0.538879    0.730797
+  3.0    0.611204    0.719968    0.665037    0.708263    0.586955    0.720351    0.739198    0.708344    0.610377    0.718264    0.594532    0.728125
+  3.5    0.668372    0.713588    0.713776    0.699164    0.644411    0.715021    0.782551    0.699365    0.667872    0.712410    0.642664    0.722872
+  4.0    0.716005    0.706056    0.753699    0.689161    0.695796    0.708142    0.816919    0.689866    0.716092    0.704300    0.684272    0.716388
+  4.5    0.755012    0.696743    0.787503    0.678367    0.740350    0.700323    0.843778    0.679617    0.756719    0.695451    0.720100    0.708510
+  5.0    0.787232    0.686870    0.814457    0.667408    0.778350    0.691534    0.864887    0.668682    0.791102    0.685527    0.750381    0.699712
+  5.5    0.813958    0.676861    0.836941    0.656274    0.810871    0.681946    0.881798    0.657812    0.819353    0.675699    0.776703    0.690503
+  6.0    0.835657    0.666176    0.855364    0.644416    0.837951    0.672184    0.895942    0.647073    0.842890    0.664785    0.798874    0.681140
+  6.5    0.853706    0.655821    0.871754    0.633109    0.859381    0.661812    0.906676    0.635964    0.862443    0.654348    0.818370    0.671103
+  7.0    0.868816    0.645022    0.885010    0.621813    0.877565    0.651375    0.915284    0.624709    0.878770    0.643673    0.835337    0.660937
+  7.5    0.881402    0.634226    0.896298    0.610952    0.892363    0.641384    0.922550    0.613736    0.892190    0.632910    0.849436    0.649980
+  8.0    0.891903    0.623276    0.905821    0.599904    0.903595    0.630322    0.928629    0.602580    0.903017    0.622288    0.862129    0.639254
+  8.5    0.901267    0.612245    0.913829    0.588881    0.913089    0.619536    0.933955    0.591582    0.912181    0.611027    0.873176    0.628336
+  9.0    0.908930    0.601367    0.920606    0.578159    0.921372    0.608747    0.938389    0.580747    0.920256    0.600168    0.882610    0.617880
+  9.5    0.915366    0.590485    0.926262    0.567313    0.927922    0.597966    0.942419    0.570191    0.927044    0.589213    0.890776    0.607171
+ 10.0    0.921159    0.579770    0.931407    0.556398    0.933213    0.586988    0.945403    0.559569    0.932910    0.578530    0.897802    0.596417
+seed  arm  images ref spots  recall@5    prec@5 chanceR@5        M1        M2
+2026  B0      576    268931  0.729670  0.787232  0.042800  0.757359  0.686870
+2026  B2      576    268931  0.707590  0.814457  0.040183  0.757272  0.678454
+2027  B0      576    268931  0.734835  0.778350  0.043301  0.755967  0.691534
+2027  B2      576    268931  0.706386  0.864887  0.037704  0.777642  0.700235
+2028  B0      576    268931  0.728016  0.791102  0.042489  0.758249  0.685527
+2028  B2      576    268931  0.745280  0.750381  0.045568  0.747822  0.684422
+mean B0: M1 0.757192  M2 0.687977  precision@5 0.785561
+mean B2: M1 0.760912  M2 0.687704  precision@5 0.809908
+bar M1: B2 0.760912 at least B0's 0.757192: pass
+bar M2: B2 0.687704 at least B0's 0.687977 - 0.020000 = 0.667977, no seed failing: pass
+bar precision@5: B2 0.809908 at least B0's 0.785561: pass
+step 2: pass: B2 is adopted (direct adoption, owner 2026-12-01)
+```
+<!-- /b2-step2 -->
+
+<!-- b2-verdict: adopted -->
+- **Step 2 passes, so B2 is adopted (direct adoption, owner 2026-12-01).** M1: B2 0.7609 against B0 0.7572. M2: B2 0.6877
+  against a floor of 0.6680 (B0 0.6880). Precision at k = 5: B2 0.8099 against B0 0.7856. Routed Noise2Void's
+  independent-noise network is now N2V2's U-Net, with no residual and no top skip (`info --default-n2v-pieces`:
+  `unet=n2v2 …`); `train --unet residual` trains the earlier one by name. The default reaches single-frame training
+  only, where B2 was measured: N2V2's U-Net is a single-frame network, so 3-frame training (`--frames 3`) keeps the
+  residual U-Net.
+- **On the pits the pass is narrow, and the seeds disagree.** It is a "not worse" result here, not a clear win:
+  - M1: a tie on seed 2026 (−0.0001), +0.022 on 2027, −0.010 on 2028.
+  - M2 is effectively equal to B0's (−0.03 points on the mean).
+  - Precision is up on two seeds and down on 2028 (0.750 against 0.791), where B2 is the noisier of the two.
+  - The bars compare three-seed means, as pre-registered, and those pass.
+  - B2's case for adoption also rests on brick 47's recorded test: MreB +0.56 dB, FMD +0.53, the pits +0.18, Tribolium
+    tied, and spot precision on MreB 65.1% against 46.0%.
+- Unlike step 1, B2's precision on the pits crosses B0's within the sweep on every seed, so M2 is read at a true match.
+
+**Reported only** (slope and ratio error on the pits; CAREamics N2V2's saved seed-2026 outputs):
+
+<!-- b2-step2-reported -->
+```text
+slope and ratio error on the pits' test split (brick 32's `fidelity`, reported, not bars)
+what            slope ratio err
+B0 seed 2026     0.88      8.2%
+B0 seed 2027     0.89      8.3%
+B0 seed 2028     0.88      8.2%
+B0 mean        0.8833   8.2333%
+B2 seed 2026     0.92      8.5%
+B2 seed 2027     0.92      8.5%
+B2 seed 2028     0.92      8.2%
+B2 mean        0.9200   8.4000%
+brick 52, reported only: CAREamics N2V2's saved seed-2026 pits outputs beside B0 and B2
+what                               images  recall@5    prec@5 chanceR@5        M1 M2 at B0 P*
+B0 seed 2026                          576  0.729670  0.787232  0.042800  0.757359    0.686870
+B2 seed 2026                          576  0.707590  0.814457  0.040183  0.757272    0.678454
+CAREamics N2V2 seed 2026 (saved)      576  0.705601  0.908476  0.035708  0.794289    0.713422
+B0 seed 2027                          576  0.734835  0.778350  0.043301  0.755967    0.691534
+B2 seed 2027                          576  0.706386  0.864887  0.037704  0.777642    0.700235
+B0 seed 2028                          576  0.728016  0.791102  0.042489  0.758249    0.685527
+B2 seed 2028                          576  0.745280  0.750381  0.045568  0.747822    0.684422
+```
+<!-- /b2-step2-reported -->
+
+- B2's slope on the pits is closer to 1 (0.92 against 0.88); its ratio error is 0.17 points higher (8.4% against 8.2%).
+- CAREamics N2V2's saved outputs do better on the pits' spots than either arm: F1 0.794, M2 0.713 and precision 0.908,
+  at similar recall.
+- Gate 52 recomputes every M1, M2, mean, bar and step verdict from these blocks, and checks the verdict and the default
+  U-Net. With the data and the runs, it reproduces the blocks and rescores B2's seed-2026 MreB validation sweep to the
+  same bits.
 
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 

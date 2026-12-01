@@ -32,8 +32,9 @@ public static class Program
                    [--init WEIGHTS.bin]   (fine-tune existing weights instead of starting fresh)
                    [--mask-ratio 0.02]    (Noise2Void: fraction of pixels hidden per patch)
                    [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
-                   [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
-                    network only. Neither option turns routing off)
+                   [--unet residual|n2v2 | --n2v2-unet]  (N2V2's U-Net: no residual, no top skip; with routing, the
+                    independent-noise network only, and routed Noise2Void's default since brick 52; --unet residual
+                    trains the earlier U-Net. Neither option turns routing off)
                    [--naf] [--steps-independent N]  (NAF blocks in the U-Net, brick 49; with routing the independent-noise
                     network only, and N sets its steps per epoch while the correlated one keeps --steps; routing stays on)
                    [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
@@ -343,7 +344,7 @@ public static class Program
             MaskRatio = o.DoubleOrNull("mask-ratio"),
             Replacement = o.StringOrNull("replacement"),
             Ema = o.DoubleOrNull("ema"),
-            N2v2Unet = o.Has("n2v2-unet") ? true : null,
+            N2v2Unet = UNetChoice(o),
             Naf = o.Has("naf") ? true : null,
             StepsIndependent = o.IntOrNull("steps-independent"),
             LearningRate = o.DoubleOrNull("lr"),
@@ -1290,6 +1291,25 @@ public static class Program
     }
 
     /// <summary>
+    /// <c>train</c>'s U-Net choice: <c>--unet residual</c> (the U-Net with its global residual and top skip, the default
+    /// until brick 52) or <c>--unet n2v2</c> / <c>--n2v2-unet</c> (N2V2's, without them; the routed default since brick
+    /// 52); null when neither is given, so <see cref="Pipeline"/> applies <see cref="Recipes.DefaultN2vUNet"/>.
+    /// </summary>
+    private static bool? UNetChoice(Options o)
+    {
+        string? unet = o.StringOrNull("unet");
+        if (unet is null) return o.Has("n2v2-unet") ? true : null;
+        bool n2v2 = unet switch
+        {
+            "residual" => false,
+            "n2v2" => true,
+            _ => throw new ArgumentException($"Unknown --unet '{unet}' (use residual or n2v2)."),
+        };
+        if (o.Has("n2v2-unet") && !n2v2) throw new ArgumentException("--n2v2-unet contradicts --unet residual.");
+        return n2v2;
+    }
+
+    /// <summary>
     /// <c>fidelity --sweep</c> (brick 51): the method's spot curve, pooled over the plan's images
     /// (<see cref="Fidelity.MeasureSpotCurve"/>, <see cref="Fidelity.PoolSpotCurve"/>): at each output threshold k the
     /// counts, recall, precision, F1, chance recall and precision from the three toroidal shifts, and net recall; then M1
@@ -1626,7 +1646,7 @@ public static class Program
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
         "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 

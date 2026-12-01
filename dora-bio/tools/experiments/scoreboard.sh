@@ -24,7 +24,8 @@ dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
 CLI=(dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll)
 EXT=(deepbacs-mreb deepbacs-nucleoid zerocost-care2d mdc25-tribolium-2d biosr-ccps-2d)
 Q18_SETS=" deepbacs-mreb deepbacs-nucleoid zerocost-care2d "
-BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --journey "$OUT/journey.json")
+# --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --unet residual --journey "$OUT/journey.json")
 
 missing() { echo "--rescore: $1 is missing; run tools/experiments/scoreboard.sh first" >&2; exit 1; }
 

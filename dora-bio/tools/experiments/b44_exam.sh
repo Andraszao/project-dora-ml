@@ -18,7 +18,8 @@ PY="${CAREAMICS_PYTHON:?set CAREAMICS_PYTHON to a python with tools/experiments/
 mkdir -p "$OUT"
 dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
 CLI=(dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll)
-BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --journey "$OUT/journey.json")
+# --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --unet residual --journey "$OUT/journey.json")
 
 # 1. The archive: downloaded only now, verified against Zenodo's MD5 and size, unpacked entry by entry.
 tools/fetch_ext.sh biosr-microtubules | tee "$OUT/fetch.log"

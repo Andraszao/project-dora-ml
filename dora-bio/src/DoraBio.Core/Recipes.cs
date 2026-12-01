@@ -27,12 +27,15 @@ public static class Recipes
     public const string DefaultN2vRoute = "auto";
 
     /// <summary>
-    /// <c>train --mode n2v</c>'s default for N2V2's U-Net (brick 47; gate 47 checks it follows the recorded verdict):
-    /// "residual", the U-Net with its global residual and top skip, or "n2v2", without them
-    /// (<see cref="Nn.NetConfig.N2v2"/>). With routing it applies to the independent-noise network; <c>--n2v2-unet</c> asks for
-    /// N2V2's whatever the default.
+    /// <c>train --mode n2v</c>'s default for N2V2's U-Net: "residual", the U-Net with its global residual and top skip, or
+    /// "n2v2", without them (<see cref="Nn.NetConfig.N2v2"/>). "n2v2" since brick 52 (gate 52 checks it follows the recorded
+    /// verdict): brick 47 tested B2 and missed only its fixed-threshold recall bound; brick 52 re-checked it at matched
+    /// precision, on MreB's validation images and then blind on the BioSR+ pits' test split, and both steps passed, so it was
+    /// adopted directly, as pre-registered. It applies to single-frame routed Noise2Void's independent-noise network only:
+    /// a single network takes N2V2's U-Net only when asked, and 3-frame training keeps the residual U-Net (N2V2's is a
+    /// single-frame network). <c>--unet residual</c> trains the earlier default by name.
     /// </summary>
-    public static readonly string DefaultN2vUNet = "residual";   // readonly, not const, as DefaultTimeLapse
+    public static readonly string DefaultN2vUNet = "n2v2";   // readonly, not const, as DefaultTimeLapse
 
     /// <summary>
     /// <c>train --mode n2v</c>'s default <c>--replacement</c> (brick 47; gate 47 checks it follows the recorded verdict):

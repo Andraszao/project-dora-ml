@@ -18,8 +18,10 @@ out="runs/mdc24/$board"
 [[ ! -e "$out/w.bin" ]] || { echo "$out/w.bin exists; the submission trains once (move it away to train again)" >&2; exit 1; }
 mkdir -p "$out"
 dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
+# --unet residual: the U-Net of the submitted model, routed Noise2Void's default when it was built (brick 52 later made
+# N2V2's the default); named so a rerun trains the same network.
 dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll train --data "$data" \
-  --epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --journey "$out/journey.json" \
+  --epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --unet residual --journey "$out/journey.json" \
   --describe "AI4Life-MDC24 $board: the board's noisy training file, DORA's default (pre-registered)" \
   --out "$out/w.bin" > "$out/train.log"
 tail -1 "$out/train.log"

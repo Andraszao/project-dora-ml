@@ -19,7 +19,8 @@ Q18_SETS=" deepbacs-mreb deepbacs-nucleoid zerocost-care2d "
 # 1. Seeds 2027 and 2028: every scoreboard training run again.
 for seed in 2027 2028; do
   dir="$OUT/s$seed"; mkdir -p "$dir"
-  budget=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed "$seed" --mode n2v --journey "$dir/journey.json")
+  # --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+  budget=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed "$seed" --mode n2v --unet residual --journey "$dir/journey.json")
   if [[ ! -f "$dir/dora_fmd.bin" ]]; then
     echo "=== seed $seed: DORA default on fmd"
     "${CLI[@]}" train --data data/fmd --fmd-frames 4 --fmd-levels raw "${budget[@]}" --out "$dir/dora_fmd.bin" \

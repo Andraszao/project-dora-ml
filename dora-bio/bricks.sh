@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -80,6 +80,7 @@ CHECKS=(
   "NAF blocks (pre-registered, 0a27f6b): finite-difference gradients through whole NAF U-Nets (N2V2 options, unaligned), blocked pointwise and depthwise = reference bit for bit, the box mean = a 2-D loop to rounding and its backward its adjoint, LayerNorm per pixel, tiled = whole frame bit for bit, nothing outside the receptive radius reaches a pixel, identity at the start, format 7; --naf, --steps-independent and step-time from the CLI, the misuses refused, the default blocks conv"
   "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
   "spot curves (pre-registered, 6902b95): the sweep's k = 5 is brick 32's measure bit for bit, recall never rises with k, the three toroidal shifts as registered, a perfect output's chance pairs are what its density predicts, unrelated detections have net recall near 0, M2's interpolation, equal-precision rule, highest-k crossing and edge cases; fidelity --sweep from the CLI on a miniature test_mix: brick 32's table unchanged without it, the k = 5 row equal to brick 32's spots, every rate from its counts, M1 and M2 printed, the misuses refused"
+  "B2 re-checked at matched precision (pre-registered, 6902b95): every M1, M2, mean, bar and step verdict recomputed from the recorded blocks (step 1 on MreB validation, step 2 blind on the pits only after step 1 passed); the verdict (adopted) and train --mode n2v's default U-Net (unet=n2v2) follow; the default is the explicit option bit for bit and --unet residual still trains the earlier U-Net; with data + runs/b52 the blocks reproduce and B2's seed-2026 MreB validation sweep rescores to the same bits"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1395,10 +1396,16 @@ gate_46() {   # n2v2-pieces (brick 46: N2V2's pieces, pre-registered in PATHWAY.
   grep -q "median blind-spot replacement (N2V2)" <<<"$info" || { echo ">> the provenance doesn't name the median replacement"; return 1; }
   [[ "$(od -An -tu2 -j8 -N2 "$t/n2v2.bin" | tr -d ' ')" == 6 ]] || { echo ">> N2V2's U-Net must be written as weights format 6"; return 1; }
   dotnet "$CLI_DLL" denoise --weights "$t/n2v2.bin" --in "$first" --out "$t/n2v2.tif" >/dev/null || return 1
-  # Without them, nothing changes: the routed U-Net keeps its residual and top skip, in format 2.
+  # Without them, routed training follows the shipped default (gate 52's verdict: N2V2's U-Net, format 6, since brick 52),
+  # never median replacement; --unet residual trains the U-Net with its residual and top skip, in format 2 as before.
+  local want_format=2
+  [[ "$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1 }')" == unet=n2v2 ]] && want_format=6
   dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --out "$t/plain.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
-  [[ "$(od -An -tu2 -j8 -N2 "$t/plain.bin" | tr -d ' ')" == 2 ]] || { echo ">> the default routed U-Net must still be weights format 2"; return 1; }
-  ! dotnet "$CLI_DLL" info --weights "$t/plain.bin" | grep -qE "no residual|no top skip|median" || { echo ">> the default picked up an N2V2 option"; return 1; }
+  [[ "$(od -An -tu2 -j8 -N2 "$t/plain.bin" | tr -d ' ')" == "$want_format" ]] || { echo ">> the default routed U-Net must be weights format $want_format"; return 1; }
+  ! dotnet "$CLI_DLL" info --weights "$t/plain.bin" | grep -q "median" || { echo ">> the default picked up median replacement"; return 1; }
+  dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --unet residual --out "$t/residual.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
+  [[ "$(od -An -tu2 -j8 -N2 "$t/residual.bin" | tr -d ' ')" == 2 ]] || { echo ">> --unet residual must train the residual U-Net, weights format 2"; return 1; }
+  ! dotnet "$CLI_DLL" info --weights "$t/residual.bin" | grep -qE "no residual|no top skip|median" || { echo ">> --unet residual picked up an N2V2 option"; return 1; }
   # Refused: N2V2's U-Net on the dilated network, an unknown replacement, a replacement outside Noise2Void.
   code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --route off --arch dilated --n2v2-unet --out "$t/x.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
   [[ $code -eq 2 ]] || { echo ">> --n2v2-unet on the dilated network must be refused: exit 2, got $code"; return 1; }
@@ -1406,7 +1413,11 @@ gate_46() {   # n2v2-pieces (brick 46: N2V2's pieces, pre-registered in PATHWAY.
   [[ $code -eq 2 ]] || { echo ">> --replacement mean must be refused: exit 2, got $code"; return 1; }
   code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode supervised --replacement median --out "$t/z.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
   [[ $code -eq 2 ]] || { echo ">> --replacement outside Noise2Void must be refused: exit 2, got $code"; return 1; }
-  echo ">> N2V2's U-Net and median replacement train from the CLI with routing on, denoise, and the defaults are unchanged"
+  for args in "--unet bogus" "--unet residual --n2v2-unet"; do
+    code=0; dotnet "$CLI_DLL" train --data "$t/data" --mode n2v $args --out "$t/u.bin" --epochs 1 --steps 1 >/dev/null 2>&1 || code=$?
+    [[ $code -eq 2 ]] || { echo ">> train $args must be refused: exit 2, got $code"; return 1; }
+  done
+  echo ">> N2V2's U-Net and median replacement train from the CLI with routing on and denoise; the default U-Net is format $want_format; --unet residual gives format 2"
 }
 
 gate_47() {   # n2v2-ablation (brick 47: N2V2's pieces against the routed default, pre-registered in PATHWAY.md, 5f18f10)
@@ -1446,6 +1457,9 @@ gate_47() {   # n2v2-ablation (brick 47: N2V2's pieces against the routed defaul
       B3) want="unet=n2v2 replacement=median" ;;
     esac
   fi
+  # Brick 52 re-checked B2 at matched precision (pre-registered, 6902b95). When its recorded verdict adopts B2, the U-Net
+  # field is N2V2's and gate 52 is the authority on it; brick 47's own verdict and blocks stay as recorded.
+  [[ "$(sed -n 's/.*<!-- b2-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)" == adopted ]] && want="unet=n2v2 ${want#* }"
   local pieces; pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1, $2 }')"   # brick 47's two fields
   [[ "$pieces" == "$want" ]] || { echo ">> brick 47 is '$verdict' ($chosen), so the defaults must be '$want', not '$pieces'"; return 1; }
   echo ">> validation chose $chosen; test: $verdict; defaults: $want"
@@ -1552,7 +1566,8 @@ gate_49() {   # naf-blocks (brick 49: NAFNet-style blocks in the U-Net, pre-regi
   dotnet "$CLI_DLL" train --data "$t/data" --mode n2v --naf --steps-independent 3 --out "$t/naf.bin" --epochs 1 --steps 2 --batch 2 --patch 32 >/dev/null || return 1
   info="$(dotnet "$CLI_DLL" info --weights "$t/naf.bin")" || return 1
   grep -q "NAF U-Net, depth 2" <<<"$info" || { echo ">> --naf didn't give the independent-noise network NAF blocks:"; echo "$info"; return 1; }
-  grep -q "with NAF blocks, 3 steps per epoch" <<<"$info" || { echo ">> the provenance doesn't record the NAF blocks and their steps"; return 1; }
+  { grep -q "with NAF blocks" <<<"$info" && grep -q ", 3 steps per epoch" <<<"$info"; } \
+    || { echo ">> the provenance doesn't record the NAF blocks and their steps"; return 1; }
   [[ "$(od -An -tu2 -j8 -N2 "$t/naf.bin" | tr -d ' ')" == 7 ]] || { echo ">> a NAF U-Net must be written as weights format 7"; return 1; }
   dotnet "$CLI_DLL" denoise --weights "$t/naf.bin" --in "$first" --out "$t/naf.tif" >/dev/null || return 1
   # The budget tool names the network it timed and reports both timings.
@@ -1677,6 +1692,56 @@ gate_51() {   # spot-curves (brick 51: spot curves and a chance control, pre-reg
     [[ $code -eq 2 ]] || { echo ">> fidelity $args must be refused: exit 2, got $code"; return 1; }
   done
   echo ">> fidelity --sweep: 17 thresholds, rates from their counts, k = 5 = brick 32's spots ($want), M1 and M2; brick 32's table unchanged"
+}
+
+gate_52() {   # b2-recheck (brick 52: B2 re-checked at matched precision, pre-registered in PATHWAY.md, 6902b95)
+  test_gate 52-b2-recheck || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local s1 s2="" want verdict pieces
+  [[ -n "$(recorded_block b2-step1)" && -n "$(recorded_block b2-step1-reported)" ]] \
+    || { echo ">> docs/RESULTS.md needs the b2-step1 and b2-step1-reported blocks"; return 1; }
+  # Every M1, M2, mean and bar, and each step's verdict, recomputed from its block by the pre-registered rule.
+  s1="$(recorded_block b2-step1 | awk -f tools/experiments/b2_check.awk 2>&1)" || { echo ">> step 1's block doesn't follow the rule: $s1"; return 1; }
+  [[ "$s1" == "step 1 pass" || "$s1" == "step 1 fail" ]] || { echo ">> step 1's block reads '$s1'"; return 1; }
+  if [[ "$s1" == "step 1 fail" ]]; then
+    # Step 1 failed: the pits' test split stays unmeasured, and B2 stays not adopted.
+    [[ -z "$(recorded_block b2-step2)" ]] || { echo ">> step 1 failed, so the pits' test split must not have been scored"; return 1; }
+    want=not-adopted
+  else
+    [[ -n "$(recorded_block b2-step2)" && -n "$(recorded_block b2-step2-reported)" ]] \
+      || { echo ">> step 1 passed, so docs/RESULTS.md needs the b2-step2 and b2-step2-reported blocks"; return 1; }
+    s2="$(recorded_block b2-step2 | awk -f tools/experiments/b2_check.awk 2>&1)" || { echo ">> step 2's block doesn't follow the rule: $s2"; return 1; }
+    want=not-adopted; [[ "$s2" == "step 2 pass" ]] && want=adopted
+  fi
+  verdict="$(sed -n 's/.*<!-- b2-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+  [[ "$verdict" == "$want" ]] || { echo ">> the blocks give '$want', but RESULTS.md records '${verdict:-nothing}'"; return 1; }
+  # train --mode n2v's default U-Net follows the verdict (gate 52 is its authority; gate 47 defers to it).
+  pieces="$(dotnet "$CLI_DLL" info --default-n2v-pieces | awk '{ print $1 }')"
+  local wanted=unet=residual; [[ "$want" == adopted ]] && wanted=unet=n2v2
+  [[ "$pieces" == "$wanted" ]] || { echo ">> brick 52 is '$want', so the default U-Net must be '$wanted', not '$pieces'"; return 1; }
+  echo ">> $s1; ${s2:-step 2 not run}; brick 52: $verdict; the default: $pieces"
+  # With the data and the runs: the blocks reproduce from runs/b52, and B2's seed-2026 MreB validation sweep rescores
+  # to the same bits (the fast spot check; the pits' sweeps take minutes each).
+  local need w=runs/b47/s2026/B2/dora_deepbacs-mreb.bin t="$LOG_DIR/b2-recheck" target
+  for need in "$EXT/deepbacs-mreb/.complete" runs/b52/step1/B0_s2026_validation.txt runs/b52/step1/B2_s2026_validation.txt "$w"; do
+    [[ -f "$need" ]] || { echo "verdict checked; reproduction skipped (needs data/ext and runs/b52)"; return 77; }
+  done
+  [[ "$(recorded_block b2-step1)" == "$(python3 -I tools/experiments/b2_recheck_reading.py step1 runs/b52/step1)" ]] \
+    || { echo ">> b2-step1 differs from a fresh reading of runs/b52/step1"; return 1; }
+  [[ "$(recorded_block b2-step1-reported)" == "$(python3 -I tools/experiments/b2_recheck_reading.py step1-reported runs/b52/step1)" ]] \
+    || { echo ">> b2-step1-reported differs from a fresh reading of runs/b52/step1"; return 1; }
+  if [[ -n "$s2" ]]; then
+    [[ "$(recorded_block b2-step2)" == "$(python3 -I tools/experiments/b2_recheck_reading.py step2 runs/b52/step2)" ]] \
+      || { echo ">> b2-step2 differs from a fresh reading of runs/b52/step2"; return 1; }
+    [[ "$(recorded_block b2-step2-reported)" == "$(python3 -I tools/experiments/b2_recheck_reading.py step2-reported runs/b52/step2)" ]] \
+      || { echo ">> b2-step2-reported differs from a fresh reading of runs/b52/step2"; return 1; }
+  fi
+  mkdir -p "$t"
+  target="$(awk '$1 == "5.0" && NF == 10 { print $6 }' runs/b52/step1/B0_s2026_validation.txt)"
+  dotnet "$CLI_DLL" fidelity --dataset deepbacs-mreb --split validation --seed 2026 --weights "$w" --precision-target "$target" --sweep \
+    > "$t/sweep.txt" || return 1
+  cmp -s "$t/sweep.txt" runs/b52/step1/B2_s2026_validation.txt || { echo ">> B2's seed-2026 MreB validation sweep doesn't rescore to the same bits"; return 1; }
+  echo ">> brick 52's blocks reproduce, and B2's seed-2026 MreB validation sweep rescores to the same bits"
 }
 
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
@@ -1822,9 +1887,10 @@ MUTATIONS=(
   '46|src/DoraBio.Core/Data/BlindSpot.cs|return n % 2 == 1 ? values[n / 2] : 0.5f * (values[n / 2 - 1] + values[n / 2]);|return values[n / 2];'
   '46|src/DoraBio.Core/Training/ValidationSet.cs|                replacement: config.Replacement);|                replacement: BlindSpotReplacement.Neighbour);'
   '46|src/DoraBio.Core/Training/RoutedNoise2Void.cs|return new(NoiseKind.Independent, n2v2UNet ? NetConfig.N2v2(unet) : unet,|return new(NoiseKind.Independent, unet,'
-  '46|tools/DoraBio.Cli/Program.cs|            N2v2Unet = o.Has("n2v2-unet") ? true : null,|            N2v2Unet = null,'
+  '46|tools/DoraBio.Cli/Program.cs|if (unet is null) return o.Has("n2v2-unet") ? true : null;|if (unet is null) return null;'
+  '46|tools/DoraBio.Cli/Program.cs|"residual" => false,|"residual" => true,'
   '47|docs/RESULTS.md|<!-- n2v2-verdict: not-adopted -->|<!-- n2v2-verdict: adopted -->'
-  '47|src/DoraBio.Core/Recipes.cs|public static readonly string DefaultN2vUNet = "residual";|public static readonly string DefaultN2vUNet = "n2v2";'
+  '47|src/DoraBio.Core/Recipes.cs|public static readonly string DefaultN2vUNet = "n2v2";|public static readonly string DefaultN2vUNet = "residual";'
   '47|docs/RESULTS.md|27.3362  27.2986|27.3362  27.3986'
   '47|tools/experiments/n2v2_test_check.awk|c[2] = fid[arm, 5] - fid["B0", 5] >= -2.0 - 1e-9|c[2] = fid[arm, 5] - fid["B0", 5] >= -4.0 - 1e-9'
   '47|tools/experiments/n2v2_check.awk|mean[s, arm] - mean[s, "B0"] < -0.10 - 1e-9) ok = 0|mean[s, arm] - mean[s, "B0"] < -5.0) ok = 0'
@@ -1858,6 +1924,10 @@ MUTATIONS=(
   '51|src/DoraBio.Core/Fidelity.cs|if (defined.All(p => p.Precision > target)) return defined[0].NetRecall;|if (defined.All(p => p.Precision > target)) return defined[^1].NetRecall;'
   '51|src/DoraBio.Core/Fidelity.cs|var spots = Spots(dogOutput, Threshold(median, mad, SweepK[i]));|var spots = Spots(dogOutput, Threshold(median, mad, OperatingK));'
   '51|tools/DoraBio.Cli/Program.cs|if (o.Has("sweep")) return SpotCurveCommand(o, plan, scope, method, label);|if (o.Has("sweep") || o.Has("weights")) return SpotCurveCommand(o, plan, scope, method, label);'
+  '52|docs/RESULTS.md|<!-- b2-verdict: adopted -->|<!-- b2-verdict: not-adopted -->'
+  '52|docs/RESULTS.md|2028  B2      576    268931  0.745280  0.750381  0.045568  0.747822  0.684422|2028  B2      576    268931  0.745280  0.750381  0.045568  0.747822  0.694422'
+  '52|tools/experiments/b2_check.awk|floor = r6(MM2["B0"] - 0.02)|floor = r6(MM2["B0"] - 0.0)'
+  '52|src/DoraBio.Core/Pipeline.cs|bool n2v2Unet = r.N2v2Unet ?? (n2vMode && frames == 1 && Recipes.DefaultN2vUNet == "n2v2");|bool n2v2Unet = r.N2v2Unet ?? false;'
 )
 
 self_test() {

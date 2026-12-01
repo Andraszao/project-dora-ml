@@ -15,7 +15,8 @@ mkdir -p "$OUT"
 dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
 rm -rf "$OUT/cli" && cp -r tools/DoraBio.Cli/bin/Release/net8.0 "$OUT/cli"
 CLI=(dotnet "$OUT/cli/dora-bio.dll")
-BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --journey "$OUT/journey.json")
+# --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+BUDGET=(--epochs 30 --steps 50 --batch 16 --patch 64 --seed 2026 --mode n2v --unet residual --journey "$OUT/journey.json")
 BUNDLED=godot/models/dora_bio_weights.bin
 DEFAULT=runs/q19/fmd_unet_indep.bin+runs/p3/n2v_corr.bin
 for f in "$BUNDLED" runs/q19/fmd_unet_indep.bin runs/p3/n2v_corr.bin; do [[ -f "$f" ]] || { echo ">> missing $f"; exit 1; }; done

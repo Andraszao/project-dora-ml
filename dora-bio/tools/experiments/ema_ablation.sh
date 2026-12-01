@@ -21,7 +21,8 @@ CLI=(dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll)
 SETS=(fmd deepbacs-mreb deepbacs-nucleoid zerocost-care2d mdc25-tribolium-2d biosr-ccps-2d)
 SEEDS=(2026 2027 2028)
 ARMS=(E1@0.99 E1@0.995 E2@0.99 E2@0.995)
-flags() { local a="$1" d="${1#*@}"; [[ "$a" == E2@* ]] && echo "--n2v2-unet --ema $d" || echo "--ema $d"; }
+# --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+flags() { local a="$1" d="${1#*@}"; [[ "$a" == E2@* ]] && echo "--n2v2-unet --ema $d" || echo "--unet residual --ema $d"; }
 dir_name() { echo "${1/@/_}"; }   # E1@0.99 -> E1_0.99
 
 b0_dir() { [[ "$1" == 2026 ]] && echo runs/scoreboard || echo "runs/b44/seeds/s$1"; }
