@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -79,6 +79,7 @@ CHECKS=(
   "EMA weights (pre-registered, de6c1bf): the bias-corrected average's identities, decay 0 = training without it bit for bit, the optimizer going on from the last step's weights, the kept weights the ones each epoch was judged on, one seed one result; --ema trains routed from the CLI and is recorded, the misuses refused; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: E0) follows the rule from its block, the test splits stay unused, and train --mode n2v's default follows (ema=off); with data + runs/b48 the blocks reproduce and spot checks rescore to the same bits"
   "NAF blocks (pre-registered, 0a27f6b): finite-difference gradients through whole NAF U-Nets (N2V2 options, unaligned), blocked pointwise and depthwise = reference bit for bit, the box mean = a 2-D loop to rounding and its backward its adjoint, LayerNorm per pixel, tiled = whole frame bit for bit, nothing outside the receptive radius reaches a pixel, identity at the start, format 7; --naf, --steps-independent and step-time from the CLI, the misuses refused, the default blocks conv"
   "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
+  "spot curves (pre-registered, 6902b95): the sweep's k = 5 is brick 32's measure bit for bit, recall never rises with k, the three toroidal shifts as registered, a perfect output's chance pairs are what its density predicts, unrelated detections have net recall near 0, M2's interpolation, equal-precision rule, highest-k crossing and edge cases; fidelity --sweep from the CLI on a miniature test_mix: brick 32's table unchanged without it, the k = 5 row equal to brick 32's spots, every rate from its counts, M1 and M2 printed, the misuses refused"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1632,6 +1633,52 @@ gate_50() {   # naf-ablation (brick 50: NAF blocks against the routed default, p
   echo ">> brick 50's blocks reproduce, all 24 NAF runs record their budget, and N2's spot checks rescore to the same bits"
 }
 
+gate_51() {   # spot-curves (brick 51: spot curves and a chance control, pre-registered in PATHWAY.md, 6902b95)
+  test_gate 51-spot-curves || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/spot-curves" w=godot/models/dora_bio_weights.bin plain sweep again code want have
+  dotnet "$CLI_DLL" synth --out "$t/data" --count 3 --size 128 --seed 51 >/dev/null || return 1
+  mkdir -p "$t/fmd/test_mix/raw" "$t/fmd/test_mix/gt"
+  cp "$t/data/noisy/"* "$t/fmd/test_mix/raw/" && cp "$t/data/clean/"* "$t/fmd/test_mix/gt/" || return 1
+  plain="$(dotnet "$CLI_DLL" fidelity --fmd "$t/fmd" --weights "$w")" || return 1
+  sweep="$(dotnet "$CLI_DLL" fidelity --fmd "$t/fmd" --weights "$w" --sweep --precision-target 0.5)" || return 1
+  # Without --sweep, fidelity prints brick 32's table and nothing of the curve.
+  { grep -q "^method " <<<"$plain" && ! grep -q "M1 (F1" <<<"$plain"; } \
+    || { echo ">> fidelity without --sweep must print brick 32's table and no curve"; return 1; }
+  # The curve: 17 thresholds, 2.0 to 10.0 in steps of 0.5, every rate following its row's counts (to the printed
+  # rounding), and M1 = the F1 of the k = 5 row.
+  awk '
+    NR == 3 { refs = $1 }
+    $1 ~ /^[0-9]+\.[05]$/ && NF == 10 {
+      want = 2.0 + 0.5 * rows++
+      if ($1 + 0 != want) { print ">> row " rows " has k = " $1 ", expected " want; bad = 1 }
+      r = $3 / refs; p = ($2 > 0) ? $3 / $2 : -1; cr = $4 / refs
+      if (d($5, r) || (p >= 0 && d($6, p)) || d($8, cr) || d($10, r - cr)) { print ">> row k = " $1 " does not follow its counts"; bad = 1 }
+      if (p >= 0 && d($7, (r + p > 0) ? 2 * p * r / (p + r) : 0)) { print ">> row k = " $1 ": F1 is not 2PR / (P + R)"; bad = 1 }
+      if ($1 == "5.0") f1 = $7
+    }
+    /^M1 \(F1 at k = 5\): / { m1 = $NF }
+    /^M2 \(net recall at precision 0\.500000\): / { m2 = 1 }
+    function d(printed, exact) { return (printed - exact > 6e-7 || exact - printed > 6e-7) }
+    END {
+      if (rows != 17) { print ">> the curve has " rows " rows, expected 17"; bad = 1 }
+      if (m1 == "" || m1 != f1) { print ">> M1 must be the F1 of the k = 5 row"; bad = 1 }
+      if (!m2) { print ">> --precision-target must print M2"; bad = 1 }
+      exit bad
+    }' <<<"$sweep" || return 1
+  # The k = 5 row is brick 32's measure: its counts give the spots found and real that fidelity prints without --sweep.
+  want="$(awk '$1 == "method" && NF == 5 { gsub("%", ""); print $4, $5 }' <<<"$plain")"
+  have="$(awk 'NR == 3 { refs = $1 } $1 == "5.0" && NF == 10 { printf "%.1f %.1f\n", $3 / refs * 100, $3 / $2 * 100 }' <<<"$sweep")"
+  [[ -n "$want" && "$want" == "$have" ]] || { echo ">> the sweep's k = 5 counts give '$have', but brick 32's spots found and real are '$want'"; return 1; }
+  again="$(dotnet "$CLI_DLL" fidelity --fmd "$t/fmd" --weights "$w" --sweep --precision-target 0.5)" || return 1
+  [[ "$again" == "$sweep" ]] || { echo ">> fidelity --sweep must give the same curve twice"; return 1; }
+  for args in "--precision-target 0.5" "--sweep --precision-target 0" "--sweep --precision-target 1.5"; do
+    code=0; dotnet "$CLI_DLL" fidelity --fmd "$t/fmd" --weights "$w" $args >/dev/null 2>&1 || code=$?
+    [[ $code -eq 2 ]] || { echo ">> fidelity $args must be refused: exit 2, got $code"; return 1; }
+  done
+  echo ">> fidelity --sweep: 17 thresholds, rates from their counts, k = 5 = brick 32's spots ($want), M1 and M2; brick 32's table unchanged"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1803,6 +1850,14 @@ MUTATIONS=(
   '50|docs/RESULTS.md|chosen arm: N0 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)|chosen arm: N2 (deepbacs-mreb mean 26.7533 dB; no eligible arm is higher)'
   '50|tools/experiments/naf_check.awk|if (ok && mean[p, a] > mean[p, chosen]) chosen = a|if (mean[p, a] > mean[p, chosen]) chosen = a'
   '50|src/DoraBio.Core/Recipes.cs|DefaultN2vBlocks = "conv";|DefaultN2vBlocks = "naf";'
+  '51|src/DoraBio.Core/Fidelity.cs|spots.Select(s => ((s.X + dx) % width, (s.Y + dy) % height, s.Response)).ToList();|spots.Select(s => (Math.Min(s.X + dx, width - 1), (s.Y + dy) % height, s.Response)).ToList();'
+  '51|src/DoraBio.Core/Fidelity.cs|[(0, height / 2), (width / 2, 0), (width / 2, height / 2)];|[(0, height / 2), (width / 2, 0), (width / 3, height / 2)];'
+  '51|src/DoraBio.Core/Fidelity.cs|chance[i] = shifted / (double)shifts.Length;|chance[i] = shifted / 2.0;'
+  '51|src/DoraBio.Core/Fidelity.cs|public double NetRecall => Recall - ChanceRecall;|public double NetRecall => (Recall - ChanceRecall) / (1 - ChanceRecall);'
+  '51|src/DoraBio.Core/Fidelity.cs|for (int i = defined.Count - 2; i >= 0; i--)|for (int i = 0; i <= defined.Count - 2; i++)'
+  '51|src/DoraBio.Core/Fidelity.cs|if (defined.All(p => p.Precision > target)) return defined[0].NetRecall;|if (defined.All(p => p.Precision > target)) return defined[^1].NetRecall;'
+  '51|src/DoraBio.Core/Fidelity.cs|var spots = Spots(dogOutput, Threshold(median, mad, SweepK[i]));|var spots = Spots(dogOutput, Threshold(median, mad, OperatingK));'
+  '51|tools/DoraBio.Cli/Program.cs|if (o.Has("sweep")) return SpotCurveCommand(o, plan, scope, method, label);|if (o.Has("sweep") || o.Has("weights")) return SpotCurveCommand(o, plan, scope, method, label);'
 )
 
 self_test() {

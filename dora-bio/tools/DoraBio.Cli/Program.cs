@@ -130,6 +130,7 @@ public static class Program
           ext-check [--root data/ext]
                    Verify the public paired datasets from tools/fetch_ext.sh: counts, pairing, decoding, brightness.
           fidelity (--dataset NAME [--root data/ext] | --fmd data/fmd [--level raw]) (--weights W.bin | --predictions DIR [--label TEXT])
+                   [--sweep [--precision-target P]]   (brick 51: the spot curve at k = 2-10, chance from toroidal shifts, M1, M2)
                    What scientists measure, vs the high-SNR reference: are regional intensities still proportional
                    (slope 1.00) and how far off (ratio error), and are spots kept (found) and not invented (real)?
           ext-eval --dataset NAME (--weights WEIGHTS.bin | --predictions DIR [--label TEXT]) [--root data/ext] [--precise]
@@ -1260,6 +1261,9 @@ public static class Program
         }
         else throw new ArgumentException("fidelity needs --weights or --predictions.");
 
+        if (o.Has("sweep")) return SpotCurveCommand(o, plan, scope, method, label);
+        if (o.Has("precision-target")) throw new ArgumentException("--precision-target goes with --sweep.");
+
         var rows = new List<FidelityScore>[3];
         for (int r = 0; r < 3; r++) rows[r] = [];
         foreach (var (name, noisyPath, cleanPath) in plan)
@@ -1282,6 +1286,41 @@ public static class Program
             Console.WriteLine($"{names[r],-10} {p.Slope,6:0.00} {p.RatioError * 100,8:0.0}% {p.SpotsFound * 100,10:0.0}% {p.SpotsReal * 100,9:0.0}%");
         }
         Console.WriteLine($"over {pooled[2].ForegroundTiles} foreground tiles and {pooled[2].ReferenceSpots} reference spots");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>fidelity --sweep</c> (brick 51): the method's spot curve, pooled over the plan's images
+    /// (<see cref="Fidelity.MeasureSpotCurve"/>, <see cref="Fidelity.PoolSpotCurve"/>): at each output threshold k the
+    /// counts, recall, precision, F1, chance recall and precision from the three toroidal shifts, and net recall; then M1
+    /// (F1 at k = 5) and, with <c>--precision-target P</c>, M2 (net recall where precision equals P). Counts are printed
+    /// alongside the rates so brick 52's gate can recompute every rate from the recorded block.
+    /// </summary>
+    private static int SpotCurveCommand(Options o, List<(string Name, string NoisyPath, string CleanPath)> plan, string scope,
+        Func<string, GrayImage, GrayImage> method, string label)
+    {
+        double? target = o.DoubleOrNull("precision-target");
+        if (target is { } t && !(t > 0 && t <= 1)) throw new ArgumentException("--precision-target must be a precision in (0, 1].");
+        var counts = new List<SpotCounts>();
+        foreach (var (name, noisyPath, cleanPath) in plan)
+            counts.Add(Fidelity.MeasureSpotCurve(method(name, ImageLoader.Load(noisyPath)), ImageLoader.Load(cleanPath)));
+        var curve = Fidelity.PoolSpotCurve(counts);
+        static string F(double v) => double.IsNaN(v) ? "-" : v.ToString("0.000000", CultureInfo.InvariantCulture);
+        Console.WriteLine($"{scope}, {plan.Count} images: spot curve vs the high-SNR reference (reference spots at k = 5; output spots at k = 2-10)");
+        Console.WriteLine($"method: {label}");
+        Console.WriteLine($"{curve.ReferenceSpots} reference spots; chance pairs: each image's mean over the toroidal shifts (0, H/2), (W/2, 0), (W/2, H/2)");
+        Console.WriteLine($"{"k",5} {"out spots",9} {"pairs",8} {"chance",11} {"recall",9} {"precision",9} {"F1",9} {"chance R",9} {"chance P",9} {"net recall",10}");
+        foreach (var p in curve.Points)
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{p.K,5:0.0} {p.OutputSpots,9} {p.Pairs,8} {p.ChancePairs,11:0.0000} {F(p.Recall),9} {F(p.Precision),9} {F(p.F1),9} {F(p.ChanceRecall),9} {F(p.ChancePrecision),9} {F(p.NetRecall),10}"));
+        Console.WriteLine($"M1 (F1 at k = 5): {F(curve.M1)}");
+        if (target is { } p0)
+        {
+            double? m2 = Fidelity.MatchedNetRecall(curve.Points, p0);
+            Console.WriteLine(m2 is { } v
+                ? $"M2 (net recall at precision {F(p0)}): {F(v)}"
+                : $"M2 (net recall at precision {F(p0)}): fails (precision below {F(p0)} at every k, or no spots)");
+        }
         return 0;
     }
 
@@ -1586,8 +1625,8 @@ public static class Program
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "struct", "subset", "tau", "threshold", "tile",
+        "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 
