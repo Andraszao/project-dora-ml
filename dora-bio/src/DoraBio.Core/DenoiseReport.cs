@@ -57,6 +57,12 @@ public sealed record DenoiseReportData
     /// <summary>Planes that went to the correlated-noise model.</summary>
     public int CorrelatedPlanes { get; init; }
 
+    /// <summary>The routing decision behind <see cref="CorrelatedPlanes"/> (brick 53), or null without a correlated-noise model.</summary>
+    public RoutingDecision? Routing { get; init; }
+
+    /// <summary>The axis a multi-frame model took its neighbours along (brick 53), or null for single-frame denoising.</summary>
+    public char? WindowAxis { get; init; }
+
     /// <summary>Planes denoised.</summary>
     public required int Planes { get; init; }
 
@@ -107,6 +113,7 @@ public static class DenoiseReport
         void Row(string key, string value) => html.Append(ci, $"<tr><th>{E(key)}</th><td>{value}</td></tr>\n");
         var r = d.Residual;
         bool brightness = Math.Abs(r.NetChange) > NetChangeFlag;
+        string inputSha = Sha256(d.Input), outputSha = Sha256(d.Output);
 
         html.Append("""
             <!doctype html>
@@ -119,6 +126,7 @@ public static class DenoiseReport
             td, th { padding: .2rem .5rem .2rem 0; } code { font-size: .9em; word-break: break-all; }
             .flag { background: #fff4d6; border-left: 4px solid #d99a00; padding: .5rem .8rem; }
             .ok { background: #eaf6ea; border-left: 4px solid #3a8a3a; padding: .5rem .8rem; }
+            .methods { border-left: 4px solid #999; padding: .5rem .8rem; user-select: all; }
             .strip { max-width: 100%; } .strip img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
             .labels { display: grid; font-size: .85rem; color: #555; text-align: center; }
             @media (prefers-color-scheme: dark) { body { background: #141414; color: #e8e8e8; } th { color: #aaa; }
@@ -167,7 +175,7 @@ public static class DenoiseReport
 
         html.Append("<h2>Input</h2>\n<table>\n");
         Row("File", $"<code>{E(Path.GetFullPath(d.Input))}</code>");
-        Row("SHA-256", $"<code>{Sha256(d.Input)}</code>");
+        Row("SHA-256", $"<code>{inputSha}</code>");
         Row("Format", E(d.Format) + (d.Storage is { } s ? $", {E(s.ToString())}" : ""));
         Row("Plane size", $"{d.Size.Width} × {d.Size.Height} pixels");
         Row("Planes and axes", E(d.Layout.ToString()) + $" ({E(SourceName(d.Layout.Source))}" +
@@ -175,7 +183,7 @@ public static class DenoiseReport
         Row("Pixel size", d.PixelSize is { } size ? E(size) : "not recorded");
         html.Append("</table>\n<h2>Output</h2>\n<table>\n");
         Row("Denoised", $"<code>{E(Path.GetFullPath(d.Output))}</code>, float32 in the input's intensity units");
-        Row("SHA-256", $"<code>{Sha256(d.Output)}</code>");
+        Row("SHA-256", $"<code>{outputSha}</code>");
         if (d.Baseline is { } b) Row("Bilateral baseline", $"<code>{E(Path.GetFullPath(b))}</code> (for comparison; not DORA's output)");
         Row("Description carried over", E(d.DescriptionCarried) + (d.PixelSize is null ? "" : "; the pixel size on every page"));
         string vst = d.Vst ? ", variance-stabilized" : "", planesText = d.Planes == 1 ? "1 plane" : $"{d.Planes} planes";
@@ -190,7 +198,11 @@ public static class DenoiseReport
             Row("Correlated-noise model", E(c.Info.Provenance));
             Row("Its content hash", $"<code>{E(d.CorrelatedModelHash)}</code>");
         }
-        html.Append("</table>\n<h2>What this report can't tell you</h2>\n" +
+        html.Append("</table>\n<h2>Methods</h2>\n<p>One paragraph for a paper or a lab notebook, built only from what this run " +
+                    "recorded. The same files denoised the same way by the same build give the same text; edit it as you need.</p>\n");
+        // One unstyled paragraph with no markup inside, so it copies cleanly from any browser (brick 53).
+        html.Append($"<p id=\"methods\" class=\"methods\">{E(MethodsText.Compose(MethodsFacts.From(d, inputSha, outputSha)))}</p>\n");
+        html.Append("<h2>What this report can't tell you</h2>\n" +
                     "<p>Without a clean reference image nobody can measure how close the output is to the truth. The checks above catch " +
                     "the common failures (removed structure, changed brightness); they can't prove their absence. Keep the raw data.</p>\n" +
                     "</body></html>\n");

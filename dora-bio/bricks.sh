@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -81,6 +81,7 @@ CHECKS=(
   "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
   "spot curves (pre-registered, 6902b95): the sweep's k = 5 is brick 32's measure bit for bit, recall never rises with k, the three toroidal shifts as registered, a perfect output's chance pairs are what its density predicts, unrelated detections have net recall near 0, M2's interpolation, equal-precision rule, highest-k crossing and edge cases; fidelity --sweep from the CLI on a miniature test_mix: brick 32's table unchanged without it, the k = 5 row equal to brick 32's spots, every rate from its counts, M1 and M2 printed, the misuses refused"
   "B2 re-checked at matched precision (pre-registered, 6902b95): every M1, M2, mean, bar and step verdict recomputed from the recorded blocks (step 1 on MreB validation, step 2 blind on the pits only after step 1 passed); the verdict (adopted) and train --mode n2v's default U-Net (unet=n2v2) follow; the default is the explicit option bit for bit and --unet residual still trains the earlier U-Net; with data + runs/b52 the blocks reproduce and B2's seed-2026 MreB validation sweep rescores to the same bits"
+  "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -173,13 +174,20 @@ gate_8() {
   baseline="$(sed -n 's/^APP BASELINE: //p' <<< "$out")"
   hash="$(sed -n 's/^APP TRAINED HASH: //p' <<< "$out")"
   [[ -n "$model" && -f "$model" ]] || { echo ">> the app's model isn't a file on disk ('$model'), so the CLI can't be run on it"; return 1; }
-  dotnet "$CLI_DLL" denoise --weights "$model" --in godot/samples/synthetic_cells.tif --out "$t/cli.tif" --baseline "$t/cli_baseline.tif" >/dev/null || return 1
-  cmp -s "$t/cli.tif" "$denoised" || { echo ">> the app's denoised TIFF differs from dora-bio denoise's"; return 1; }
+  # The CLI writes the app's output name, so the two reports' Methods paragraphs (brick 53) must be the same text.
+  dotnet "$CLI_DLL" denoise --weights "$model" --in godot/samples/synthetic_cells.tif --out "$t/dora_bio_denoised.tif" \
+    --baseline "$t/cli_baseline.tif" --report "$t/cli_report.html" >/dev/null || return 1
+  cmp -s "$t/dora_bio_denoised.tif" "$denoised" || { echo ">> the app's denoised TIFF differs from dora-bio denoise's"; return 1; }
   cmp -s "$t/cli_baseline.tif" "$baseline" || { echo ">> the app's baseline TIFF differs from dora-bio denoise --baseline's"; return 1; }
   dotnet "$CLI_DLL" train --data "$t/synth" --out "$t/cli_trained.bin" --epochs 1 --steps 30 --batch 8 --lr 0.001 >/dev/null || return 1
   cli_hash="$(dotnet "$CLI_DLL" info --weights "$t/cli_trained.bin" | sed -n 's/^content hash *: //p')"
   [[ -n "$hash" && "$hash" == "$cli_hash" ]] || { echo ">> the app trained a different model ($hash) than dora-bio train ($cli_hash)"; return 1; }
-  echo ">> app = CLI: denoised and baseline TIFFs byte-identical; trained weights $cli_hash"
+  local app_methods cli_methods
+  app_methods="$(methods_paragraph "$(sed -n 's/^APP REPORT: //p' <<< "$out")")"
+  cli_methods="$(methods_paragraph "$t/cli_report.html")"
+  [[ -n "$app_methods" && "$app_methods" == "$cli_methods" ]] \
+    || { echo ">> the app's Methods paragraph differs from dora-bio denoise --report's:"; diff <(echo "$app_methods") <(echo "$cli_methods"); return 1; }
+  echo ">> app = CLI: denoised and baseline TIFFs byte-identical, the same Methods paragraph; trained weights $cli_hash"
 }
 
 WORKFLOW=../.github/workflows/dora-bio.yml
@@ -1080,6 +1088,13 @@ gate_42() {   # app (brick 42: the Godot app to pilot level)
   # Its report names the saved file and the model that made it.
   grep -qF "$hash" "$report" || { echo ">> the saved report should name the model's content hash ($hash)"; return 1; }
   grep -qF "$(basename "$saved")" "$report" || { echo ">> the saved report should name the saved file"; return 1; }
+  # Its Methods paragraph (brick 53) describes the saved copy: its name and SHA-256, the input's, the model that made it.
+  local para want
+  para="$(methods_paragraph "$report")"
+  for want in "Output $(basename "$saved"): SHA-256 $(sha256sum "$saved" | cut -d' ' -f1)." \
+              "SHA-256 $(sha256sum "$input" | cut -d' ' -f1)." "content hash $hash" "(6 planes of "; do
+    [[ "$para" == *"$want"* ]] || { echo ">> the saved report's Methods paragraph should state '$want': $para"; return 1; }
+  done
   echo ">> the app opens a stack a plane at a time, adapts routed, saves beside the input with its report, and asks for axes when it must"
 }
 
@@ -1755,6 +1770,37 @@ gate_52() {   # b2-recheck (brick 52: B2 re-checked at matched precision, pre-re
   echo ">> brick 52's blocks reproduce, and B2's seed-2026 MreB validation sweep rescores to the same bits"
 }
 
+gate_53() {   # pilot-io (brick 53: the report's Methods paragraph and the watch folder; spec in PATHWAY.md, a6e2cc9)
+  test_gate 53-pilot-io || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/pilot-io" model=godot/models/dora_bio_weights.bin in=godot/samples/synthetic_cells.tif p1 p2 hash want
+  mkdir -p "$t"
+  # Part 1: the Methods paragraph. Two runs, the second in another locale, give the same text.
+  dotnet "$CLI_DLL" denoise --weights "$model" --in "$in" --out "$t/cells_denoised.tif" --report "$t/r1.html" >/dev/null || return 1
+  LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 dotnet "$CLI_DLL" denoise --weights "$model" --in "$in" --out "$t/cells_denoised.tif" \
+    --report "$t/r2.html" >/dev/null 2>&1 || return 1
+  p1="$(methods_paragraph "$t/r1.html")"; p2="$(methods_paragraph "$t/r2.html")"
+  [[ -n "$p1" ]] || { echo ">> the report has no Methods paragraph"; return 1; }
+  [[ "$p1" == "$p2" ]] || { echo ">> the Methods paragraph changed between two runs:"; diff <(echo "$p1") <(echo "$p2"); return 1; }
+  # It names what was recorded: the input's and the output's SHA-256, the model's content hash, the plane and the tiling.
+  hash="$(dotnet "$CLI_DLL" info --weights "$model" | sed -n 's/^content hash *: //p')"
+  for want in "Input synthetic_cells.tif: SHA-256 $(sha256sum "$in" | cut -d' ' -f1)." \
+              "Output cells_denoised.tif: SHA-256 $(sha256sum "$t/cells_denoised.tif" | cut -d' ' -f1)." "content hash $hash;" \
+              "(one plane of " "a 128 px core and a 22 px margin" "No noise check chose between networks" \
+              "its training settings are not recorded in the model file"; do
+    [[ "$p1" == *"$want"* ]] || { echo ">> the Methods paragraph should state '$want': $p1"; return 1; }
+  done
+  [[ "$p1" != *"$t"* && "$p1" != *"$PWD"* ]] || { echo ">> the Methods paragraph must name files, never paths"; return 1; }
+  echo ">> part 1: the Methods paragraph is the same on every run and names the input's and output's SHA-256 and the model's hash"
+}
+
+# methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
+methods_paragraph() {
+  python3 -I -c 'import html, re, sys
+m = re.search(r"<p id=\"methods\" class=\"methods\">([^<]*)</p>", open(sys.argv[1], encoding="utf-8").read())
+print(html.unescape(m.group(1)) if m else "")' "$1"
+}
+
 # recorded_block <marker>: the contents of the ```text block between <!-- marker --> and <!-- /marker --> in RESULTS.md.
 recorded_block() { sed -n "/<!-- $1 -->/,/<!-- \/$1 -->/p" docs/RESULTS.md | sed '1,2d;$d' | sed '$d'; }
 
@@ -1940,6 +1986,11 @@ MUTATIONS=(
   '52|tools/experiments/b2_check.awk|floor = r6(MM2["B0"] - 0.02)|floor = r6(MM2["B0"] - 0.0)'
   '52|src/DoraBio.Core/Pipeline.cs|bool n2v2Unet = r.N2v2Unet ?? (n2vMode && frames == 1 && Recipes.DefaultN2vUNet == "n2v2");|bool n2v2Unet = r.N2v2Unet ?? false;'
   '52|src/DoraBio.Core/Pipeline.cs|if (r.N2v2Unet == true && frames != 1)|if (r.N2v2Unet == true && frames > 3)'
+  '53|src/DoraBio.Core/MethodsText.cs|judged {r.Flagged} of them correlated|judged {r.Sampled} of them correlated'
+  '53|src/DoraBio.Core/MethodsText.cs|content hash {f.Networks[1].ContentHash}|content hash {f.Networks[0].ContentHash}'
+  '53|src/DoraBio.Core/MethodsText.cs|margin = RoundUp(used.ReceptiveRadius, align);|margin = used.ReceptiveRadius;'
+  '53|src/DoraBio.Core/MethodsText.cs|with the recorded settings \"{settings}\"|with the recorded settings \"{provenance}\"'
+  '53|src/DoraBio.Core/MethodsText.cs|if (f.Planes == 1 && r.Sampled == 1)|if (f.Planes == 1 && r.Sampled == 0)'
 )
 
 self_test() {

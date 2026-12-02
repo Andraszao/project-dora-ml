@@ -53,7 +53,8 @@ the bundled synthetic sample and prints `DORA SELFCHECK PASSED`. That's what CI 
 
 Beside it, `<your file>_denoised_report.html` records what was done: the input's checksum, storage and pixel size, the
 model and its settings, and the residual checks. **Open report** shows it in your browser; it needs no internet and can
-be sent to a colleague as it is.
+be sent to a colleague as it is. Its last section is a Methods paragraph you can paste into a paper or a lab notebook:
+the DORA build, the model and how it was trained, and the files' checksums, as one plain paragraph.
 
 ## 4. From Fiji (optional)
 

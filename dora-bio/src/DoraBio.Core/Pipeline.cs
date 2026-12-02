@@ -116,7 +116,7 @@ public static class Pipeline
             report(page, raw, r);
             onProgress?.Invoke(++planesDone, total);
         };
-        BatchDenoising.DenoiseFile(denoiser, input, output, baseline, onPage, cancellation, request.Axes, Notice);
+        BatchDenoising.DenoiseFile(denoiser, input, output, baseline, onPage, cancellation, request.Axes, Notice, out var stackPlan);
         double seconds = clock.Elapsed.TotalSeconds;
         if (total > 1)
         {
@@ -129,7 +129,7 @@ public static class Pipeline
         DenoiseReportData? reportData = null;
         if (request.Report is { } reportPath && residual is not null)
         {
-            reportData = ReportData(request, main, correlated, total, routedPages, seconds, notices, residual, picture, picturePlane);
+            reportData = ReportData(request, main, correlated, total, routedPages, seconds, notices, residual, picture, picturePlane, stackPlan);
             DenoiseReport.Write(reportPath, reportData);
             Log($"📝 report → {reportPath}");
         }
@@ -141,7 +141,7 @@ public static class Pipeline
     /// content hashes taken now, so a model adapted afterwards can't change what the report says made this output).
     /// </summary>
     private static DenoiseReportData ReportData(DenoiseRequest request, LoadedModel main, LoadedModel? correlated, int planes, int routed,
-        double seconds, List<string> notices, ResidualCheck residual, byte[]? picture, int picturePlane)
+        double seconds, List<string> notices, ResidualCheck residual, byte[]? picture, int picturePlane, BatchDenoising.StackPlan plan)
     {
         var head = new byte[16];
         int read;
@@ -161,6 +161,7 @@ public static class Pipeline
             Vst = request.Vst, Seconds = seconds, PeakMemory = self.PeakWorkingSet64, Notices = notices, Residual = residual,
             Picture = picture, PicturePlane = picturePlane,
             ModelHash = WeightsFile.ContentHash(main.Net), CorrelatedModelHash = correlated is null ? null : WeightsFile.ContentHash(correlated.Net),
+            Routing = plan.Correlated is { } c ? new RoutingDecision(c, plan.Flagged, plan.Sampled) : null, WindowAxis = plan.Time?.Axis,
         };
     }
 
