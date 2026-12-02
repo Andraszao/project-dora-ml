@@ -2566,6 +2566,49 @@ guard: PASS (N3 and N4 share the frame estimate, so both arms go on to the selec
   which lowers it by about 18% in SD), so these ratios are a readout, not a bias measurement. Q3's bars judge the blend at
   every level and decide whether this matters.
 
+**Validation** (FMD's validation plan, seed 2026, 46 images per level; never test_mix). The guard passed, so A2′ and A4′
+were trained (today's default: routed Noise2Void with N2V2's U-Net, part A's settings and seed, 4 frames per FOV; every
+level's training frames held both noise kinds, so each is a routed pair). Per arm, every (path, level) cell (blended −
+input, harmed of 46, bar 1, bar 2), the unblended baseline against part A's rule, the choice by Q3's rule, τ with the
+chosen arm, and the diagnostic's τ′:
+
+<!-- q3b-validation -->
+```text
+Q3b validation (seed 2026, FMD's validation plan, one frame per FOV and level): Q3's blend (k9, smooth) with N3 or N4; paths A1, A2′, A3, A4′ (A2 and A4 retrained on today's default); FMD's protocol
+the estimator guard ran first (q3b-guard); an arm with a frame N1 can't calibrate is excluded (N4), as in Q3
+arm N3,k9,smooth   ran on 874/874
+arm N4,k9,smooth   ran on 874/874
+unblended (path level: unblended - input, harmed, part A's rule): A1 raw: +5.04 0/46 yes; A2′ raw: +6.70 0/46 yes; A3 raw: +5.56 0/46 yes; A1 avg2: +3.79 1/46 yes; A2′ avg2: +5.00 0/46 yes; A3 avg2: +4.12 0/46 yes; A4′ avg2: +5.08 0/46 yes; A1 avg4: +2.07 9/46 NO; A2′ avg4: +2.73 3/46 yes; A3 avg4: +2.11 4/46 yes; A4′ avg4: +2.48 3/46 yes; A1 avg8: -0.02 19/46 NO; A2′ avg8: +0.35 10/46 NO; A3 avg8: -0.14 17/46 NO; A4′ avg8: +0.51 10/46 NO; A1 avg16: -2.74 36/46 NO; A2′ avg16: -2.62 36/46 NO; A3 avg16: -3.01 40/46 NO; A4′ avg16: -1.78 26/46 NO
+cells (path level: blended - input, harmed, bar 1, bar 2): per arm
+arm N3,k9,smooth: A1 raw: +4.07 0/46 yes NO; A2′ raw: +4.81 0/46 yes NO; A3 raw: +4.41 0/46 yes NO; A1 avg2: +3.52 0/46 yes NO; A2′ avg2: +3.96 0/46 yes NO; A3 avg2: +3.65 0/46 yes NO; A4′ avg2: +4.06 0/46 yes NO; A1 avg4: +2.57 2/46 yes n/a; A2′ avg4: +2.78 3/46 yes yes; A3 avg4: +2.55 3/46 yes yes; A4′ avg4: +2.65 3/46 yes yes; A1 avg8: +1.36 6/46 NO n/a; A2′ avg8: +1.45 6/46 NO n/a; A3 avg8: +1.27 6/46 NO n/a; A4′ avg8: +1.44 5/46 NO n/a; A1 avg16: -0.23 11/46 NO n/a; A2′ avg16: -0.19 11/46 NO n/a; A3 avg16: -0.35 13/46 NO n/a; A4′ avg16: -0.20 12/46 NO n/a
+arm N3,k9,smooth: cells passed 4/19, mean PSNR 35.8695
+arm N4,k9,smooth: A1 raw: +4.64 0/46 yes NO; A2′ raw: +5.84 0/46 yes NO; A3 raw: +5.07 0/46 yes NO; A1 avg2: +3.81 0/46 yes yes; A2′ avg2: +4.56 0/46 yes NO; A3 avg2: +3.96 0/46 yes NO; A4′ avg2: +4.58 0/46 yes NO; A1 avg4: +2.54 3/46 yes n/a; A2′ avg4: +2.88 3/46 yes yes; A3 avg4: +2.43 3/46 yes yes; A4′ avg4: +2.54 3/46 yes yes; A1 avg8: +1.09 6/46 NO n/a; A2′ avg8: +1.23 6/46 NO n/a; A3 avg8: +0.87 7/46 NO n/a; A4′ avg8: +1.06 6/46 NO n/a; A1 avg16: -0.65 14/46 NO n/a; A2′ avg16: -0.70 20/46 NO n/a; A3 avg16: -0.99 21/46 NO n/a; A4′ avg16: -0.69 15/46 NO n/a
+arm N4,k9,smooth: cells passed 5/19, mean PSNR 35.8963
+chosen arm: N4,k9,smooth (5/19 cells, mean PSNR 35.8963)
+trust threshold (chosen arm; the smallest tau flagging at most 10% of each of A1-A3's raw validation tiles): tau 0.6487 (A1 0.6437, A2′ 0.5103, A3 0.6487)
+clean-input warning on N3's sigma (diagnostic, reported only; the largest tau' firing on at most 10% of the validation raw images): tau' 0.036436019072229486 (fires on 4/46)
+```
+<!-- /q3b-validation -->
+
+- **Chosen: N4** (5 of 19 cells, N3 4). The extra cell is A1 at avg2, where N4's blend stays within 0.1 dB of the
+  unblended path (+3.81 against +3.79). τ = 0.6487 (A3's), and the diagnostic's τ′ = 0.0364 on N3's σ̂, firing on 4 of
+  the 46 raw validation images. Both were committed and pushed before the test.
+- **At raw, most of Q3's cost is gone, not all.** On the same validation frames Q3's choice (N2) cost A1 2.91 dB at raw
+  (+2.13 against +5.04 unblended); N4 costs A1 0.40, A2′ 0.86 and A3 0.49 dB, and N3 0.97, 1.89 and 1.15. Bar 2 at raw
+  allows 0.05, so every raw cell still fails it, for both arms.
+- **On the cleaner frames, Q3's protection is gone.** Q3's blend harmed no A1 or A3 validation image at avg8 or avg16.
+  With N4, 6–7 of 46 are harmed at avg8 and 14–21 at avg16, where the means are 0.65–0.99 dB below the input; N3 does
+  better (5–6 and 11–13 harmed, 0.19–0.35 dB below) and still fails bar 1. This follows from the blend's form: w falls as
+  σ²_n rises, so a larger noise estimate leans the output further toward the network's. Q3's protection on clean frames
+  came with N2 reading low; N3 and N4 read higher (the guard: 1.5–2.5× the measured SD on the frames routed to the
+  structured network at avg4–avg16), and the network's own harm on those frames comes back.
+- **The new baseline.** Unblended, A2′ passes part A's rule at raw, avg2 and avg4, and A4′ at avg2 and avg4; both fail
+  it at avg8 (10 of 46 harmed) and avg16 (2.62 and 1.78 dB below the input), as brick 44's A2 and A4 did on test (A2 at
+  avg4 too): today's default, retrained, still harms FMD's cleaner averaged frames.
+- **What the test is for.** No arm passes bar 2 at raw on any path in validation, so adoption is unlikely. The
+  pre-registration still runs the chosen arm once on test_mix: the verdict is decided there, and the diagnostic is read
+  from the test blocks.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
