@@ -229,6 +229,13 @@ public static class Pipeline
             throw new ArgumentException("Noise2Noise takes one input frame (--frames 1): with several, its target would be part of the input.");
         if (skipCentre && frames != 2)
             throw new ArgumentException("Skip-centre Noise2Noise takes two input frames (t − 1, t + 1); leave --frames out.");
+        // N2V2's U-Net and NAF blocks are single-frame networks: asked for with several input frames, say so in the user's
+        // terms before any lower check names an internal parameter.
+        if (r.N2v2Unet == true && frames != 1)
+            throw new ArgumentException($"N2V2's U-Net (--unet n2v2 / --n2v2-unet) is for single-frame training, and this trains {frames} " +
+                "input frames: leave it out (multi-frame training uses the U-Net with its residual) or train single frames.");
+        if (r.Naf == true && frames != 1)
+            throw new ArgumentException($"NAF blocks (--naf) are for single-frame training, and this trains {frames} input frames.");
         bool timeLapse = frames > 1 || neighbourPairs || skipCentre || r.FrameRange is not null;
         if (r.ValidationRange is { } v0 && r.FrameRange is { } f0 && v0.First <= f0.Last && f0.First <= v0.Last)
             throw new ArgumentException($"--validation-range {v0} overlaps --frame-range {f0}: validation frames must never be trained on.");
@@ -323,7 +330,9 @@ public static class Pipeline
         if (!n2vMode) config = config with { Replacement = BlindSpotReplacement.Neighbour };   // no blind spots to fill
         if (r.Ema is { } ema && !(ema >= 0 && ema < 1)) throw new ArgumentException($"--ema must be at least 0 and below 1 (e.g. 0.99), not {ema}.");
         config = config with { EmaDecay = r.Ema is { } e ? (float)e : n2vMode ? Recipes.DefaultEma : null };
-        bool n2v2Unet = r.N2v2Unet ?? (n2vMode && Recipes.DefaultN2vUNet == "n2v2");
+        // The default reaches single-frame Noise2Void only: N2V2's U-Net is a single-frame network (brick 46), and B2 was
+        // measured single-frame (bricks 47 and 52), so 3-frame training keeps the residual U-Net unless asked otherwise.
+        bool n2v2Unet = r.N2v2Unet ?? (n2vMode && frames == 1 && Recipes.DefaultN2vUNet == "n2v2");
         bool naf = r.Naf ?? (n2vMode && Recipes.DefaultN2vBlocks == "naf");
         if (r.StepsIndependent is < 1) throw new ArgumentException("--steps-independent must be at least 1.");
         int patience = r.Patience ?? (n2vMode ? Recipes.DefaultN2v.Patience : 6);

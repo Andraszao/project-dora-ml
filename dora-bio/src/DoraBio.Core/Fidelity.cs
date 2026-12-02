@@ -23,6 +23,45 @@ public sealed record FidelityScore(double Slope, double RatioError, double Spots
     int ForegroundTiles, int ReferenceSpots, int OutputSpots, int MatchedSpots);
 
 /// <summary>
+/// One image's spot counts along brick 51's threshold sweep (<see cref="Fidelity.MeasureSpotCurve"/>): the reference's
+/// spots fixed at <see cref="Fidelity.OperatingK"/>, the output's at each k of <see cref="Fidelity.SweepK"/>.
+/// </summary>
+/// <param name="ReferenceSpots">Spots detected in the reference.</param>
+/// <param name="OutputSpots">Output spots at each k.</param>
+/// <param name="Pairs">Output spots paired with a reference spot, at each k.</param>
+/// <param name="ChancePairs">Pairs after each of the three toroidal shifts, averaged: what chance alone pairs, at each k.</param>
+public sealed record SpotCounts(int ReferenceSpots, IReadOnlyList<int> OutputSpots, IReadOnlyList<int> Pairs, IReadOnlyList<double> ChancePairs);
+
+/// <summary>One threshold of a pooled spot curve (<see cref="Fidelity.PoolSpotCurve"/>).</summary>
+/// <param name="K">The output's threshold, in robust standard deviations of the reference's response.</param>
+/// <param name="OutputSpots">Output spots, summed over images.</param>
+/// <param name="Pairs">Paired output spots, summed over images.</param>
+/// <param name="ChancePairs">Chance pairs (each image's mean over the three shifts), summed over images.</param>
+/// <param name="Recall">Pairs / reference spots.</param>
+/// <param name="Precision">Pairs / output spots (NaN without output spots).</param>
+/// <param name="F1">2PR / (P + R).</param>
+/// <param name="ChanceRecall">Chance pairs / reference spots.</param>
+/// <param name="ChancePrecision">Chance pairs / output spots.</param>
+public sealed record SpotCurvePoint(double K, int OutputSpots, int Pairs, double ChancePairs, double Recall, double Precision,
+    double F1, double ChanceRecall, double ChancePrecision)
+{
+    /// <summary>Net recall: recall minus chance recall, the plain difference (not divided by 1 − chance recall).</summary>
+    public double NetRecall => Recall - ChanceRecall;
+}
+
+/// <summary>A spot curve pooled over images (brick 51).</summary>
+/// <param name="ReferenceSpots">Reference spots, summed over images.</param>
+/// <param name="Points">One point per k of <see cref="Fidelity.SweepK"/>, in order.</param>
+public sealed record SpotCurve(int ReferenceSpots, IReadOnlyList<SpotCurvePoint> Points)
+{
+    /// <summary>The point at threshold <paramref name="k"/> (one of <see cref="Fidelity.SweepK"/>).</summary>
+    public SpotCurvePoint At(double k) => Points.Single(p => p.K == k);
+
+    /// <summary>M1 of brick 51's pre-registration: F1 at the operating point k = 5, from raw counts.</summary>
+    public double M1 => At(Fidelity.OperatingK).F1;
+}
+
+/// <summary>
 /// Measurements of whether denoising distorts what scientists quantify.
 /// <para><b>Intensities</b> are what a biologist measures with regions of interest: background-subtracted regional means,
 /// compared as ratios. So both images are background-subtracted and scaled by their own 0.1st and 99.9th percentiles
@@ -146,13 +185,137 @@ public static class Fidelity
     /// <summary>Median plus five robust standard deviations (1.4826 × the median absolute deviation).</summary>
     internal static double RobustThreshold(ReadOnlySpan<float> values)
     {
+        var (median, mad) = RobustStatistics(values);
+        return Threshold(median, mad, OperatingK);
+    }
+
+    /// <summary>The median of <paramref name="values"/> and their median absolute deviation from it.</summary>
+    internal static (double Median, double Mad) RobustStatistics(ReadOnlySpan<float> values)
+    {
         var sorted = values.ToArray();
         Array.Sort(sorted);
         double median = sorted[sorted.Length / 2];
         var deviations = sorted.Select(v => Math.Abs(v - median)).ToArray();
         Array.Sort(deviations);
-        return median + 5 * 1.4826 * deviations[deviations.Length / 2];
+        return (median, deviations[deviations.Length / 2]);
     }
+
+    /// <summary>
+    /// t(k) = median + k × 1.4826 × MAD: k robust standard deviations over the median. Written in the order brick 32's
+    /// threshold was (k × 1.4826 first, then × MAD, then + median), so t(5) is today's threshold bit for bit.
+    /// </summary>
+    internal static double Threshold(double median, double mad, double k) => median + k * 1.4826 * mad;
+
+    /// <summary>The operating point of <see cref="Measure"/>: spots above five robust standard deviations.</summary>
+    public const double OperatingK = 5.0;
+
+    /// <summary>
+    /// The output's detection thresholds of a spot curve (brick 51), in robust standard deviations of the reference's
+    /// response: 2.0, 2.5, …, 10.0 (17 points; exact binary fractions, so 5.0 is <see cref="OperatingK"/> exactly).
+    /// </summary>
+    public static IReadOnlyList<double> SweepK { get; } = Enumerable.Range(0, 17).Select(i => 2.0 + 0.5 * i).ToArray();
+
+    /// <summary>
+    /// The three toroidal shifts of the chance control (brick 51's pre-registration): (dx, dy) = (0, ⌊H/2⌋), (⌊W/2⌋, 0)
+    /// and (⌊W/2⌋, ⌊H/2⌋). Moved by one of them, the output's spots keep their number and their density but lose their
+    /// registration with the reference, so the pairs they still make are pairs chance alone would make.
+    /// </summary>
+    public static (int Dx, int Dy)[] ChanceShifts(int width, int height) =>
+        [(0, height / 2), (width / 2, 0), (width / 2, height / 2)];
+
+    /// <summary>
+    /// Brick 51: one image's spot counts along the threshold sweep. The reference's spots are detected as in
+    /// <see cref="Measure"/> (at <see cref="OperatingK"/>) and never change; the output, matched to the reference by least
+    /// squares as there, is detected at every k of <see cref="SweepK"/> and paired by the same greedy rule. At each k the
+    /// output's spots are also moved by each of <see cref="ChanceShifts"/>, with coordinates taken modulo the image size
+    /// (so none falls off the border), and paired again; the mean of the three counts is the image's chance pair count.
+    /// Each k calls <see cref="Spots"/> afresh rather than filtering one list: the strongest-first sort isn't stable, so a
+    /// filtered list could order tied responses differently and pair differently from <see cref="Measure"/> at k = 5.
+    /// </summary>
+    /// <exception cref="ArgumentException">The images differ in size.</exception>
+    public static SpotCounts MeasureSpotCurve(GrayImage output, GrayImage clean)
+    {
+        var reference = ExtBenchmark.NormalizeReference(clean);
+        var matched = ExtBenchmark.MatchToReference(output, reference);
+        var dogReference = DifferenceOfGaussians(reference);
+        var (median, mad) = RobustStatistics(dogReference.Pixels);
+        var refSpots = Spots(dogReference, Threshold(median, mad, OperatingK));
+        var dogOutput = DifferenceOfGaussians(matched);
+        var shifts = ChanceShifts(reference.Width, reference.Height);
+        int n = SweepK.Count;
+        var outputSpots = new int[n];
+        var pairs = new int[n];
+        var chance = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            var spots = Spots(dogOutput, Threshold(median, mad, SweepK[i]));
+            outputSpots[i] = spots.Count;
+            pairs[i] = Pair(spots, refSpots);
+            int shifted = 0;
+            foreach (var (dx, dy) in shifts) shifted += Pair(Shift(spots, dx, dy, reference.Width, reference.Height), refSpots);
+            chance[i] = shifted / (double)shifts.Length;
+        }
+        return new SpotCounts(refSpots.Count, outputSpots, pairs, chance);
+    }
+
+    /// <summary>
+    /// Pools spot curves over images as <see cref="Pool"/> pools spot counts: every count summed over images, then the
+    /// rates. Recall R = Σ pairs / Σ reference spots, precision P = Σ pairs / Σ output spots (NaN where there are no output
+    /// spots), F1 = 2PR / (P + R), chance recall and chance precision from the summed chance pairs, and net recall
+    /// R − chance recall (<see cref="SpotCurvePoint.NetRecall"/>). At k = 5, R and P equal <see cref="Pool"/>'s spots found
+    /// and spots real bit for bit.
+    /// </summary>
+    public static SpotCurve PoolSpotCurve(IReadOnlyList<SpotCounts> images)
+    {
+        int refs = images.Sum(s => s.ReferenceSpots);
+        var points = new SpotCurvePoint[SweepK.Count];
+        for (int i = 0; i < points.Length; i++)
+        {
+            int outs = images.Sum(s => s.OutputSpots[i]), pairs = images.Sum(s => s.Pairs[i]);
+            double chance = images.Sum(s => s.ChancePairs[i]);
+            double recall = refs == 0 ? double.NaN : pairs / (double)refs;
+            double precision = outs == 0 ? double.NaN : pairs / (double)outs;
+            double f1 = double.IsNaN(recall) || double.IsNaN(precision) ? double.NaN
+                : recall + precision == 0 ? 0 : 2 * precision * recall / (precision + recall);
+            points[i] = new SpotCurvePoint(SweepK[i], outs, pairs, chance, recall, precision, f1,
+                refs == 0 ? double.NaN : chance / refs, outs == 0 ? double.NaN : chance / outs);
+        }
+        return new SpotCurve(refs, points);
+    }
+
+    /// <summary>
+    /// M2 of brick 51's pre-registration: a method's net recall where its precision equals <paramref name="target"/>
+    /// (B0's precision at k = 5; B0's own M2 is its net recall at k = 5, read with <see cref="SpotCurve.At"/>, not here).
+    /// <list type="bullet">
+    /// <item>Points without a precision (no output spots) are left out.</item>
+    /// <item>Two neighbouring points bracket the target when their precisions lie on either side of it, or on it. Net
+    /// recall is interpolated linearly against precision between them: nr_i + (P* − P_i)(nr_(i+1) − nr_i) / (P_(i+1) − P_i);
+    /// if the two have equal precision, the value at the higher k.</item>
+    /// <item>When precision crosses the target more than once, the crossing with the highest k counts: the conservative
+    /// one, since recall never rises with k.</item>
+    /// <item>Above the target at every k (cleaner at every threshold): the net recall at the lowest k (2.0).</item>
+    /// <item>Below it at every k, or no spots at all: null, and M2 fails.</item>
+    /// </list>
+    /// </summary>
+    public static double? MatchedNetRecall(IReadOnlyList<SpotCurvePoint> points, double target)
+    {
+        var defined = points.Where(p => !double.IsNaN(p.Precision)).OrderBy(p => p.K).ToList();
+        if (defined.Count == 0) return null;
+        for (int i = defined.Count - 2; i >= 0; i--)
+        {
+            SpotCurvePoint a = defined[i], b = defined[i + 1];
+            if ((a.Precision - target) * (b.Precision - target) > 0) continue;
+            if (a.Precision == b.Precision) return b.NetRecall;
+            return a.NetRecall + (target - a.Precision) * (b.NetRecall - a.NetRecall) / (b.Precision - a.Precision);
+        }
+        if (defined.All(p => p.Precision > target)) return defined[0].NetRecall;
+        if (defined.Count == 1 && defined[0].Precision == target) return defined[0].NetRecall;
+        return null;
+    }
+
+    /// <summary>Spots moved by (dx, dy) on a torus: coordinates modulo the image size, responses and order kept.</summary>
+    internal static List<(int X, int Y, float Response)> Shift(List<(int X, int Y, float Response)> spots, int dx, int dy, int width, int height) =>
+        spots.Select(s => ((s.X + dx) % width, (s.Y + dy) % height, s.Response)).ToList();
 
     /// <summary>Strict local maxima in a 5×5 window above the threshold, strongest first.</summary>
     internal static List<(int X, int Y, float Response)> Spots(GrayImage dog, double threshold)
@@ -179,7 +342,7 @@ public static class Fidelity
     }
 
     /// <summary>Greedy pairing, strongest output spot first, with the nearest unpaired reference spot within the radius.</summary>
-    private static int Pair(List<(int X, int Y, float Response)> output, List<(int X, int Y, float Response)> reference)
+    internal static int Pair(List<(int X, int Y, float Response)> output, List<(int X, int Y, float Response)> reference)
     {
         var used = new bool[reference.Count];
         int pairs = 0;

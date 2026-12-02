@@ -32,8 +32,10 @@ public static class Program
                    [--init WEIGHTS.bin]   (fine-tune existing weights instead of starting fresh)
                    [--mask-ratio 0.02]    (Noise2Void: fraction of pixels hidden per patch)
                    [--replacement neighbour|median]  (Noise2Void: what fills a blind spot; median is N2V2's, brick 46)
-                   [--n2v2-unet]          (N2V2's U-Net: no residual, no top skip; with routing, the independent-noise
-                    network only. Neither option turns routing off)
+                   [--unet residual|n2v2 | --n2v2-unet]  (N2V2's U-Net: no residual, no top skip; with routing, the
+                    independent-noise network only. The default for single-frame routed Noise2Void since brick 52;
+                    3-frame training keeps the residual U-Net and refuses n2v2. --unet residual trains the earlier
+                    U-Net. Neither option turns routing off)
                    [--naf] [--steps-independent N]  (NAF blocks in the U-Net, brick 49; with routing the independent-noise
                     network only, and N sets its steps per epoch while the correlated one keeps --steps; routing stays on)
                    [--ema 0.99]           (keep a bias-corrected moving average of the weights, brick 48: every epoch is
@@ -87,7 +89,8 @@ public static class Program
                     for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
-                   |   info --default-n2v-pieces   (bricks 47-49's defaults: unet=residual|n2v2 replacement=neighbour|median ema=off|D blocks=conv|naf)
+                   |   info --default-n2v-pieces   (bricks 47-52's defaults: unet=residual|n2v2 (for single-frame training; --frames 3
+                                  keeps the residual U-Net) replacement=neighbour|median ema=off|D blocks=conv|naf)
           bench    [--quick] [--json OUT.json]
                    Timings: denoise a frame and one training step, for both architectures (see PerformanceBench).
           bench --roofline [--json OUT.json]
@@ -130,6 +133,7 @@ public static class Program
           ext-check [--root data/ext]
                    Verify the public paired datasets from tools/fetch_ext.sh: counts, pairing, decoding, brightness.
           fidelity (--dataset NAME [--root data/ext] | --fmd data/fmd [--level raw]) (--weights W.bin | --predictions DIR [--label TEXT])
+                   [--sweep [--precision-target P]]   (brick 51: the spot curve at k = 2-10, chance from toroidal shifts, M1, M2)
                    What scientists measure, vs the high-SNR reference: are regional intensities still proportional
                    (slope 1.00) and how far off (ratio error), and are spots kept (found) and not invented (real)?
           ext-eval --dataset NAME (--weights WEIGHTS.bin | --predictions DIR [--label TEXT]) [--root data/ext] [--precise]
@@ -342,7 +346,7 @@ public static class Program
             MaskRatio = o.DoubleOrNull("mask-ratio"),
             Replacement = o.StringOrNull("replacement"),
             Ema = o.DoubleOrNull("ema"),
-            N2v2Unet = o.Has("n2v2-unet") ? true : null,
+            N2v2Unet = UNetChoice(o),
             Naf = o.Has("naf") ? true : null,
             StepsIndependent = o.IntOrNull("steps-independent"),
             LearningRate = o.DoubleOrNull("lr"),
@@ -1260,6 +1264,9 @@ public static class Program
         }
         else throw new ArgumentException("fidelity needs --weights or --predictions.");
 
+        if (o.Has("sweep")) return SpotCurveCommand(o, plan, scope, method, label);
+        if (o.Has("precision-target")) throw new ArgumentException("--precision-target goes with --sweep.");
+
         var rows = new List<FidelityScore>[3];
         for (int r = 0; r < 3; r++) rows[r] = [];
         foreach (var (name, noisyPath, cleanPath) in plan)
@@ -1282,6 +1289,60 @@ public static class Program
             Console.WriteLine($"{names[r],-10} {p.Slope,6:0.00} {p.RatioError * 100,8:0.0}% {p.SpotsFound * 100,10:0.0}% {p.SpotsReal * 100,9:0.0}%");
         }
         Console.WriteLine($"over {pooled[2].ForegroundTiles} foreground tiles and {pooled[2].ReferenceSpots} reference spots");
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>train</c>'s U-Net choice: <c>--unet residual</c> (the U-Net with its global residual and top skip, the default
+    /// until brick 52) or <c>--unet n2v2</c> / <c>--n2v2-unet</c> (N2V2's, without them; the routed default since brick
+    /// 52); null when neither is given, so <see cref="Pipeline"/> applies <see cref="Recipes.DefaultN2vUNet"/>.
+    /// </summary>
+    private static bool? UNetChoice(Options o)
+    {
+        string? unet = o.StringOrNull("unet");
+        if (unet is null) return o.Has("n2v2-unet") ? true : null;
+        bool n2v2 = unet switch
+        {
+            "residual" => false,
+            "n2v2" => true,
+            _ => throw new ArgumentException($"Unknown --unet '{unet}' (use residual or n2v2)."),
+        };
+        if (o.Has("n2v2-unet") && !n2v2) throw new ArgumentException("--n2v2-unet contradicts --unet residual.");
+        return n2v2;
+    }
+
+    /// <summary>
+    /// <c>fidelity --sweep</c> (brick 51): the method's spot curve, pooled over the plan's images
+    /// (<see cref="Fidelity.MeasureSpotCurve"/>, <see cref="Fidelity.PoolSpotCurve"/>): at each output threshold k the
+    /// counts, recall, precision, F1, chance recall and precision from the three toroidal shifts, and net recall; then M1
+    /// (F1 at k = 5) and, with <c>--precision-target P</c>, M2 (net recall where precision equals P). Counts are printed
+    /// alongside the rates so brick 52's gate can recompute every rate from the recorded block.
+    /// </summary>
+    private static int SpotCurveCommand(Options o, List<(string Name, string NoisyPath, string CleanPath)> plan, string scope,
+        Func<string, GrayImage, GrayImage> method, string label)
+    {
+        double? target = o.DoubleOrNull("precision-target");
+        if (target is { } t && !(t > 0 && t <= 1)) throw new ArgumentException("--precision-target must be a precision in (0, 1].");
+        var counts = new List<SpotCounts>();
+        foreach (var (name, noisyPath, cleanPath) in plan)
+            counts.Add(Fidelity.MeasureSpotCurve(method(name, ImageLoader.Load(noisyPath)), ImageLoader.Load(cleanPath)));
+        var curve = Fidelity.PoolSpotCurve(counts);
+        static string F(double v) => double.IsNaN(v) ? "-" : v.ToString("0.000000", CultureInfo.InvariantCulture);
+        Console.WriteLine($"{scope}, {plan.Count} images: spot curve vs the high-SNR reference (reference spots at k = 5; output spots at k = 2-10)");
+        Console.WriteLine($"method: {label}");
+        Console.WriteLine($"{curve.ReferenceSpots} reference spots; chance pairs: each image's mean over the toroidal shifts (0, H/2), (W/2, 0), (W/2, H/2)");
+        Console.WriteLine($"{"k",5} {"out spots",9} {"pairs",8} {"chance",11} {"recall",9} {"precision",9} {"F1",9} {"chance R",9} {"chance P",9} {"net recall",10}");
+        foreach (var p in curve.Points)
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"{p.K,5:0.0} {p.OutputSpots,9} {p.Pairs,8} {p.ChancePairs,11:0.0000} {F(p.Recall),9} {F(p.Precision),9} {F(p.F1),9} {F(p.ChanceRecall),9} {F(p.ChancePrecision),9} {F(p.NetRecall),10}"));
+        Console.WriteLine($"M1 (F1 at k = 5): {F(curve.M1)}");
+        if (target is { } p0)
+        {
+            double? m2 = Fidelity.MatchedNetRecall(curve.Points, p0);
+            Console.WriteLine(m2 is { } v
+                ? $"M2 (net recall at precision {F(p0)}): {F(v)}"
+                : $"M2 (net recall at precision {F(p0)}): fails (precision below {F(p0)} at every k, or no spots)");
+        }
         return 0;
     }
 
@@ -1586,8 +1647,8 @@ public static class Program
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
         "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
-        "precise", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "struct", "subset", "tau", "threshold", "tile",
+        "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
         };
 

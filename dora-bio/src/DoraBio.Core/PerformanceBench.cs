@@ -71,13 +71,16 @@ public static class PerformanceBench
     /// U-Net, plus the dilated network's denoise and Noise2Void step on the reference kernels, so the blocked kernels'
     /// speedup can be checked on whatever machine runs this (gate 24). On AVX-512 machines the dilated denoise and
     /// Noise2Void step and the U-Net denoise are also timed with the 512-bit kernels turned off ("blocked-256", brick
-    /// 36), interleaved with the normal runs. Full: a 512×512 frame (5 runs) and batch 16 at 64 px (10 steps). Quick
-    /// (for gate 22): 128×128 and batch 4 at 32 px, 3 runs each.
+    /// 36), interleaved with the normal runs. Full: a 512×512 frame (5 runs) and batch 16 at 64 px (10 steps), and every
+    /// interleaved comparison 15 runs of each variant; quick (for gate 22): 128×128 and batch 4 at 32 px, 3 runs each.
+    /// The comparisons took 5 runs until 2026-12-01: on a shared 4-vCPU host one 5-run U-Net comparison came out at
+    /// 0.90× and another at 1.11× while five reruns gave 1.24–1.38×. A burst of noise over two or three runs can move a
+    /// 5-run median; it takes eight to move a 15-run one, and the interleaving makes both sides share it.
     /// </summary>
     public static IReadOnlyList<BenchTiming> Run(bool quick)
     {
         int size = quick ? 128 : 512, batch = quick ? 4 : 16, patch = quick ? 32 : 64;
-        int denoiseRuns = quick ? 3 : 5, stepRuns = quick ? 3 : 10;
+        int denoiseRuns = quick ? 3 : 5, stepRuns = quick ? 3 : 10, comparisonRuns = quick ? 3 : 15;
         var results = new List<BenchTiming>();
         // The standard dilated network (24 features, 1-2-4-8-4-2-1) and the default U-Net, whichever is the default.
         foreach (var config in new[] { new NetConfig(24, [1, 2, 4, 8, 4, 2, 1]), NetConfig.UNet() })
@@ -90,16 +93,16 @@ public static class PerformanceBench
             {
                 // The speedups gate 24 checks are measured with the variants' runs interleaved (A, B, C, A, B, C, …),
                 // so noise and drift on a shared machine hit every side alike. These replace the plain timings above.
-                var denoise = DenoiseVariants(net, size, denoiseRuns, reference: true);
+                var denoise = DenoiseVariants(net, size, comparisonRuns, reference: true);
                 results[results.FindIndex(t => t.Name == "denoise" && t.Architecture == "dilated")] = denoise[0];
                 results.AddRange(denoise.Skip(1));
-                var step = TrainStepVariants(net, TrainingMode.Noise2Void, batch, patch, stepRuns, reference: true);
+                var step = TrainStepVariants(net, TrainingMode.Noise2Void, batch, patch, comparisonRuns, reference: true);
                 results[results.FindIndex(t => t.Name == "train-step-n2v" && t.Architecture == "dilated")] = step[0];
                 results.AddRange(step.Skip(1));
             }
             else if (WideAvailable)
             {
-                var denoise = DenoiseVariants(net, size, denoiseRuns, reference: false);
+                var denoise = DenoiseVariants(net, size, comparisonRuns, reference: false);
                 results[results.FindIndex(t => t.Name == "denoise" && t.Architecture == "unet")] = denoise[0];
                 results.AddRange(denoise.Skip(1));
             }

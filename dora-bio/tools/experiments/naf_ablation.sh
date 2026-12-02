@@ -21,7 +21,8 @@ dotnet build tools/DoraBio.Cli -c Release -v q >/dev/null
 CLI=(dotnet tools/DoraBio.Cli/bin/Release/net8.0/dora-bio.dll)
 SETS=(fmd deepbacs-mreb deepbacs-nucleoid zerocost-care2d mdc25-tribolium-2d biosr-ccps-2d)
 SEEDS=(2026 2027 2028)
-declare -A FLAGS=([N1]="--naf --steps-independent $S1" [N2]="--naf --n2v2-unet --steps-independent $S2")
+# --unet residual: this run's U-Net, routed Noise2Void's default until brick 52 made N2V2's the default; named so it reproduces.
+declare -A FLAGS=([N1]="--unet residual --naf --steps-independent $S1" [N2]="--naf --n2v2-unet --steps-independent $S2")
 
 b0_dir() { [[ "$1" == 2026 ]] && echo runs/scoreboard || echo "runs/b44/seeds/s$1"; }
 noise_line() { sed -n 's/.*noise check: \([0-9]* of [0-9]*\) training images.*/\1/p' "$1"; }
