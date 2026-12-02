@@ -316,16 +316,17 @@ zstd-compressed, which DORA doesn't decode.
 | 50 ✅ | quality | NAFNet blocks against the U-Net at equal CPU time, on the scoreboard sets with three seeds. FiLM (Q13 lost by 0.19 dB) is re-tested only if brick 44 finds harm on cleaner inputs, as the fix for that harm | pre-registered. [Pre-registered](#bricks-4950-pre-registration-nafnet-blocks-in-the-u-net) 2026-11-30: arms N1 (NAF blocks) and N2 (with N2V2's changes), equal measured CPU training time, brick 48's selection and bars. **Note, 2026-11-30 (owner):** brick 44 did find harm on cleaner inputs, but FiLM's re-test is its own pass, after Q3b, not part of this one. **Done 2026-12-01** ([results](docs/RESULTS.md#naf-blocks-against-the-routed-default-brick-50)): **not adopted; the test splits weren't used.** The budget, timed before any run, gave the NAF arms 33 steps per epoch to N0's 50 (a NAF step costs 1.5×; a 512² denoise 3.3–3.5×). No arm was eligible on validation: both gained on MreB (N1 +0.23, N2 +0.38 dB) and in precision (+12.0, +13.9 points) but missed the pits guard (−0.20, −0.34 dB) and the recall bound (2.9 and 4.4 points fewer spots found, 2.0 allowed). At equal time they can't be told apart from their smaller step budget |
 | 51 ✅ | build | **Spot curves and a chance control** (owner, 2026-12-01, after bricks 47, 48 and 50 each gained MreB precision but missed its fixed-threshold recall bound): the output's spot threshold swept at k = 2–10 robust SDs, the chance baseline from toroidally shifted detections, F1 at today's threshold and net recall at B0's precision; `fidelity --sweep` | k = 5 equals today's counts bit for bit; [pre-registered](#bricks-5152-pre-registration-spots-at-matched-precision-and-b2-re-checked-blind-on-the-biosr-pits) 2026-12-01. **Done 2026-12-01** (gate 51): `fidelity --sweep [--precision-target P]`; brick 32's 18 recorded blocks reproduce unchanged; on synthetic ground truth a perfect output's chance pairs came to 1.004× what its density predicts, and detections unrelated to the reference reached 3.6% recall with net recall −0.001 |
 | 52 ✅ | quality | **B2 re-checked at matched precision:** MreB's validation images first; only if B2 passes there, blind on the BioSR+ pits' test split (spot fidelity never measured there); adopted directly if both pass | [pre-registered](#bricks-5152-pre-registration-spots-at-matched-precision-and-b2-re-checked-blind-on-the-biosr-pits) 2026-12-01. **Done 2026-12-01** ([results](docs/RESULTS.md#b2-re-checked-at-matched-precision-bricks-5152)): **adopted.** Step 1 (MreB validation): M1 0.481 against 0.436, M2 0.378 against a floor of 0.369. Step 2 (pits, blind, once): M1 0.761 against 0.757, M2 0.688 against a floor of 0.668, precision 0.810 against 0.786; narrow and seed-dependent on the pits. Single-frame routed Noise2Void's independent-noise network is now N2V2's U-Net (`--unet residual` for the earlier one; 3-frame training keeps it, since N2V2's U-Net is single-frame) |
+| 53 | build | **Pilot I/O** (owner, 2026-12-02, Option 2 after brick 52; one build brick in two parts, so the build/quality cadence holds): (1) a deterministic **Methods paragraph** in the denoise report, built only from what the run already records; (2) `dora-bio watch`, a **watch folder** that ingests only finished files and publishes each output by atomic rename | [spec](#brick-53-spec-pilot-io-the-methods-paragraph-and-the-watch-folder) agreed 2026-12-02, before any of its code: the paragraph is identical across runs and cultures and names only recorded facts; a reader polling the output folder never sees a partial file; outputs equal `dora-bio denoise`'s byte for byte |
 | **Stage 3** | | **Context: 3D and time** | |
-| 53 | build | **2.5D context:** neighbouring slices or frames (z−1, z, z+1) as input channels; exact volume tiling with a one-slice halo | tiled equals whole volume |
-| 54 | quality | 2.5D against 2D on Tribolium and Planaria (3D) and the time-lapses | pre-registered |
+| 54 | build | **2.5D context:** neighbouring slices or frames (z−1, z, z+1) as input channels; exact volume tiling with a one-slice halo | tiled equals whole volume |
+| 55 | quality | 2.5D against 2D on Tribolium and Planaria (3D) and the time-lapses | pre-registered |
 | **Stage 4** | | **Stronger base weights (optional offline GPU)** | |
-| 55 | build | **GPU training and export:** a PyTorch training script for DORA's architectures that writes DORA's weight format | the same weights give the same outputs in PyTorch and in DORA's C# inference |
-| 56 | quality | **Supervised scoreboard:** NAFNet-style blocks (with TLC-style local pooling, so tiling stays exact) and wider networks, trained on the GPU, against the 2025 challenge leaderboard and CARE run here | pre-registered |
-| 57 | build | `train-stream`: training data read from disk as a seeded working set. **Spec (agreed 2026-11-27):** two-level seeded sampling: the seed shuffles which shards are resident, patches are drawn within the resident window, and LRU only decides what is evicted (compact per-image descriptors, pre-allocated pixel buffers, as in the owner's Galadriel loader notes); the cache changes I/O, never the draw order. Also: a step whose gradient isn't finite is skipped, in the trainer and `OnlineAdapter` (no effect on finite gradients, so every recorded result still reproduces) | peak memory flat in dataset size; bit-identical weights to an in-memory run with the same draw order, with a cache cap small enough to force eviction; and windowed sampling costs no quality against uniform sampling (FMD within the seed spread), since it mixes images less per step |
-| 58 | quality | **The shippable model:** one network pretrained on the permissive corpus (synthetic + CC BY / CC0), adapted per sample on the CPU; `ATTRIBUTIONS.md` generated. Ablation arm (agreed 2026-11-27, from v1's progressive-noise and occlusion training): a calibrated Poisson–Gaussian noise ladder (5 tiers) plus 2×2-block and streak occlusion in pretraining, testing whether it stops isolated outliers passing through the global residual and top skip (spot precision, brick 32) | beats today's bundled model on every benchmark and on FMD, which it never saw; becomes the default |
+| 56 | build | **GPU training and export:** a PyTorch training script for DORA's architectures that writes DORA's weight format | the same weights give the same outputs in PyTorch and in DORA's C# inference |
+| 57 | quality | **Supervised scoreboard:** NAFNet-style blocks (with TLC-style local pooling, so tiling stays exact) and wider networks, trained on the GPU, against the 2025 challenge leaderboard and CARE run here | pre-registered |
+| 58 | build | `train-stream`: training data read from disk as a seeded working set. **Spec (agreed 2026-11-27):** two-level seeded sampling: the seed shuffles which shards are resident, patches are drawn within the resident window, and LRU only decides what is evicted (compact per-image descriptors, pre-allocated pixel buffers, as in the owner's Galadriel loader notes); the cache changes I/O, never the draw order. Also: a step whose gradient isn't finite is skipped, in the trainer and `OnlineAdapter` (no effect on finite gradients, so every recorded result still reproduces) | peak memory flat in dataset size; bit-identical weights to an in-memory run with the same draw order, with a cache cap small enough to force eviction; and windowed sampling costs no quality against uniform sampling (FMD within the seed spread), since it mixes images less per step |
+| 59 | quality | **The shippable model:** one network pretrained on the permissive corpus (synthetic + CC BY / CC0), adapted per sample on the CPU; `ATTRIBUTIONS.md` generated. Ablation arm (agreed 2026-11-27, from v1's progressive-noise and occlusion training): a calibrated Poisson–Gaussian noise ladder (5 tiers) plus 2×2-block and streak occlusion in pretraining, testing whether it stops isolated outliers passing through the global residual and top skip (spot precision, brick 32) | beats today's bundled model on every benchmark and on FMD, which it never saw; becomes the default |
 | **Stage 5** | | **State of the art as a tool** | |
-| 59+ | builds | **ROI correction brush** (agreed 2026-11-27, v1's "Teach Dora" done right): "not a spot" / "real structure" strokes adapt through `OnlineAdapter` (persistent Adam, never a fresh t = 1 sign-step), one-click rollback, every stroke in the weights' provenance and the journey log. One stroke (mouse-down to mouse-up) is one logged command (ROI mask, mode, steps, learning rate, seed), never a wall-clock coalescing window, and replaying the log reproduces the adapted weights bit for bit (a gate); undo is an in-memory ring of snapshots that hold the weights *and* Adam's moments and step count (about 1.4 MB each for the 118k U-Net, 32 deep), so an undone stroke leaves no momentum behind; its quality pass is pre-registered before it ships: on MreB, do a few brushed ROIs raise held-out spot precision without lowering recall, the whole-image slope or PSNR on frames that weren't brushed (shared convolution weights make every stroke a global edit). **Track Changes**, merged into the "what was removed" view: the signed difference between any two saved states (raw, base, adapted, brush edits), computed exactly on the CPU in float32 and only coloured by a shader (sign, deadband, diverging LUT), with a per-ROI net intensity change; denoised − raw is a hint, not a verdict, since raw is noisy; gated under Xvfb + Mesa by colour classes on positive, negative and in-deadband patches (headless Godot never runs shaders). Live telemetry stays reference-free (residual whiteness, the noise check, estimated SNR gain): slope and spot precision need a reference and stay benchmark measurements. The delta-channel export waits for the OME-TIFF writer and a per-output provenance file. **Viewer requests** (with `viewport-chunks` / `ui-stack`): the bridge keeps one pending slot per request kind (latest wins) instead of refusing work while busy, and a newer request cancels a stale frame between tiles (`TiledInference` already takes a cancellation token); a cancelled frame is never shown as finished; gate: a headless test scrubs 13 → 14 → 15 → 16 during a busy job and only 16 runs, with the shown frame carrying the last request's id. Frontend only: the CLI and gates keep their deterministic pipelines. Then: uncertainty view; the fidelity report in the app; vendor formats (OME-TIFF first, then CZI/ND2, from `vendor-corpus`); `ui-stack`; `viewport-chunks`; a napari/Fiji bridge; release | per brick |
+| 60+ | builds | **ROI correction brush** (agreed 2026-11-27, v1's "Teach Dora" done right): "not a spot" / "real structure" strokes adapt through `OnlineAdapter` (persistent Adam, never a fresh t = 1 sign-step), one-click rollback, every stroke in the weights' provenance and the journey log. One stroke (mouse-down to mouse-up) is one logged command (ROI mask, mode, steps, learning rate, seed), never a wall-clock coalescing window, and replaying the log reproduces the adapted weights bit for bit (a gate); undo is an in-memory ring of snapshots that hold the weights *and* Adam's moments and step count (about 1.4 MB each for the 118k U-Net, 32 deep), so an undone stroke leaves no momentum behind; its quality pass is pre-registered before it ships: on MreB, do a few brushed ROIs raise held-out spot precision without lowering recall, the whole-image slope or PSNR on frames that weren't brushed (shared convolution weights make every stroke a global edit). **Track Changes**, merged into the "what was removed" view: the signed difference between any two saved states (raw, base, adapted, brush edits), computed exactly on the CPU in float32 and only coloured by a shader (sign, deadband, diverging LUT), with a per-ROI net intensity change; denoised − raw is a hint, not a verdict, since raw is noisy; gated under Xvfb + Mesa by colour classes on positive, negative and in-deadband patches (headless Godot never runs shaders). Live telemetry stays reference-free (residual whiteness, the noise check, estimated SNR gain): slope and spot precision need a reference and stay benchmark measurements. The delta-channel export waits for the OME-TIFF writer and a per-output provenance file. **Viewer requests** (with `viewport-chunks` / `ui-stack`): the bridge keeps one pending slot per request kind (latest wins) instead of refusing work while busy, and a newer request cancels a stale frame between tiles (`TiledInference` already takes a cancellation token); a cancelled frame is never shown as finished; gate: a headless test scrubs 13 → 14 → 15 → 16 during a busy job and only 16 runs, with the shown frame carrying the last request's id. Frontend only: the CLI and gates keep their deterministic pipelines. Then: uncertainty view; the fidelity report in the app; vendor formats (OME-TIFF first, then CZI/ND2, from `vendor-corpus`); `ui-stack`; `viewport-chunks`; a napari/Fiji bridge; release | per brick |
 
 **Numbering.** The rows were renumbered on 2026-11-27 when pilot readiness (41a–43) went in ahead of Track B; brick
 numbers inside earlier pre-registrations are those of their time (brick 40's "train-stream, brick 47" is now 54). They
@@ -335,7 +336,7 @@ pass", written before, is now 44). On 2026-11-29 Q3 went in as row 45 (owner), s
 EMA 48, the NAFNet blocks 49–50, and every later row moved up by one; the owner decision after brick 44's part B names
 the rows of its day (EMA "row 47", NAFNet "rows 48–49", Track B "rows 45–46"), and train-stream is now 55. On 2026-12-01 the spot-curve pass went in as
 rows 51–52 (owner), so 2.5D context became 53–54, GPU training 55, the supervised scoreboard 56, train-stream 57, the
-shippable model 58 and the ROI brush 59+.
+shippable model 58 and the ROI brush 59+. On 2026-12-02 pilot I/O went in as row 53 (owner), so 2.5D context became 54–55, GPU training 56, the supervised scoreboard 57, train-stream 58, the shippable model 59 and the ROI brush 60+.
 
 **Checkpoints.** The lab pilot starts as soon as stage 1 passes (Q12), not at the end. If Q12 misses, stage 1's
 scoreboard (38) still runs, to show whether the gap is general or specific to the Q18 sets.
@@ -1288,6 +1289,137 @@ From brick 47's recorded test numbers, B2's F1 at today's threshold is already h
   - if step 1 failed, no pits spot block exists;
   - the default follows the verdict;
   - with the data and the runs, the blocks reproduce.
+
+### Brick 53 spec: pilot I/O (the Methods paragraph and the watch folder)
+
+Agreed 2026-12-02, before any of its code exists. The owner chose Option 2 (pilot features) after brick 52 and locked
+the shape and the four calls below, plus five edge cases, the same day. A build brick: nothing is measured, so there are
+no bars; the gate checks the behaviour written here. One brick in two parts, each its own green commit; gate 53 covers
+both.
+
+**Locked calls.**
+
+- **One brick.** It has two parts. Planned rows 53 and later move down by one.
+- **The poll.** By default the watch folder polls every 2 s, and a file is ready after two consecutive unchanged polls.
+  The interval is a flag (`--poll-ms`, default 2000), so the gate's slow-writer tests run at 50–100 ms.
+- **A separate output folder.** `--out` is required. A `--out` equal to `--in`, or inside it, is refused.
+- **CLI only.** The watch folder is CLI only in this brick. The app gets part 1 through the shared report code, and gets
+  no new UI.
+
+**Part 1: the Methods paragraph.**
+
+- **Where.** The existing report (`denoise --report`; the app writes the same report) gains a "Methods" section. It holds
+  one paragraph of plain prose in an unstyled block: no markup inside, no line breaks, no bold splitting a sentence. It
+  is meant to be pasted into a paper or a lab notebook.
+- **Code.**
+  - `MethodsText.Compose(MethodsFacts)`: a pure function, using the invariant culture.
+  - `MethodsFacts.From(DenoiseReportData)`: plumbing only. The report data gains the routing plan the run already
+    computed (planes sampled, planes flagged); it gains no new measurement.
+- **What it states, and only from these recorded fields:**
+  - **The build:** `Pipeline.Version`, which carries the git commit.
+  - **The mode:** single-frame, 3 input frames, or skip-centre. It comes from the configuration of the network that
+    denoised.
+  - **Each network given:** its architecture from its configuration (for the U-Net: "without a global residual or top
+    skip" when it is N2V2's), its content hash, and which network denoised.
+  - **Training:**
+    - the training record is quoted verbatim: the part of the provenance that `Pipeline.TrainingRecord` writes, from
+      "trained by DORA" to the data fingerprint and image count;
+    - so is a routed-training clause ("routed (Q20): …", which names structured blind spots and their footprint) when
+      the provenance has one;
+    - the free-text description before them is never quoted, because it can hold paths and names;
+    - a model without a training record (the bundled format-1 model) gets "its training settings are not recorded in
+      the model file". Nothing is inferred.
+  - **Routing (edge case 1),** which never implies a noise check that didn't run:
+    - **One network given:** no noise check routed the planes. The paragraph says so ("every plane was denoised by the
+      same network; no routing"). This covers supervised models and explicit single-network weights.
+    - **Two networks, one image or plane:** "DORA's noise check judged the noise [independent between pixels |
+      correlated between neighbouring pixels], so the [X] network denoised it". Never "1 of 1".
+    - **Two networks, a stack:** "DORA's noise check sampled k of the n planes and judged f of them correlated, so
+      every plane was denoised by the [X] network", following the stack-level decision the run made.
+  - **Tiling:**
+    - the tile core (128 px by default);
+    - the margin of the network that denoised: its receptive radius, rounded up to the U-Net's alignment, and clipped at
+      the image edge;
+    - "which gives exactly the result of whole-image inference";
+    - variance stabilization, when it was used.
+  - **The data:** the number of planes and the axes as DORA used them; the input's and the output's SHA-256 (full).
+    File names only, never paths.
+- **Never in it:** dates, wall time, memory, paths, accuracy or quality claims, and external citations ("et al.", URLs,
+  DOIs).
+- **Unit tests** (`Brick=53-pilot-io`):
+  - golden strings for fixed fact sets: the bundled single model; routed single-frame N2V2 with structured blind spots,
+    for a stack and for a single image; a 3-frame residual U-Net; a supervised model alone;
+  - the same text under the invariant, de-DE and ja-JP cultures;
+  - two calls give the same text;
+  - no newline, `<`, `http`, `doi` or `et al.`;
+  - toggling one fact changes only its own phrase;
+  - the report holds the HTML-encoded paragraph, and decoding it gives `Compose`'s text.
+
+**Part 2: the watch folder.**
+
+- **Command:** `dora-bio watch --in DIR --out DIR --weights W [--weights-correlated W2] [--report] [--poll-ms N]
+  [--once]`.
+- **Core:**
+  - `WatchFolder` holds the loop;
+  - a pure `IngestTracker` takes snapshots in and gives ready files out, so the tests never sleep;
+  - every file goes through `Pipeline.Denoise` (one entry point), with the models loaded once.
+- **Ingest:**
+  - **Candidates:** `.tif`, `.tiff`, `.png` and `.mrc` files directly in `--in`, matched case-insensitively (edge
+    case 2: acquisition software often writes `.TIF`).
+  - **Ignored:** names that start with `.` or `~`, and the suffixes `.tmp`, `.part`, `.partial`, `.crdownload`,
+    `.download`, `.filepart`, `.swp`, `~` and DORA's own `.dora-partial`, also case-insensitively.
+  - **Ready:**
+    - two consecutive polls see the same size and last-write time;
+    - the size is above 0;
+    - the file opens with `FileAccess.Read, FileShare.Read` (edge case 4). On Windows that open fails while the
+      acquisition software still holds the file for writing, so the file waits. On Linux and macOS locks are advisory,
+      so the two-poll rule covers active writers.
+  - **Decode failures:** a file that fails to decode is logged and retried only after its size or last-write time
+    changes.
+- **Output:**
+  - **The temporary file:** `<out>/.<stem>_denoised.tif.dora-partial`, in the output folder itself so the rename stays
+    on one volume. It is flushed to disk, then renamed to `<out>/<stem>_denoised.tif` (`rename(2)` on Linux and macOS,
+    `MoveFileEx` on Windows). The report goes the same way, after the TIFF.
+  - **Never overwrites:** an existing final name is skipped with a notice, so a restart resumes where it stopped.
+  - **Inputs:** never moved or changed.
+- **The folders (edge case 3).** Both paths are made canonical (`Path.GetFullPath`, trailing separators trimmed), and
+  `--out` is refused if it equals `--in` or starts with `--in` plus a directory separator. So `/data/in_denoised` is
+  accepted next to `/data/in`, and `/data/in/out` is refused. The comparison ignores case on Windows and macOS.
+- **Leftovers (edge case 4).**
+  - At start, any `.dora-partial` file in `--out` is deleted. It is the remains of a killed run, never a finished
+    output.
+  - A temporary file that already exists is overwritten, never renamed into place.
+  - Ctrl+C cancels within a tile and deletes the current temporary file.
+- **Unit tests:**
+  - a growing file is never ready, and one stable over two polls is;
+  - a change of last-write time alone resets the wait;
+  - suffixes and extensions are matched in any case;
+  - a `.part` file renamed to `.tif` then needs two stable polls;
+  - the prefix check accepts `in_denoised` and refuses `in/out`, `in/` and `in` itself;
+  - a write that fails midway leaves neither the final file nor the temporary one;
+  - a leftover `.dora-partial` is removed at start and never treated as done;
+  - a reader thread polling `--out` never sees a final name before it is a complete TIFF;
+  - a restart skips finished files.
+- **Gate 53:**
+  - **Part 1:**
+    - `denoise --report` runs twice on the bundled sample: the Methods paragraphs are identical while the reports
+      differ (their timestamps);
+    - the paragraph holds `sha256sum` of the input and of the output, the model hash `info` prints, the plane count and
+      the tile core and margin;
+    - gate 42's app test checks that the app's report carries the same paragraph as the CLI's for the same input.
+  - **Part 2:**
+    - `watch` runs in the background at `--poll-ms 50`;
+    - one writer copies a stack in chunks under a `.part` name and renames it;
+    - another writes a `.TIF` in chunks, pausing for less than the poll;
+    - a reader checks that every output it ever sees is a complete TIFF with the right page count;
+    - the outputs equal `dora-bio denoise`'s on the same files byte for byte;
+    - `--once` processes what is there and exits;
+    - the misuses (no `--out`; `--out` inside `--in`) exit 2.
+  - **Planted bugs:** numbers in the current culture; the routing count dropped; the model hashes swapped; the margin
+    left unrounded; the temporary file renamed before it is flushed and closed; the prefix check without the separator;
+    extensions matched case-sensitively.
+- **A stated limit.** Network shares (SMB, NFS) can report size and last-write time late, and a writer that pauses for
+  longer than two polls can be read too early. `--poll-ms` lengthens the settle time; the docs say so.
 
 ## Parking lot (deliberately not on the path)
 
