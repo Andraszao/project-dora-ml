@@ -1852,10 +1852,16 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
   [[ $code -eq 2 && "$msg" == *"isn't one of this pass's arms"* ]] || { echo ">> blend-eval --q3b with one of Q3's arms must exit 2 and say so, got $code: $msg"; return 1; }
   msg="$(dotnet "$CLI_DLL" blend-eval "${q3b[@]}" --arm N3,k9,smooth 2>&1)"; code=$?
   [[ $code -eq 2 && "$msg" == *"--warning-tau"* ]] || { echo ">> blend-eval --q3b's test without --warning-tau must exit 2 and say so, got $code: $msg"; return 1; }
-  # Nothing of Q3b runs in the pipeline, the report or the app before a recorded verdict adopts it.
-  ! grep -q -E "CorrelatedNoise|CorrelatedImmerkaer|CalibrationAtN3" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs \
-      src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/MethodsText.cs godot/scripts/*.cs \
-    || { echo ">> Q3b's estimators must not run in the pipeline, the report or the app before a verdict"; return 1; }
+  # Q3b's test blocks are all five levels or none; before them, nothing of Q3b runs in the pipeline, the report or the app
+  # (after them, unless the recorded verdict adopts it: checked with the test below).
+  local tests=0 level
+  for level in raw avg2 avg4 avg8 avg16; do [[ -n "$(recorded_block "q3b-test-$level")" ]] && tests=$((tests + 1)); done
+  if [[ $tests -ne 0 && $tests -ne 5 ]]; then echo ">> Q3b's test blocks are all five levels or none (found $tests)"; return 1; fi
+  if [[ $tests -eq 0 ]]; then
+    ! grep -q -E "CorrelatedNoise|CorrelatedImmerkaer|CalibrationAtN3" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs \
+        src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/MethodsText.cs godot/scripts/*.cs \
+      || { echo ">> Q3b's estimators must not run in the pipeline, the report or the app before a verdict"; return 1; }
+  fi
   # The guard ran (2026-12-02), so its block is required.
   local guard; guard="$(recorded_block q3b-guard)"
   [[ -n "$guard" ]] || { echo ">> docs/RESULTS.md needs the q3b-guard block (the estimator guard has run)"; return 1; }
@@ -1923,7 +1929,66 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
   else
     echo ">> no q3b-validation block yet (A2' and A4' not trained): the guard, the unit tests and the CLI checked"
   fi
-  # With the data: the guard reproduces; with Q3b's models too, the validation block.
+  # Test, per level (once its five blocks exist): the header names validation's arm, tau and tau'; A1's and A3's unblended
+  # mean and part A's rule equal part A's recorded block for that level (same models, same steps); bars 1 and 2 follow from
+  # the row and its networks line (values within rounding of a boundary are taken as recorded); the verdict needs all four
+  # paths; the trust map's counts are read against 80% and 10% as Q3's; the diagnostic's counts are pooled per path.
+  if [[ $tests -eq 5 ]]; then
+    [[ -n "$picked" ]] || { echo ">> Q3b's test blocks exist without a validation block"; return 1; }
+    local arm tau wt; read -r arm tau wt <<< "$picked"
+    local summary="" block
+    for level in raw avg2 avg4 avg8 avg16; do
+      block="$(recorded_block "q3b-test-$level")"
+      summary+="$(PARTA="$(recorded_block "b44-harm-$level")" awk -v L="$level" -v arm="$arm" -v tau="$tau" -v wt="$wt" '
+        BEGIN { n = split(ENVIRON["PARTA"], pl, "\n")
+                for (i = 1; i <= n; i++) if (pl[i] ~ /^A[1-4] /) { m = split(pl[i], f, " "); for (j = 2; j <= m; j++) if (f[j] ~ /^[0-9]+\/[0-9]+$/) break
+                  pa_mean[f[1]] = f[j - 2]; pa_rule[f[1]] = f[j + 1] } }
+        function near(v, b) { return (v - b < 0.006 && b - v < 0.006) }
+        NR == 1 { if (index($0, "arm " arm ", tau " tau ", tau\047 " wt) == 0) print "BAD header " L }
+        /^A[1-4]/ { p = $1; input = $(NF - 7); unb = $(NF - 6); bl = $(NF - 5); ch = $(NF - 4); split($(NF - 3), h, "/")
+          bar1 = $(NF - 2); bar2 = $(NF - 1); rule = $NF
+          if ((p == "A1" || p == "A3") && (unb != pa_mean[p] || rule != pa_rule[p])) print "BAD parta " L " " p " " unb "/" pa_mean[p] " " rule "/" pa_rule[p]
+          want1 = (ch + 0 >= -0.1 && h[1] + 0 <= int(h[2] * 5 / 48)) ? "yes" : "NO"
+          if (bar1 != want1 && !near(ch + 0, -0.1)) print "BAD bar1 " L " " p
+          if (L != "raw") { want2 = rule == "NO" ? "n/a" : ((bl - unb >= -0.1) ? "yes" : "NO")
+            if (bar2 != want2 && !(bl - unb + 0.1 < 0.011 && -0.1 - (bl - unb) < 0.011)) print "BAD bar2 " L " " p }
+          cur = p; curbar2 = bar2; ok = (bar1 == "yes" && bar2 != "NO"); fails[p] = (rule == "NO"); seen[p] = 1; print "CELL " p " " L " " (ok ? 1 : 0) }
+        /^    networks: / && L == "raw" { s = $0; sub(/^    networks: /, "", s); k = split(s, nets, "; "); want2 = (bl - unb >= -0.05) ? "yes" : "NO"
+          amb = (bl - unb + 0.05 < 0.011 && -0.05 - (bl - unb) < 0.011)
+          for (i = 1; i <= k; i++) { split(nets[i], q, " "); d = q[5] - q[3]; if (d < -0.05) want2 = "NO"; if (d + 0.05 < 0.011 && -0.05 - d < 0.011) amb = 1 }
+          if (curbar2 != want2 && !amb) print "BAD bar2 raw " cur }
+        /^    trust: raw tiles flagged / { split($NF, t, "/"); if (cur !~ /^A4/) print "TRUSTRAW " cur " " (t[1] <= 0.10 * t[2] ? 1 : 0) }
+        /^    trust: harmed tiles flagged / { split($NF, t, "/"); if (fails[cur]) print "TRUSTCATCH " cur " " L " " (t[1] >= 0.80 * t[2] ? 1 : 0) }
+        /^    warning: harmed \(unblended\) / { split($4, hh, "/"); print "WARN " cur " " L " " hh[1] " " $NF }
+        /^clean-input warning on N3/ { split($(NF - 4), ff, "/"); print "FIRES " L " " ff[1] " " ff[2]
+          for (p in seen) print "PATHFIRES " p " " ff[1] }
+      ' <<< "$block")"$'\n'
+    done
+    ! grep -q "^BAD" <<< "$summary" || { echo ">> Q3b's test blocks don't follow the rules or part A's blocks:"; grep "^BAD" <<< "$summary" | head; return 1; }
+    local verdict3 trust diagnostic recorded_verdict recorded_trust recorded_diagnostic
+    verdict3="$(awk '$1 == "CELL" { seen[$2] = 1; if ($4 == 0) bad[$2] = 1 } END { n = 0; for (p in seen) n++; if (n != 4) { print "paths:" n; exit }
+      for (p in seen) if (bad[p]) { print "not-adopted"; exit } print "adopted" }' <<< "$summary")"
+    trust="$(awk '$1 ~ /^TRUST/ && $NF == 0 { bad = 1 } END { print bad ? "not-shipped" : "shipped" }' <<< "$summary")"
+    # The diagnostic, pooled over the levels per path: warned of harmed (recall), of the images it fired on where the path ran
+    # (precision), and its firing count on the raw images. Reported only: it never enters the verdict.
+    diagnostic="$(awk '$1 == "FIRES" && $2 == "raw" { raw = $3 "/" $4 } $1 == "WARN" { k[$2] += $5; h[$2] += $4 } $1 == "PATHFIRES" { f[$2] += $3 }
+      END { s = "raw-fires " raw; n = split("A1 A2′ A3 A4′", order, " ")
+            for (i = 1; i <= n; i++) { p = order[i]; s = s "; " p " " k[p] + 0 "/" h[p] + 0 " of " f[p] + 0 }
+            print s }' <<< "$summary")"
+    recorded_verdict="$(sed -n 's/.*<!-- q3b-verdict: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+    recorded_trust="$(sed -n 's/.*<!-- q3b-trust: \([a-z-]*\) -->.*/\1/p' docs/RESULTS.md)"
+    recorded_diagnostic="$(sed -n 's/.*<!-- q3b-diagnostic: \(.*\) -->.*/\1/p' docs/RESULTS.md)"
+    [[ "$verdict3" == "$recorded_verdict" ]] || { echo ">> the blocks give Q3b '$verdict3', RESULTS.md records '$recorded_verdict'"; return 1; }
+    [[ "$trust" == "$recorded_trust" ]] || { echo ">> the blocks give the trust map '$trust', RESULTS.md records '$recorded_trust'"; return 1; }
+    [[ "$diagnostic" == "$recorded_diagnostic" ]] || { echo ">> the blocks give the diagnostic '$diagnostic', RESULTS.md records '$recorded_diagnostic'"; return 1; }
+    if [[ "$verdict3" == not-adopted ]]; then
+      ! grep -q -E "CorrelatedNoise|CorrelatedImmerkaer|CalibrationAtN3|PosteriorBlend" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs \
+          src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/MethodsText.cs godot/scripts/*.cs \
+        || { echo ">> Q3b wasn't adopted, so the blend must not run in the pipeline, the report or the app"; return 1; }
+    fi
+    echo ">> test: every bar follows its row (A1 and A3 equal part A's blocks); Q3b $verdict3, the trust map $trust; diagnostic: $diagnostic"
+  fi
+  # With the data: the guard reproduces; with Q3b's models too, the validation block and the five test blocks.
   if [[ -f "$FMD/.complete" || -d "$FMD/Confocal_BPAE_B" ]]; then
     reproduces q3b-guard blend-eval --root "$FMD" --validation-seed 2026 --noise-guard || return 1
     if [[ -n "$validation" ]]; then
@@ -1934,7 +1999,13 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
       local default="$own/own_raw.bin"; [[ -f "$own/own_raw.correlated.bin" ]] && default+="+$own/own_raw.correlated.bin"
       reproduces q3b-validation blend-eval --q3b --root "$FMD" --bundled godot/models/dora_bio_weights.bin --default "$default" \
         --own-pattern "$own/own_{level}.bin" --validation-seed 2026 || return 1
-      echo ">> Q3b's guard and validation blocks reproduce"
+      if [[ $tests -eq 5 ]]; then
+        for level in raw avg2 avg4 avg8 avg16; do
+          reproduces "q3b-test-$level" blend-eval --q3b --root "$FMD" --bundled godot/models/dora_bio_weights.bin --default "$default" \
+            --own-pattern "$own/own_{level}.bin" --level "$level" --arm "$arm" --tau "$tau" --warning-tau "$wt" || return 1
+        done
+      fi
+      echo ">> Q3b's guard, validation and (once run) test blocks reproduce"
     fi
   else
     echo "the guard's reproduction skipped (needs data/fmd)"
