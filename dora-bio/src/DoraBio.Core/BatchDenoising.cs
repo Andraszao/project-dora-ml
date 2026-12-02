@@ -318,7 +318,15 @@ public static class BatchDenoising
     /// <exception cref="ArgumentException">An output path is the input path, or a multi-frame model meets a stack without a time axis.</exception>
     /// <exception cref="NotSupportedException">A file DORA deliberately doesn't read, e.g. an ImageJ stack over 4 GB with one page directory.</exception>
     public static int DenoiseFile(FrameDenoiser denoiser, string inputPath, string outputPath, string? baselinePath = null,
-        PageDone? onPage = null, CancellationToken cancellation = default, string? axes = null, Action<string>? onNotice = null)
+        PageDone? onPage = null, CancellationToken cancellation = default, string? axes = null, Action<string>? onNotice = null) =>
+        DenoiseFile(denoiser, inputPath, outputPath, baselinePath, onPage, cancellation, axes, onNotice, out _);
+
+    /// <summary>
+    /// The public <c>DenoiseFile</c>, also giving the run's <see cref="StackPlan"/> (the routing decision and the time axis),
+    /// which the report states (brick 53).
+    /// </summary>
+    internal static int DenoiseFile(FrameDenoiser denoiser, string inputPath, string outputPath, string? baselinePath,
+        PageDone? onPage, CancellationToken cancellation, string? axes, Action<string>? onNotice, out StackPlan plan)
     {
         string inputFull = Path.GetFullPath(inputPath);
         foreach (var target in new[] { outputPath, baselinePath })
@@ -326,7 +334,7 @@ public static class BatchDenoising
                 throw new ArgumentException($"{target}: the output would overwrite the input.");
 
         using var stack = OpenAsStack(inputPath, axes);
-        var plan = Plan(denoiser, stack, onNotice);
+        plan = Plan(denoiser, stack, onNotice);
         using var output = TiffStackWriter.Create(outputPath, TiffSampleType.Float32, tags: stack.OutputTags(Software(denoiser, plan)));
         using var baseline = baselinePath is null ? null
             : TiffStackWriter.Create(baselinePath, TiffSampleType.Float32, tags: stack.OutputTags(BaselineSoftware));

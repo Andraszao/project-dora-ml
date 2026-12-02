@@ -53,7 +53,8 @@ the bundled synthetic sample and prints `DORA SELFCHECK PASSED`. That's what CI 
 
 Beside it, `<your file>_denoised_report.html` records what was done: the input's checksum, storage and pixel size, the
 model and its settings, and the residual checks. **Open report** shows it in your browser; it needs no internet and can
-be sent to a colleague as it is.
+be sent to a colleague as it is. Its last section is a Methods paragraph you can paste into a paper or a lab notebook:
+the DORA build, the model and how it was trained, and the files' checksums, as one plain paragraph.
 
 ## 4. From Fiji (optional)
 
@@ -63,6 +64,15 @@ next to it (its path goes to the Log). Copy the file into `Fiji.app/plugins/` an
 **Plugins › DORA Denoise**. The first run asks where `dora-bio` and the model (`.bin`) are, and remembers both. Your open
 image is never changed or saved. On a locked-down Windows machine the unsigned `dora-bio.exe` meets the same Smart App
 Control rules as the app (above).
+
+## 5. A watch folder (optional, command line)
+
+On an acquisition PC, `dora-bio watch --weights MODEL.bin --in D:\acquisition --out D:\denoised` denoises each image
+the microscope software finishes writing into the first folder, into the second. It waits until a file stops changing
+(two checks 2 s apart; `--poll-ms` sets the gap) and, on Windows, until the software has closed it. Each result appears
+under its final name only when complete, so an analysis script reading the output folder never sees half a stack.
+Nothing is ever overwritten, and your raw files are never moved or changed. Add `--report` for a report beside each
+result; Ctrl+C stops it. If the files arrive over a network share, use a longer `--poll-ms`, such as 10000.
 
 ## What DORA can't tell you
 

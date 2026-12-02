@@ -78,6 +78,15 @@ public static class Program
                    [--report REPORT.html]  (one self-contained page: input, model, settings, and the residual to look at
                     before measuring; one image or stack, not a folder)
                    Output is float32 TIFF in the input's original intensity units, one page per input page, in order.
+          watch    --in FOLDER --out FOLDER --weights WEIGHTS.bin [--weights-correlated W2.bin] [--report]
+                   [--poll-ms 2000] [--once]
+                   (denoises each image that appears directly in FOLDER (.tif, .tiff, .png, .mrc, in any case) once two
+                    polls see the same size and time, skipping hidden, ~ and partial files (.part, .tmp, .crdownload, ...);
+                    each output is written to a hidden .dora-partial file in --out and renamed to <stem>_denoised.tif when
+                    complete, never over an existing one; --out must be a folder outside FOLDER; --report puts
+                    <stem>_denoised_report.html beside each output; --once processes what is there and exits, otherwise
+                    Ctrl+C stops it. A writer pausing for longer than two polls, or a network share that reports sizes
+                    late, can be read too early: lengthen --poll-ms)
           eval     --weights WEIGHTS.bin --data DIR
                    Per-image PSNR/SSIM of noisy, bilateral and DORA against clean (needs clean images).
           info     --weights WEIGHTS.bin   |   info --default-arch   (prints dilated or unet)
@@ -212,6 +221,7 @@ public static class Program
                 "synth" => Synth(options),
                 "train" => Train(options),
                 "denoise" => Denoise(options),
+                "watch" => Watch(options),
                 "eval" => Eval(options),
                 "info" => Info(options),
                 "init" => Init(options),
@@ -393,6 +403,56 @@ public static class Program
             Report = o.StringOrNull("report"),
         }, Console.WriteLine);
         return 0;
+    }
+
+    /// <summary>
+    /// <c>watch</c> (brick 53): a watch folder. The models load once; every finished file goes through the same pipeline
+    /// as <c>denoise</c>; Ctrl+C or SIGTERM stops it within a tile, leaving no partial output.
+    /// </summary>
+    private static int Watch(Options o)
+    {
+        string input = o.Required("in"), output = o.Required("out");
+        if (WatchFolder.Refusal(input, output) is { } refusal) throw new ArgumentException(refusal);
+        var model = LoadedModel.Load(o.Required("weights"));
+        var correlated = o.StringOrNull("weights-correlated") is { } c ? LoadedModel.Load(c) : null;
+        using var stop = new CancellationTokenSource();
+        ConsoleCancelEventHandler onCancel = (_, e) =>
+        {
+            e.Cancel = true;
+            stop.Cancel();
+        };
+        Console.CancelKeyPress += onCancel;
+        using var onTerm = TryRegisterSigterm(stop);
+        try
+        {
+            WatchFolder.Run(new WatchRequest
+            {
+                Input = input, Output = output, Model = model, CorrelatedModel = correlated, Report = o.Has("report"),
+                PollMilliseconds = o.Int("poll-ms", WatchFolder.DefaultPollMilliseconds), Once = o.Has("once"),
+            }, Console.WriteLine, stop.Token);
+        }
+        finally
+        {
+            Console.CancelKeyPress -= onCancel;
+        }
+        return 0;
+    }
+
+    /// <summary>SIGTERM (a service manager's stop) cancels like Ctrl+C, where the platform lets a process handle it.</summary>
+    private static IDisposable? TryRegisterSigterm(CancellationTokenSource stop)
+    {
+        try
+        {
+            return System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, ctx =>
+            {
+                ctx.Cancel = true;
+                stop.Cancel();
+            });
+        }
+        catch (PlatformNotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -1646,7 +1706,7 @@ public static class Program
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
-        "offset", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair",
+        "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
         "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
         "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",

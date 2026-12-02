@@ -52,6 +52,10 @@ func _ready() -> void:
 	print("APP MODEL: ", bridge.ModelFile())
 	print("APP DENOISED: ", kept_denoised)
 	print("APP BASELINE: ", kept_baseline)
+	# Brick 53: this run's report too, whose Methods paragraph gate 8 compares with the CLI's.
+	var kept_report := ProjectSettings.globalize_path("user://smoke_app_report.html")
+	if not _check(DirAccess.copy_absolute(ProjectSettings.globalize_path(bridge.ReportPath), kept_report) == OK, "kept this run's report for gate 8"): return
+	print("APP REPORT: ", kept_report)
 
 	bridge.StartAdapt(3)
 	var adapt: Array = await bridge.AdaptFinished
