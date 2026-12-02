@@ -1846,15 +1846,19 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
   local msg code
   msg="$(dotnet "$CLI_DLL" blend-eval --root "$LOG_DIR/no-such-fmd" --noise-guard 2>&1)"; code=$?
   [[ $code -eq 2 && "$msg" == *"--validation-seed"* ]] || { echo ">> blend-eval --noise-guard without --validation-seed must exit 2 and say so, got $code: $msg"; return 1; }
+  # Q3b's test runs only its own arms, and only with the diagnostic's threshold from validation (both refused before any image).
+  local q3b=(--q3b --root "$LOG_DIR/no-such-fmd" --bundled godot/models/dora_bio_weights.bin --default godot/models/dora_bio_weights.bin --level raw --tau 0.9)
+  msg="$(dotnet "$CLI_DLL" blend-eval "${q3b[@]}" --arm N2,k9,smooth --warning-tau 0.05 2>&1)"; code=$?
+  [[ $code -eq 2 && "$msg" == *"isn't one of this pass's arms"* ]] || { echo ">> blend-eval --q3b with one of Q3's arms must exit 2 and say so, got $code: $msg"; return 1; }
+  msg="$(dotnet "$CLI_DLL" blend-eval "${q3b[@]}" --arm N3,k9,smooth 2>&1)"; code=$?
+  [[ $code -eq 2 && "$msg" == *"--warning-tau"* ]] || { echo ">> blend-eval --q3b's test without --warning-tau must exit 2 and say so, got $code: $msg"; return 1; }
   # Nothing of Q3b runs in the pipeline, the report or the app before a recorded verdict adopts it.
   ! grep -q -E "CorrelatedNoise|CorrelatedImmerkaer|CalibrationAtN3" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs \
       src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/MethodsText.cs godot/scripts/*.cs \
     || { echo ">> Q3b's estimators must not run in the pipeline, the report or the app before a verdict"; return 1; }
+  # The guard ran (2026-12-02), so its block is required.
   local guard; guard="$(recorded_block q3b-guard)"
-  if [[ -z "$guard" ]]; then
-    echo ">> the estimator guard hasn't run yet (no q3b-guard block in RESULTS.md): unit tests and the CLI checked"
-    return 0
-  fi
+  [[ -n "$guard" ]] || { echo ">> docs/RESULTS.md needs the q3b-guard block (the estimator guard has run)"; return 1; }
   # The guard, recomputed from its own lines (pre-registered, call 4): the band on each raw and avg2 cell's median N3/meas
   # (noise SD) within [0.67, 1.5]; each modality's five means strictly falling; the verdict is both.
   local verdict
@@ -1872,8 +1876,66 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
           if (bad != "") print "BAD" bad; else print g }' <<< "$guard")"
   [[ "$verdict" == PASS || "$verdict" == FAIL ]] || { echo ">> the q3b-guard block doesn't follow the rule:${verdict#BAD}"; return 1; }
   echo ">> the estimator guard follows the rule from its own numbers: $verdict"
+  # After a failed guard nothing is measured; after a pass, the validation block (once recorded) follows Q3's rule over Q3b's
+  # two arms: an arm that didn't run on every frame is excluded, each arm's count is its cells with bar 1 yes and bar 2 yes or
+  # n/a, bar 1 and (away from raw) bar 2 follow the cell's numbers, the choice has the most cells (ties: the higher mean PSNR),
+  # tau is the largest of A1-A3's, and the diagnostic's tau' fires on at most 10% of the raw images.
+  local validation; validation="$(recorded_block q3b-validation)"
+  if [[ "$verdict" == FAIL && -n "$validation" ]]; then echo ">> the guard failed, so no blend may be measured (q3b-validation exists)"; return 1; fi
+  local picked=""
+  if [[ -n "$validation" ]]; then
+    picked="$(awk '
+      function near(v, b) { return (v - b < 0.006 && b - v < 0.006) }
+      function allowed(n) { return int(n * 5 / 48) }
+      / ran on / && $1 == "arm" { arm = $2; split($5, rr, "/"); arms++
+        if ((rr[1] + 0 != rr[2] + 0) != ($0 ~ /EXCLUDED/)) bad = bad " exclusion:" arm
+        if ($0 ~ /EXCLUDED/) ex[arm] = 1 }
+      /^unblended \(path level/ { s = $0; sub(/^[^)]*\): /, "", s); k = split(s, cells, "; ")
+        for (i = 1; i <= k; i++) { m = split(cells[i], f, " "); key = f[1] " " f[2]; split(f[4], h, "/"); unb[key] = f[3] + 0; rule[key] = f[5]
+          want = (f[3] + 0 >= -0.1 && h[1] + 0 <= allowed(h[2])) ? "yes" : "NO"
+          if (f[5] != want && !near(f[3] + 0, -0.1)) bad = bad " rule:" key }
+        ucells = k }
+      /^arm [^:]+: A1 / { arm = $2; sub(/:$/, "", arm); s = $0; sub(/^arm [^:]+: /, "", s); k = split(s, cells, "; "); c = 0
+        if (k != ucells) bad = bad " cells:" arm
+        for (i = 1; i <= k; i++) { m = split(cells[i], f, " "); key = f[1] " " f[2]; split(f[4], h, "/")
+          if (f[5] == "yes" && (f[6] == "yes" || f[6] == "n/a")) c++
+          want1 = (f[3] + 0 >= -0.1 && h[1] + 0 <= allowed(h[2])) ? "yes" : "NO"
+          if (f[5] != want1 && !near(f[3] + 0, -0.1)) bad = bad " bar1:" arm ":" key
+          if (f[2] != "raw:") { d = f[3] - unb[key]; want2 = rule[key] == "NO" ? "n/a" : (d >= -0.1 ? "yes" : "NO")
+            if (f[6] != want2 && !(d + 0.1 < 0.011 && -0.1 - d < 0.011)) bad = bad " bar2:" arm ":" key } }
+        count[arm] = c }
+      /^arm [^:]+: cells passed / { arm = $2; sub(/:$/, "", arm); split($5, pp, "/"); passed[arm] = pp[1] + 0; mean[arm] = $NF + 0
+        if (passed[arm] != count[arm]) bad = bad " count:" arm; order[++n] = arm }
+      /^chosen arm: / { recorded = $3 }
+      /^trust threshold/ { s = $0; sub(/.*: tau /, "", s); tau = s; sub(/ .*/, "", tau); sub(/^[^(]*\(/, "", s); sub(/\).*$/, "", s)
+        k = split(s, pt, ", "); mx = ""; for (i = 1; i <= k; i++) { split(pt[i], q, " "); if (mx == "" || q[2] + 0 > mx + 0) mx = q[2] }
+        if (k != 3 || tau + 0 != mx + 0) bad = bad " tau" }
+      /^clean-input warning on N3/ { s = $0; sub(/.*: tau\047 /, "", s); split(s, q, " "); wt = q[1]; fr = q[4]; sub(/\)$/, "", fr); split(fr, ff, "/")
+        if (ff[1] + 0 > int(0.10 * ff[2])) bad = bad " tau-prime-fires" }
+      END { if (arms != 2) bad = bad " arms:" arms
+            best = ""; for (i = 1; i <= n; i++) { a = order[i]; if (ex[a]) continue
+              if (best == "" || passed[a] > passed[best] || (passed[a] == passed[best] && mean[a] > mean[best])) best = a }
+            if (best != recorded) bad = bad " choice:" recorded "/" best
+            if (wt == "") bad = bad " no-tau-prime"
+            if (bad != "") print "BAD" bad; else print recorded, tau, wt }' <<< "$validation")"
+    [[ "$picked" != BAD* && -n "$picked" ]] || { echo ">> Q3b's validation block doesn't follow the rule:${picked#BAD}"; return 1; }
+    echo ">> validation: exclusions, cell counts, bars, the choice, tau and tau' follow the rule: $picked"
+  else
+    echo ">> no q3b-validation block yet (A2' and A4' not trained): the guard, the unit tests and the CLI checked"
+  fi
+  # With the data: the guard reproduces; with Q3b's models too, the validation block.
   if [[ -f "$FMD/.complete" || -d "$FMD/Confocal_BPAE_B" ]]; then
     reproduces q3b-guard blend-eval --root "$FMD" --validation-seed 2026 --noise-guard || return 1
+    if [[ -n "$validation" ]]; then
+      local m own=runs/q3b
+      for m in "$own/own_raw.bin" "$own/own_avg2.bin" "$own/own_avg4.bin" "$own/own_avg8.bin" "$own/own_avg16.bin"; do
+        [[ -f "$m" ]] || { echo "Q3b's validation reproduction skipped (needs runs/q3b's models)"; return 77; }
+      done
+      local default="$own/own_raw.bin"; [[ -f "$own/own_raw.correlated.bin" ]] && default+="+$own/own_raw.correlated.bin"
+      reproduces q3b-validation blend-eval --q3b --root "$FMD" --bundled godot/models/dora_bio_weights.bin --default "$default" \
+        --own-pattern "$own/own_{level}.bin" --validation-seed 2026 || return 1
+      echo ">> Q3b's guard and validation blocks reproduce"
+    fi
   else
     echo "the guard's reproduction skipped (needs data/fmd)"
     return 77
@@ -2092,6 +2154,9 @@ MUTATIONS=(
   '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|return v.Count == 0 ? double.NaN : v.Average();|return v.Count == 0 ? double.NaN : v.Max();'
   '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|BandLevels = ["raw", "avg2"];|BandLevels = ["raw", "avg2", "avg4"];'
   '54|tools/DoraBio.Cli/Program.cs|if (!o.Has("validation-seed")) throw new ArgumentException("--noise-guard reads|if (!o.Has("root")) throw new ArgumentException("--noise-guard reads'
+  '54|src/DoraBio.Core/BlendBenchmark.cs|warningTau = HarmBenchmark.ChooseWarningThreshold(rawSigmas);|warningTau = rawSigmas.Max();'
+  '54|src/DoraBio.Core/BlendBenchmark.cs|excluded[a] = failed > 0;|excluded[a] = false;'
+  '54|tools/DoraBio.Cli/Program.cs|if (q3b && double.IsNaN(warningTau))|if (q3b && double.IsNaN(tau))'
 )
 
 self_test() {

@@ -2499,6 +2499,73 @@ B2 seed 2028                          576  0.745280  0.750381  0.045568  0.74782
   U-Net. With the data and the runs, it reproduces the blocks and rescores B2's seed-2026 MreB validation sweep to the
   same bits.
 
+## Quality pass Q3b: the blend with a noise estimate that sees correlation (gate 54)
+
+Pre-registered in PATHWAY.md (`cbd34da`) before any of its code existed; the estimator and its guard (`c5e919c`) were
+committed and pushed before anything was measured. Reproduce: `tools/experiments/q3b_guard.sh`, then
+`tools/experiments/q3b_blend.sh validation` and, once the validation block is pushed, `tools/experiments/q3b_blend.sh test`.
+**Question:** Q3's blend removed the harm on cleaner frames but cost 2.4–3.2 dB at raw, because σ²_n was wrong: Immerkær
+(N2) reads low, most of all on widefield's correlated noise. With σ²_n from N3 (Immerkær divided by α = g_x g_y / 36, the
+share of correlated noise it sees, g = 6 − 8ρ̂₁ + 2ρ̂₂ per axis from the noise check, α floored at 0.05) or N4 (N1's
+per-pixel shape at N3's level), does the same blend pass Q3's bars on all four paths, with A2 and A4 retrained on today's
+default (A2′, A4′)? **Order** (the owner's note, before anything ran): the guard needs no model, so it runs first, and A2′
+and A4′ are trained only if it passes.
+
+**The estimator guard** (FMD's validation plan, seed 2026, every level; no model; test_mix never read). Per level,
+modality and the network the noise check routes to: N3's noise SD over the measured SD (medians), N2's for reference, and
+α. The band is read at raw and avg2 (each cell's median within [0.67, 1.5]); each modality's mean σ̂ must fall strictly
+from raw to avg16. N3 and N4 share the frame estimate, so they pass or fail together:
+
+<!-- q3b-guard -->
+```text
+Q3b estimator guard (validation only, seed 2026; FMD's validation plan, one frame per FOV and level; no model):
+noise SD in the input's normalized units; sigma_meas = sqrt(mean (x - truth)^2), low by sigma^2/50 in variance; medians per cell
+level  modality   network    frames   sigma_meas   N2/meas   N3/meas   alpha
+raw    Confocal   U-Net          22    5.706e-02    0.7674    0.8171  0.9429
+raw    TwoPhoton  U-Net           7    6.370e-02    0.8862    0.9272  0.9424
+raw    WideField  structured     17    1.046e-01    0.2836    0.9901  0.0813
+avg2   Confocal   U-Net          22    4.527e-02    0.7491    0.8364  0.9203
+avg2   TwoPhoton  U-Net           7    4.778e-02    0.8693    0.9205  0.9449
+avg2   WideField  structured     17    7.702e-02    0.2933    0.9869  0.0834
+avg4   Confocal   U-Net          18    3.241e-02    0.7272    0.7676  0.9225
+avg4   Confocal   structured      4    3.814e-02    0.7713    1.5429  0.2539
+avg4   TwoPhoton  U-Net           7    3.655e-02    0.8566    0.9223  0.9443
+avg4   WideField  structured     17    5.653e-02    0.3125    1.0248  0.0868
+avg8   Confocal   U-Net          16    2.164e-02    0.6650    0.7510  0.9200
+avg8   Confocal   structured      6    3.430e-02    0.7253    1.6906  0.1603
+avg8   TwoPhoton  U-Net           7    3.076e-02    0.8817    0.9109  0.9246
+avg8   WideField  structured     17    4.028e-02    0.3491    1.0980  0.0926
+avg16  Confocal   U-Net          16    1.586e-02    0.6533    0.8101  0.9032
+avg16  Confocal   structured      6    2.592e-02    0.7551    2.3526  0.0928
+avg16  TwoPhoton  U-Net           5    1.475e-02    1.0500    1.0843  0.9367
+avg16  TwoPhoton  structured      2    2.282e-02    1.1478    2.4950  0.2161
+avg16  WideField  structured     17    2.665e-02    0.4261    1.2848  0.0969
+band (raw and avg2; each cell's median N3 sigma / sigma_meas within [0.67, 1.50]): 6 of 6 cells inside: PASS
+monotonicity (per modality, the mean of N3's sigma over its validation frames, every network; strictly falling raw > avg2 > avg4 > avg8 > avg16):
+Confocal   N3 5.015414e-02 4.117079e-02 3.443061e-02 2.996145e-02 2.772664e-02  falls: yes   (N2 for reference: 4.486490e-02 3.456600e-02 2.621487e-02 1.984088e-02 1.524825e-02)
+TwoPhoton  N3 6.541220e-02 5.180271e-02 4.111671e-02 3.440375e-02 2.913689e-02  falls: yes   (N2 for reference: 6.041491e-02 4.604279e-02 3.474002e-02 2.664533e-02 1.993910e-02)
+WideField  N3 1.026540e-01 7.942224e-02 6.344325e-02 5.177056e-02 4.241967e-02  falls: yes   (N2 for reference: 2.871741e-02 2.225259e-02 1.757798e-02 1.403004e-02 1.138418e-02)
+guard: PASS (N3 and N4 share the frame estimate, so both arms go on to the selection)
+```
+<!-- /q3b-guard -->
+
+- **Passed: both arms go on to the selection.** At raw N3 reads 0.82 (confocal), 0.93 (two-photon) and 0.99 (widefield)
+  of the measured noise SD, where Immerkær read 0.77, 0.89 and 0.28; avg2 gives the same picture (0.84, 0.92, 0.99). On
+  widefield the median α is 0.081 at raw, near the pre-registered arithmetic's 0.075 and 1.6× above the floor. Every
+  modality's mean σ̂ falls at every step.
+- **Short of the arithmetic on confocal.** The pre-registration expected N3 to read 1.00–1.04 of the measured SD on
+  confocal; it reads 0.82–0.84. The noise check sees little correlation there (median α 0.92–0.94, against the 0.54–0.56
+  the arithmetic assumed), so most of Immerkær's shortfall on confocal isn't something N3 corrects. It stays inside the
+  band.
+- **Read, not judged** (outside the band's levels): the confocal and two-photon frames the noise check routes to the
+  structured network at avg4–avg16 (2–6 per cell) have median α 0.09–0.25 and read 1.5–2.5× the measured SD. On these
+  cleaner frames, image structure correlates neighbouring pixels, the noise check reads it as correlated noise, and N3's
+  correction inflates the estimate; their median α stays above the floor (lowest 0.093). Widefield rises from 0.99 at raw
+  to 1.28 at avg16 for the same reason, on a smaller scale. At these levels the measured SD is uncertain in both
+  directions (FMD's captures bleach, which inflates it; at avg16 the truth shares 16 of its 50 captures with the input,
+  which lowers it by about 18% in SD), so these ratios are a readout, not a bias measurement. Q3's bars judge the blend at
+  every level and decide whether this matters.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
