@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -82,6 +82,7 @@ CHECKS=(
   "spot curves (pre-registered, 6902b95): the sweep's k = 5 is brick 32's measure bit for bit, recall never rises with k, the three toroidal shifts as registered, a perfect output's chance pairs are what its density predicts, unrelated detections have net recall near 0, M2's interpolation, equal-precision rule, highest-k crossing and edge cases; fidelity --sweep from the CLI on a miniature test_mix: brick 32's table unchanged without it, the k = 5 row equal to brick 32's spots, every rate from its counts, M1 and M2 printed, the misuses refused"
   "B2 re-checked at matched precision (pre-registered, 6902b95): every M1, M2, mean, bar and step verdict recomputed from the recorded blocks (step 1 on MreB validation, step 2 blind on the pits only after step 1 passed); the verdict (adopted) and train --mode n2v's default U-Net (unet=n2v2) follow; the default is the explicit option bit for bit and --unet residual still trains the earlier U-Net; with data + runs/b52 the blocks reproduce and B2's seed-2026 MreB validation sweep rescores to the same bits"
   "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file. Part 2, dora-bio watch: a file is ingested once two polls see it unchanged (any-case extensions; hidden, ~ and partial names skipped), outputs are written to a hidden .dora-partial file, flushed and renamed, never overwritten; a reader polling the output folder never sees a partial output while two slow writers deliver stacks; outputs equal denoise's byte for byte; leftovers are removed; a restart skips finished files; --out inside --in exits 2"
+  "Q3b (pre-registered, cbd34da): N3 divides Immerkaer by alpha = g_x g_y / 36 from the noise check's own correlations (each g clamped at 0, alpha floored at 0.05), equal to N2 bit for bit without correlation, restoring sigma^2 on synthetic AR(1) noise; N4 is N1's shape at N3's frame mean; both unit-invariant; Q3's arms unchanged; the model-free estimator guard reads its band in noise SD at raw and avg2 on each cell's median and the per-modality means strictly falling; once recorded, the guard block is recomputed and, with data, reproduces; nothing of Q3b runs in the pipeline before a verdict"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1838,6 +1839,47 @@ gate_53() {   # pilot-io (brick 53: the report's Methods paragraph and the watch
   echo ">> part 2: outputs appear only when complete (the reader saw $(wc -l < "$w/reader.txt") whole), equal denoise's, a restart resumes, misuses exit 2"
 }
 
+gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate that sees correlation, pre-registered in PATHWAY.md, cbd34da)
+  test_gate 54-q3b-blend || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  # The guard reads FMD's validation plan only, so it asks for the seed instead of guessing one.
+  local msg code
+  msg="$(dotnet "$CLI_DLL" blend-eval --root "$LOG_DIR/no-such-fmd" --noise-guard 2>&1)"; code=$?
+  [[ $code -eq 2 && "$msg" == *"--validation-seed"* ]] || { echo ">> blend-eval --noise-guard without --validation-seed must exit 2 and say so, got $code: $msg"; return 1; }
+  # Nothing of Q3b runs in the pipeline, the report or the app before a recorded verdict adopts it.
+  ! grep -q -E "CorrelatedNoise|CorrelatedImmerkaer|CalibrationAtN3" src/DoraBio.Core/Pipeline.cs src/DoraBio.Core/BatchDenoising.cs \
+      src/DoraBio.Core/DenoiseReport.cs src/DoraBio.Core/MethodsText.cs godot/scripts/*.cs \
+    || { echo ">> Q3b's estimators must not run in the pipeline, the report or the app before a verdict"; return 1; }
+  local guard; guard="$(recorded_block q3b-guard)"
+  if [[ -z "$guard" ]]; then
+    echo ">> the estimator guard hasn't run yet (no q3b-guard block in RESULTS.md): unit tests and the CLI checked"
+    return 0
+  fi
+  # The guard, recomputed from its own lines (pre-registered, call 4): the band on each raw and avg2 cell's median N3/meas
+  # (noise SD) within [0.67, 1.5]; each modality's five means strictly falling; the verdict is both.
+  local verdict
+  verdict="$(awk -v lo=0.67 -v hi=1.5 '
+    $1 ~ /^(raw|avg2)$/ && NF == 8 { cells++; r = $7 + 0; if (r < lo || r > hi) out++ }
+    /^band \(raw and avg2/ { s = $0; sub(/.*\]\): /, "", s); split(s, w, " "); inside = w[1] + 0; total = w[3] + 0; band = $NF }
+    /^(Confocal|TwoPhoton|WideField) +N3 / { mods++; ok = "yes"; for (i = 4; i <= 7; i++) if (!($i + 0 < $(i - 1) + 0)) ok = "NO"
+      if ($9 != ok) bad = bad " falls:" $1; if (ok != "yes") nofall = 1 }
+    /^guard: / { recorded = $2 }
+    END { want = (cells > 0 && out == 0) ? "PASS" : "FAIL"
+          if (band != want || inside != cells - out || total != cells) bad = bad " band:" band "/" want
+          if (mods != 3) bad = bad " modalities:" mods
+          g = (want == "PASS" && !nofall) ? "PASS" : "FAIL"
+          if (recorded != g) bad = bad " verdict:" recorded "/" g
+          if (bad != "") print "BAD" bad; else print g }' <<< "$guard")"
+  [[ "$verdict" == PASS || "$verdict" == FAIL ]] || { echo ">> the q3b-guard block doesn't follow the rule:${verdict#BAD}"; return 1; }
+  echo ">> the estimator guard follows the rule from its own numbers: $verdict"
+  if [[ -f "$FMD/.complete" || -d "$FMD/Confocal_BPAE_B" ]]; then
+    reproduces q3b-guard blend-eval --root "$FMD" --validation-seed 2026 --noise-guard || return 1
+  else
+    echo "the guard's reproduction skipped (needs data/fmd)"
+    return 77
+  fi
+}
+
 # methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
 methods_paragraph() {
   python3 -I -c 'import html, re, sys
@@ -2042,6 +2084,14 @@ MUTATIONS=(
   '53|src/DoraBio.Core/WatchFolder.cs|state.Seen >= StablePolls|state.Seen >= 1'
   '53|src/DoraBio.Core/WatchFolder.cs|bool unchanged = state.Length == file.Length && state.LastWriteUtc == file.LastWriteUtc;|bool unchanged = state.Length == file.Length;'
   '53|src/DoraBio.Core/WatchFolder.cs|            file.Delete();|            _ = file.Length;'
+  '54|src/DoraBio.Core/CorrelatedNoise.cs|Math.Max(0.0, 6 - 8 * rho1 + 2 * rho2)|(6 - 8 * rho1 + 2 * rho2)'
+  '54|src/DoraBio.Core/CorrelatedNoise.cs|Math.Max(AlphaFloor, AxisGain|Math.Max(0.0, AxisGain'
+  '54|src/DoraBio.Core/PosteriorBlend.cs|double factor = CorrelatedVariance(xNorm) / mean;|double factor = 1.0;'
+  '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|double n3 = MedianOf(g.Select(f => Sd(f.Corrected) / Sd(f.Measured)));|double n3 = MedianOf(g.Select(f => f.Corrected / f.Measured));'
+  '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|.All(i => means[i] < means[i - 1])|.All(i => means[i] <= means[i - 1])'
+  '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|return v.Count == 0 ? double.NaN : v.Average();|return v.Count == 0 ? double.NaN : v.Max();'
+  '54|src/DoraBio.Core/NoiseEstimatorGuard.cs|BandLevels = ["raw", "avg2"];|BandLevels = ["raw", "avg2", "avg4"];'
+  '54|tools/DoraBio.Cli/Program.cs|if (!o.Has("validation-seed")) throw new ArgumentException("--noise-guard reads|if (!o.Has("root")) throw new ArgumentException("--noise-guard reads'
 )
 
 self_test() {

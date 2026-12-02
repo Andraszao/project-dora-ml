@@ -166,6 +166,9 @@ public static class Program
                    trust map's threshold. ({level} becomes avg2..avg16; a .correlated.bin beside it joins as the pair.)
                    With --noise-readout instead (post hoc, the Q3b note): the noise variance against FMD's truth and
                    N1's and N2's estimates of it, per level, modality and the network the routed default picks.
+          blend-eval --root data/fmd --validation-seed 2026 --noise-guard
+                   Q3b's estimator guard (gate 54, pre-registered; no model): N3's noise SD against FMD's truth per level,
+                   modality and the noise check's network; the band at raw and avg2, the per-modality means, the verdict.
           blend-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own-pattern P]
                    --arm N2,k9,smooth --tau T
                    The chosen arm on one test_mix level: bars 1 and 2 per path, networks and modalities, the trust map.
@@ -906,6 +909,20 @@ public static class Program
     private static int BlendEvalCommand(Options o)
     {
         string root = o.Required("root");
+        if (o.Has("noise-guard"))
+        {
+            // Q3b's estimator guard: model-free (N3 reads the input alone, N4's frame mean is N3's), so it runs before any
+            // path is trained. Validation only; never test_mix.
+            if (!o.Has("validation-seed")) throw new ArgumentException("--noise-guard reads FMD's validation plan: give --validation-seed.");
+            int guardSeed = o.Int("validation-seed", 0);
+            var frames = new List<GuardFrame>();
+            foreach (string l in FmdDataset.Levels)
+                foreach (var pair in FmdBenchmark.ValidationPlan(root, guardSeed, [l]))
+                    frames.Add(NoiseEstimatorGuard.Measure(l, FmdBenchmark.ModalityOf(pair.GroupId.Split('/')[0]),
+                        ImageLoader.Load(pair.NoisyPath), ImageLoader.Load(pair.CleanPath)));
+            foreach (string line in NoiseEstimatorGuard.Describe(guardSeed, frames, out _)) Console.WriteLine(line);
+            return 0;
+        }
         var routed = LoadPair(o.Required("default"));
         byte[] bundledBytes = File.ReadAllBytes(o.Required("bundled"));
         var bundled = new FrameDenoiser(WeightsFile.Load(bundledBytes).Net);
@@ -1705,7 +1722,7 @@ public static class Program
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-readout", "noise-threshold",
         "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
         "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
