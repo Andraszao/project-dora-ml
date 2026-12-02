@@ -2609,6 +2609,233 @@ clean-input warning on N3's sigma (diagnostic, reported only; the largest tau' f
   pre-registration still runs the chosen arm once on test_mix: the verdict is decided there, and the diagnostic is read
   from the test blocks.
 
+**Test** (test_mix, 48 images per level, the chosen arm once, run after the validation block was pushed; per path the
+means, harmed images, bars 1 and 2 and part A's rule without the blend, then the networks', modalities', brightness and
+the trust map's lines and the warning's counts; per level the warning's firing count and N3's σ̂ against the measured σ,
+reported only):
+
+<!-- q3b-test-raw -->
+```text
+Q3b test level raw (test_mix, FMD's protocol), arm N4,k9,smooth, tau 0.6487, tau' 0.036436019072229486
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             27.22     32.15    31.87   +4.65    0/48  yes  NO   yes
+    networks: single 48: 32.15 -> 31.87
+    modalities: Confocal 20: 32.70 -> 32.43; TwoPhoton 16: 31.98 -> 31.50; WideField 12: 31.45 -> 31.42
+    brightness: all +1.21% -> +1.61% (within 2%: 24 -> 18); single 48: +1.21% -> +1.61% (within 2%: 24 -> 18); Confocal 20: +1.46% -> +2.12% (within 2%: 9 -> 3); TwoPhoton 16: +1.40% -> +1.80% (within 2%: 4 -> 4); WideField 12: +0.54% -> +0.51% (within 2%: 11 -> 11)
+    trust: raw tiles flagged 418/3072
+    warning: harmed (unblended) 0/48, warned 0
+A2′ default (raw)      27.22     33.74    32.96   +5.74    0/48  yes  NO   yes
+    networks: U-Net 36: 34.41 -> 33.38; structured 12: 31.76 -> 31.69
+    modalities: Confocal 20: 35.00 -> 33.77; TwoPhoton 16: 33.66 -> 32.90; WideField 12: 31.76 -> 31.69
+    brightness: all -1.17% -> -1.72% (within 2%: 16 -> 11); U-Net 36: +0.02% -> -0.79% (within 2%: 16 -> 11); structured 12: -4.75% -> -4.52% (within 2%: 0 -> 0); Confocal 20: +0.57% -> -0.64% (within 2%: 9 -> 5); TwoPhoton 16: -0.67% -> -0.97% (within 2%: 7 -> 6); WideField 12: -4.75% -> -4.52% (within 2%: 0 -> 0)
+    trust: raw tiles flagged 80/3072
+    warning: harmed (unblended) 0/48, warned 0
+A3 adapt (app)         27.22     32.62    32.20   +4.99    0/48  yes  NO   yes
+    networks: single 48: 32.62 -> 32.20
+    modalities: Confocal 20: 33.30 -> 32.76; TwoPhoton 16: 32.26 -> 31.74; WideField 12: 31.96 -> 31.89
+    brightness: all -0.65% -> +0.02% (within 2%: 20 -> 19); single 48: -0.65% -> +0.02% (within 2%: 20 -> 19); Confocal 20: -0.91% -> +0.44% (within 2%: 8 -> 7); TwoPhoton 16: +0.83% -> +1.01% (within 2%: 6 -> 6); WideField 12: -2.17% -> -2.00% (within 2%: 6 -> 6)
+    trust: raw tiles flagged 439/3072
+    warning: harmed (unblended) 0/48, warned 0
+clean-input warning on N3's sigma (sigma < tau'; reported, never gated): fires on 8/48 images at this level
+noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) over the measured sigma, median per modality and network
+    Confocal   U-Net       20 0.7925
+    TwoPhoton  U-Net       16 0.9552
+    WideField  structured  12 1.0435
+```
+<!-- /q3b-test-raw -->
+
+<!-- q3b-test-avg2 -->
+```text
+Q3b test level avg2 (test_mix, FMD's protocol), arm N4,k9,smooth, tau 0.6487, tau' 0.036436019072229486
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             30.08     33.21    33.57   +3.50    0/48  yes  yes  yes
+    networks: single 48: 33.21 -> 33.57
+    modalities: Confocal 20: 33.66 -> 34.55; TwoPhoton 16: 32.20 -> 32.19; WideField 12: 33.81 -> 33.80
+    brightness: all +0.49% -> +0.37% (within 2%: 19 -> 16); single 48: +0.49% -> +0.37% (within 2%: 19 -> 16); Confocal 20: +2.95% -> +2.70% (within 2%: 10 -> 6); TwoPhoton 16: -2.67% -> -2.69% (within 2%: 2 -> 3); WideField 12: +0.60% -> +0.56% (within 2%: 7 -> 7)
+    warning: harmed (unblended) 2/48, warned 0
+A2′ default (raw)      30.08     34.36    34.10   +4.02    0/48  yes  NO   yes
+    networks: U-Net 36: 34.75 -> 34.37; structured 12: 33.19 -> 33.28
+    modalities: Confocal 20: 35.86 -> 35.54; TwoPhoton 16: 33.35 -> 32.90; WideField 12: 33.19 -> 33.28
+    brightness: all -1.42% -> -1.92% (within 2%: 14 -> 18); U-Net 36: -0.50% -> -1.24% (within 2%: 13 -> 17); structured 12: -4.19% -> -3.94% (within 2%: 1 -> 1); Confocal 20: +2.51% -> +1.29% (within 2%: 10 -> 14); TwoPhoton 16: -4.26% -> -4.41% (within 2%: 3 -> 3); WideField 12: -4.19% -> -3.94% (within 2%: 1 -> 1)
+    warning: harmed (unblended) 0/48, warned 0
+A3 adapt (app)         30.08     33.51    33.65   +3.57    0/48  yes  yes  yes
+    networks: single 48: 33.51 -> 33.65
+    modalities: Confocal 20: 34.49 -> 34.84; TwoPhoton 16: 32.41 -> 32.30; WideField 12: 33.35 -> 33.47
+    brightness: all -1.42% -> -0.86% (within 2%: 18 -> 23); single 48: -1.42% -> -0.86% (within 2%: 18 -> 23); Confocal 20: -0.04% -> +1.20% (within 2%: 7 -> 12); TwoPhoton 16: -2.89% -> -2.99% (within 2%: 3 -> 3); WideField 12: -1.76% -> -1.47% (within 2%: 8 -> 8)
+    warning: harmed (unblended) 0/48, warned 0
+A4′ default (avg2)     30.08     34.34    34.01   +3.93    0/48  yes  NO   yes
+    networks: U-Net 36: 34.61 -> 34.14; structured 12: 33.53 -> 33.61
+    modalities: Confocal 20: 35.87 -> 35.41; TwoPhoton 16: 33.03 -> 32.56; WideField 12: 33.53 -> 33.61
+    brightness: all -4.45% -> -3.83% (within 2%: 13 -> 12); U-Net 36: -5.12% -> -4.34% (within 2%: 7 -> 4); structured 12: -2.44% -> -2.31% (within 2%: 6 -> 8); Confocal 20: -3.23% -> -2.07% (within 2%: 4 -> 2); TwoPhoton 16: -7.48% -> -7.18% (within 2%: 3 -> 2); WideField 12: -2.44% -> -2.31% (within 2%: 6 -> 8)
+    warning: harmed (unblended) 0/48, warned 0
+clean-input warning on N3's sigma (sigma < tau'; reported, never gated): fires on 9/48 images at this level
+noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) over the measured sigma, median per modality and network
+    Confocal   U-Net       20 0.8446
+    TwoPhoton  U-Net       16 0.9025
+    WideField  structured  12 0.9941
+```
+<!-- /q3b-test-avg2 -->
+
+<!-- q3b-test-avg4 -->
+```text
+Q3b test level avg4 (test_mix, FMD's protocol), arm N4,k9,smooth, tau 0.6487, tau' 0.036436019072229486
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             32.86     34.18    35.22   +2.36    4/48  yes  n/a  NO
+    networks: single 48: 34.18 -> 35.22
+    modalities: Confocal 20: 34.19 -> 36.24; TwoPhoton 16: 33.11 -> 33.64; WideField 12: 35.59 -> 35.63
+    brightness: all +2.42% -> +1.96% (within 2%: 17 -> 23); single 48: +2.42% -> +1.96% (within 2%: 17 -> 23); Confocal 20: +3.11% -> +2.28% (within 2%: 4 -> 10); TwoPhoton 16: +2.74% -> +2.44% (within 2%: 3 -> 3); WideField 12: +0.84% -> +0.79% (within 2%: 10 -> 10)
+    trust: harmed tiles flagged 325/702
+    warning: harmed (unblended) 16/48, warned 12
+A2′ default (raw)      32.86     34.92    35.40   +2.54    4/48  yes  yes  yes
+    networks: U-Net 32: 35.97 -> 36.07; structured 16: 32.82 -> 34.05
+    modalities: Confocal 20: 35.40 -> 36.60; TwoPhoton 16: 34.57 -> 34.26; WideField 12: 34.58 -> 34.91
+    brightness: all +0.28% -> -0.01% (within 2%: 14 -> 14); U-Net 32: +2.68% -> +1.89% (within 2%: 12 -> 12); structured 16: -4.53% -> -3.80% (within 2%: 2 -> 2); Confocal 20: +1.58% -> +0.72% (within 2%: 8 -> 8); TwoPhoton 16: +1.46% -> +1.40% (within 2%: 4 -> 4); WideField 12: -3.47% -> -3.09% (within 2%: 2 -> 2)
+    trust: harmed tiles flagged 93/422
+    warning: harmed (unblended) 5/48, warned 1
+A3 adapt (app)         32.86     34.28    35.08   +2.22    4/48  yes  n/a  NO
+    networks: single 48: 34.28 -> 35.08
+    modalities: Confocal 20: 34.75 -> 36.21; TwoPhoton 16: 33.52 -> 33.75; WideField 12: 34.52 -> 34.95
+    brightness: all +0.77% -> +1.12% (within 2%: 24 -> 22); single 48: +0.77% -> +1.12% (within 2%: 24 -> 22); Confocal 20: +0.92% -> +1.56% (within 2%: 15 -> 11); TwoPhoton 16: +2.22% -> +2.18% (within 2%: 3 -> 3); WideField 12: -1.42% -> -1.01% (within 2%: 6 -> 8)
+    trust: harmed tiles flagged 186/516
+    warning: harmed (unblended) 9/48, warned 5
+A4′ default (avg4)     32.86     34.92    35.28   +2.42    4/48  yes  n/a  NO
+    networks: U-Net 32: 35.81 -> 35.84; structured 16: 33.14 -> 34.17
+    modalities: Confocal 20: 35.28 -> 36.23; TwoPhoton 16: 34.58 -> 34.26; WideField 12: 34.77 -> 35.06
+    brightness: all +3.44% -> +2.51% (within 2%: 12 -> 13); U-Net 32: +6.10% -> +4.54% (within 2%: 4 -> 4); structured 16: -1.89% -> -1.53% (within 2%: 8 -> 9); Confocal 20: +4.81% -> +2.98% (within 2%: 1 -> 1); TwoPhoton 16: +5.01% -> +4.39% (within 2%: 4 -> 4); WideField 12: -0.93% -> -0.76% (within 2%: 7 -> 8)
+    trust: harmed tiles flagged 121/455
+    warning: harmed (unblended) 8/48, warned 4
+clean-input warning on N3's sigma (sigma < tau'; reported, never gated): fires on 24/48 images at this level
+noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) over the measured sigma, median per modality and network
+    Confocal   U-Net       16 0.8484
+    Confocal   structured   4 1.7159
+    TwoPhoton  U-Net       16 1.0098
+    WideField  structured  12 1.0228
+```
+<!-- /q3b-test-avg4 -->
+
+<!-- q3b-test-avg8 -->
+```text
+Q3b test level avg8 (test_mix, FMD's protocol), arm N4,k9,smooth, tau 0.6487, tau' 0.036436019072229486
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             36.03     34.86    36.79   +0.76   10/48  NO   n/a  NO
+    networks: single 48: 34.86 -> 36.79
+    modalities: Confocal 20: 34.46 -> 38.09; TwoPhoton 16: 33.44 -> 34.57; WideField 12: 37.41 -> 37.58
+    brightness: all +0.39% -> -0.17% (within 2%: 24 -> 27); single 48: +0.39% -> -0.17% (within 2%: 24 -> 27); Confocal 20: +2.70% -> +1.72% (within 2%: 9 -> 13); TwoPhoton 16: -2.18% -> -2.61% (within 2%: 3 -> 2); WideField 12: -0.03% -> -0.07% (within 2%: 12 -> 12)
+    trust: harmed tiles flagged 516/1468
+    warning: harmed (unblended) 27/48, warned 15
+A2′ default (raw)      36.03     35.32    36.61   +0.59    9/48  NO   n/a  NO
+    networks: U-Net 32: 36.30 -> 37.35; structured 16: 33.36 -> 35.14
+    modalities: Confocal 20: 35.76 -> 38.21; TwoPhoton 16: 34.83 -> 35.00; WideField 12: 35.23 -> 36.11
+    brightness: all -1.38% -> -1.65% (within 2%: 15 -> 14); U-Net 32: +0.07% -> -0.75% (within 2%: 14 -> 11); structured 16: -4.26% -> -3.45% (within 2%: 1 -> 3); Confocal 20: +1.24% -> +0.52% (within 2%: 10 -> 10); TwoPhoton 16: -2.72% -> -3.01% (within 2%: 4 -> 2); WideField 12: -3.94% -> -3.45% (within 2%: 1 -> 2)
+    trust: harmed tiles flagged 201/1018
+    warning: harmed (unblended) 20/48, warned 10
+A3 adapt (app)         36.03     34.81    36.49   +0.46   10/48  NO   n/a  NO
+    networks: single 48: 34.81 -> 36.49
+    modalities: Confocal 20: 35.19 -> 38.00; TwoPhoton 16: 34.11 -> 34.80; WideField 12: 35.11 -> 36.22
+    brightness: all -1.12% -> -0.97% (within 2%: 19 -> 22); single 48: -1.12% -> -0.97% (within 2%: 19 -> 22); Confocal 20: +0.88% -> +1.13% (within 2%: 14 -> 14); TwoPhoton 16: -2.47% -> -2.75% (within 2%: 2 -> 2); WideField 12: -2.67% -> -2.11% (within 2%: 3 -> 6)
+    trust: harmed tiles flagged 400/1415
+    warning: harmed (unblended) 28/48, warned 14
+A4′ default (avg8)     36.03     36.00    36.96   +0.94    4/48  yes  n/a  NO
+    networks: U-Net 32: 36.78 -> 37.57; structured 16: 34.44 -> 35.75
+    modalities: Confocal 20: 35.89 -> 37.86; TwoPhoton 16: 35.82 -> 35.86; WideField 12: 36.40 -> 36.93
+    brightness: all +1.78% -> +0.74% (within 2%: 10 -> 14); U-Net 32: +3.67% -> +1.95% (within 2%: 4 -> 6); structured 16: -2.01% -> -1.68% (within 2%: 6 -> 8); Confocal 20: +4.75% -> +2.88% (within 2%: 1 -> 3); TwoPhoton 16: +0.84% -> -0.05% (within 2%: 4 -> 4); WideField 12: -1.92% -> -1.76% (within 2%: 5 -> 7)
+    trust: harmed tiles flagged 167/767
+    warning: harmed (unblended) 14/48, warned 10
+clean-input warning on N3's sigma (sigma < tau'; reported, never gated): fires on 28/48 images at this level
+noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) over the measured sigma, median per modality and network
+    Confocal   U-Net       16 0.9058
+    Confocal   structured   4 2.4979
+    TwoPhoton  U-Net       16 0.9344
+    WideField  structured  12 1.1382
+```
+<!-- /q3b-test-avg8 -->
+
+<!-- q3b-test-avg16 -->
+```text
+Q3b test level avg16 (test_mix, FMD's protocol), arm N4,k9,smooth, tau 0.6487, tau' 0.036436019072229486
+path                   input unblended  blended  change  harmed  bar1 bar2 rule unblended
+A1 bundled             39.70     35.50    38.62   -1.08   20/48  NO   n/a  NO
+    networks: single 48: 35.50 -> 38.62
+    modalities: Confocal 20: 34.52 -> 39.66; TwoPhoton 16: 34.49 -> 37.11; WideField 12: 38.49 -> 38.92
+    brightness: all +0.24% -> -0.37% (within 2%: 32 -> 33); single 48: +0.24% -> -0.37% (within 2%: 32 -> 33); Confocal 20: +1.08% -> +0.05% (within 2%: 15 -> 16); TwoPhoton 16: -0.83% -> -1.33% (within 2%: 5 -> 5); WideField 12: +0.26% -> +0.21% (within 2%: 12 -> 12)
+    trust: harmed tiles flagged 803/2198
+    warning: harmed (unblended) 40/48, warned 24
+A2′ default (raw)      39.70     35.75    38.22   -1.48   26/48  NO   n/a  NO
+    networks: U-Net 28: 37.59 -> 40.12; structured 20: 33.17 -> 35.55
+    modalities: Confocal 20: 35.80 -> 39.41; TwoPhoton 16: 35.39 -> 36.94; WideField 12: 36.13 -> 37.94
+    brightness: all -1.65% -> -1.88% (within 2%: 19 -> 18); U-Net 28: +0.24% -> -0.81% (within 2%: 16 -> 15); structured 20: -4.28% -> -3.39% (within 2%: 3 -> 3); Confocal 20: -0.21% -> -1.02% (within 2%: 12 -> 11); TwoPhoton 16: -2.10% -> -2.38% (within 2%: 6 -> 6); WideField 12: -3.44% -> -2.66% (within 2%: 1 -> 1)
+    trust: harmed tiles flagged 445/2279
+    warning: harmed (unblended) 46/48, warned 26
+A3 adapt (app)         39.70     35.30    38.20   -1.50   21/48  NO   n/a  NO
+    networks: single 48: 35.30 -> 38.20
+    modalities: Confocal 20: 35.37 -> 39.42; TwoPhoton 16: 34.82 -> 36.82; WideField 12: 35.81 -> 38.01
+    brightness: all -1.31% -> -1.16% (within 2%: 20 -> 27); single 48: -1.31% -> -1.16% (within 2%: 20 -> 27); Confocal 20: -0.62% -> -0.43% (within 2%: 14 -> 13); TwoPhoton 16: -1.34% -> -1.72% (within 2%: 4 -> 5); WideField 12: -2.42% -> -1.63% (within 2%: 2 -> 9)
+    trust: harmed tiles flagged 640/2286
+    warning: harmed (unblended) 48/48, warned 28
+A4′ default (avg16)    39.70     37.00    38.43   -1.28   25/48  NO   n/a  NO
+    networks: U-Net 28: 39.21 -> 40.38; structured 20: 33.91 -> 35.69
+    modalities: Confocal 20: 37.33 -> 39.37; TwoPhoton 16: 36.71 -> 37.38; WideField 12: 36.85 -> 38.26
+    brightness: all -1.57% -> -1.51% (within 2%: 20 -> 22); U-Net 28: +0.05% -> -0.44% (within 2%: 16 -> 16); structured 20: -3.84% -> -3.00% (within 2%: 4 -> 6); Confocal 20: -0.43% -> -0.67% (within 2%: 11 -> 11); TwoPhoton 16: -2.05% -> -2.05% (within 2%: 7 -> 7); WideField 12: -2.84% -> -2.19% (within 2%: 2 -> 4)
+    trust: harmed tiles flagged 286/1869
+    warning: harmed (unblended) 37/48, warned 17
+clean-input warning on N3's sigma (sigma < tau'; reported, never gated): fires on 28/48 images at this level
+noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) over the measured sigma, median per modality and network
+    Confocal   U-Net       16 1.0276
+    Confocal   structured   4 3.8926
+    TwoPhoton  U-Net       12 1.0428
+    TwoPhoton  structured   4 2.6123
+    WideField  structured  12 1.3001
+```
+<!-- /q3b-test-avg16 -->
+
+**Reading, by the pre-registered rules.**
+- **Not adopted** <!-- q3b-verdict: not-adopted -->: 7 of 19 cells pass both bars, and no path passes at every level.
+  - **At raw, bar 2 fails on all three paths that run there:** the blend costs A1 0.28 dB, A2′ 0.78 and A3 0.42, against
+    0.05 allowed.
+  - **At avg2,** A1 and A3 gain from it (+0.36 and +0.14 dB), while A2′ and A4′ lose 0.26 and 0.33.
+  - **On the cleaner frames, bar 1 fails where Q3's held.** At avg8, A1, A2′ and A3 harm 9–10 of 48 images (5 allowed; A4′
+    harms 4). At avg16 every path ends 1.08–1.50 dB below the untouched input, with 20–26 of 48 images harmed. On the
+    same test, Q3's blend harmed at most 1 of 48 at avg8 and avg16, and at avg16 ended 0.56–0.78 dB above the input.
+  - Nothing ships, and the README's limitation stays.
+- **What the corrected estimate fixed.** For A1 and A3 (the same models as Q3), the cost at raw fell from 2.36 and 2.77 dB
+  to 0.28 and 0.42. On the 12 widefield images that A2′ sends to the structured network, the blend now costs 0.07 dB
+  (31.76 → 31.69), where Q3's took A2 from 31.76 to 25.96. N3 reads 1.04 of the measured σ on those images. Immerkær read
+  0.28 in the guard.
+- **What it didn't fix.** At raw, A2′'s U-Net images still lose 1.03 dB (34.41 → 33.38).
+  - **Confocal loses 1.23 dB.** N3 reads 0.79 of the measured σ there (0.63 in variance), so σ²_n is too small and w
+    stays high.
+  - **Two-photon loses 0.76 dB,** although N3 reads 0.96 of the measured σ. An accurate frame-level σ²_n wasn't enough
+    there.
+  - This pass doesn't separate what else sets the cost: N4's per-pixel shape, the 9 × 9 residual window, or the
+    network's own errors.
+- **Why the cleaner frames are harmed again.** The cause is the one validation showed. w falls as σ²_n rises, and N3
+  reads high on the cleaner frames that the noise check routes to the structured network. On test_mix those read
+  1.72–3.89× the measured σ on confocal at avg4–avg16 and 2.61× on two-photon at avg16; widefield rises from 1.04 at raw
+  to 1.30 at avg16. The output therefore leans toward the network on exactly the frames where the network harms.
+  The blend still lifts every path well above its own unblended output there (+1.43 to +3.12 dB at avg16). It doesn't
+  lift them above the input.
+- **The new baseline (unblended, reported).** A2′ scores 33.74 dB at raw, against 33.24 for brick 44's A2. It passes part
+  A's rule at raw, avg2 and avg4. A4′ passes at avg2 only (at avg4, 8 of 48 images are harmed; it passed there in
+  validation). Both fail at avg8 and avg16: at avg16 A2′ scores 35.75 and A4′ 37.00 against an input of 39.70. Today's
+  default, retrained, still harms FMD's cleaner averaged frames, as brick 44 found.
+- **Trust map: not shipped** <!-- q3b-trust: not-shipped -->. τ = 0.6487 flagged 13.6% and 14.3% of A1's and A3's raw
+  test tiles, above the 10% cap (A2′ 2.6%; validation had held all three inside it). It caught 15–46% of each failing
+  path's harmed tiles at avg4–avg16, against 80% needed. The best was A1 at avg4, 325 of 702; Q3's map caught at most
+  18.9%.
+- **The diagnostic (reported only; it never enters the verdict).** Brick 44's clean-input warning was rebuilt on N3's σ̂,
+  with τ′ = 0.0364 from validation.
+  <!-- q3b-diagnostic: raw-fires 8/48; A1 51/85 of 97; A2′ 37/71 of 97; A3 47/85 of 97; A4′ 31/59 of 89 -->
+  - **Raw firing:** it fires on 8 of 48 raw test images (16.7%). It fired on 4 of 46 in validation, and brick 44's bar
+    (10%) allowed 4 of 48.
+  - **Recall, pooled over the levels per path (unblended harm):** 51 of A1's 85 harmed images (60%), 37 of A2′'s 71
+    (52%), 47 of A3's 85 (55%) and 31 of A4′'s 59 (53%). Brick 44's Immerkær warning caught 28–35%, and its bar was 80%.
+  - **Precision:** of the 97 firings over the levels where each path ran, 51, 37 and 47 were on images A1, A2′ and A3
+    harmed (53%, 38%, 48%). For A4′, which doesn't run at raw, it was 31 of 89 (35%).
+  - The correction moves the warning along its trade-off rather than past it: 1.5–2.1× brick 44's recall, at more than
+    its raw false-alarm budget. Nothing ships from it; a warning would need its own pre-registered pass.
+- **N3's estimate on test_mix (reported).** At raw and avg2, N3 reads 0.79–1.04 of the measured σ in every cell, inside the
+  guard's band (validation: 0.82–0.99). Confocal still reads lowest (0.79 at raw), as in the guard.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container
