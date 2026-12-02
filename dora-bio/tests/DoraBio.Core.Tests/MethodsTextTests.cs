@@ -155,6 +155,23 @@ public class MethodsTextTests
     }
 
     [Fact]
+    public void OnlyFileNamesReachTheTextWhateverPathsTheCallerPasses()
+    {
+        foreach (var (input, output) in new[]
+                 {
+                     ("/home/lab/secret-project/cells.tif", "/srv/out/cells_denoised.tif"),
+                     (@"C:\Users\pi\Grant 2027\cells.tif", @"D:\out\cells_denoised.tif"),
+                     ("nested/folder/cells.tif", "out/cells_denoised.tif"),
+                 })
+        {
+            string text = MethodsText.Compose(BundledFacts() with { InputName = input, OutputName = output });
+            Assert.Equal(MethodsText.Compose(BundledFacts() with { InputName = "cells.tif", OutputName = "cells_denoised.tif" }), text);
+            Assert.DoesNotContain('/', text.Replace("1-2-4-8-4-2-1", ""));
+            Assert.DoesNotContain('\\', text);
+        }
+    }
+
+    [Fact]
     public void TheTextIsTheSameInEveryCultureAndOnEveryCall()
     {
         var culture = CultureInfo.CurrentCulture;

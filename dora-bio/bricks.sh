@@ -81,7 +81,7 @@ CHECKS=(
   "NAF blocks against the routed default (pre-registered, 0a27f6b): the step budget follows its recorded timings; the recorded selection (means, spreads, fidelity, each arm's eligibility, the choice: N0) follows the rule from its block, the test splits stay unused, and train --mode n2v keeps the convolution U-Net (blocks=conv); with data + runs/b50 the blocks reproduce, every NAF run records its budget, and spot checks rescore to the same bits"
   "spot curves (pre-registered, 6902b95): the sweep's k = 5 is brick 32's measure bit for bit, recall never rises with k, the three toroidal shifts as registered, a perfect output's chance pairs are what its density predicts, unrelated detections have net recall near 0, M2's interpolation, equal-precision rule, highest-k crossing and edge cases; fidelity --sweep from the CLI on a miniature test_mix: brick 32's table unchanged without it, the k = 5 row equal to brick 32's spots, every rate from its counts, M1 and M2 printed, the misuses refused"
   "B2 re-checked at matched precision (pre-registered, 6902b95): every M1, M2, mean, bar and step verdict recomputed from the recorded blocks (step 1 on MreB validation, step 2 blind on the pits only after step 1 passed); the verdict (adopted) and train --mode n2v's default U-Net (unet=n2v2) follow; the default is the explicit option bit for bit and --unet residual still trains the earlier U-Net; with data + runs/b52 the blocks reproduce and B2's seed-2026 MreB validation sweep rescores to the same bits"
-  "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file"
+  "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file. Part 2, dora-bio watch: a file is ingested once two polls see it unchanged (any-case extensions; hidden, ~ and partial names skipped), outputs are written to a hidden .dora-partial file, flushed and renamed, never overwritten; a reader polling the output folder never sees a partial output while two slow writers deliver stacks; outputs equal denoise's byte for byte; leftovers are removed; a restart skips finished files; --out inside --in exits 2"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -1792,6 +1792,50 @@ gate_53() {   # pilot-io (brick 53: the report's Methods paragraph and the watch
   done
   [[ "$p1" != *"$t"* && "$p1" != *"$PWD"* ]] || { echo ">> the Methods paragraph must name files, never paths"; return 1; }
   echo ">> part 1: the Methods paragraph is the same on every run and names the input's and output's SHA-256 and the model's hash"
+
+  # Part 2: the watch folder. `watch` runs in the background at --poll-ms 100 while two writers deliver a 3-page ImageJ
+  # stack slowly, as acquisition software does: one under a .part name, renamed when complete; one straight into an
+  # upper-case .TIF in pieces closer together than the poll. A reader polling the output folder every few ms checks
+  # that every output it ever sees is already a complete TIFF with all its pages.
+  local w="$t/watch" stack=tests/DoraBio.Core.Tests/Fixtures/imagej_calibrated_t3.tif wpid rpid code=0 msg name k
+  mkdir -p "$w/in" "$w/out"
+  echo "left by a killed run" > "$w/out/.a_denoised.tif.dora-partial"
+  python3 -I tools/ci/watch_check.py reader "$w/out" "$w/stop" "$w/reader.txt" a_denoised.tif=3 B_denoised.tif=3 & rpid=$!
+  dotnet "$CLI_DLL" watch --in "$w/in" --out "$w/out" --weights "$model" --poll-ms 100 > "$w/watch.log" 2>&1 & wpid=$!
+  python3 -I tools/ci/watch_check.py copy "$stack" "$w/in/a.tif.part" 12 0.03 && mv "$w/in/a.tif.part" "$w/in/a.tif"
+  python3 -I tools/ci/watch_check.py copy "$stack" "$w/in/B.TIF" 12 0.03
+  for k in $(seq 1 600); do
+    [[ -f "$w/out/a_denoised.tif" && -f "$w/out/B_denoised.tif" ]] && break
+    kill -0 "$wpid" 2>/dev/null || break
+    sleep 0.1
+  done
+  touch "$w/stop"
+  wait "$rpid" || code=$?
+  kill -TERM "$wpid" 2>/dev/null; wait "$wpid" || true
+  cat "$w/watch.log"
+  [[ -f "$w/out/a_denoised.tif" && -f "$w/out/B_denoised.tif" ]] || { echo ">> watch didn't denoise both delivered files"; return 1; }
+  [[ $code -eq 0 ]] || { echo ">> a reader of the output folder saw an incomplete output:"; cat "$w/reader.txt"; return 1; }
+  grep -q "removed 1 unfinished output" "$w/watch.log" || { echo ">> the killed run's .dora-partial should be removed at start"; return 1; }
+  [[ -z "$(find "$w/out" -name '*.dora-partial')" ]] || { echo ">> watch left a .dora-partial file"; return 1; }
+  # Each output equals `dora-bio denoise`'s on the same file, byte for byte (one pipeline).
+  for name in a B; do
+    local src="$w/in/a.tif"; [[ "$name" == B ]] && src="$w/in/B.TIF"
+    dotnet "$CLI_DLL" denoise --weights "$model" --in "$src" --out "$t/direct_$name.tif" >/dev/null || return 1
+    cmp -s "$t/direct_$name.tif" "$w/out/${name}_denoised.tif" || { echo ">> watch's output for $name differs from dora-bio denoise's"; return 1; }
+  done
+  # --once processes what is there and exits; a restart skips finished files and changes nothing.
+  local before; before="$(sha256sum "$w/out/a_denoised.tif")"
+  timeout 120 dotnet "$CLI_DLL" watch --in "$w/in" --out "$w/out" --weights "$model" --poll-ms 50 --once > "$w/once.log" 2>&1 \
+    || { cat "$w/once.log"; echo ">> watch --once should exit 0 by itself"; return 1; }
+  grep -q "0 denoised, 2 skipped" "$w/once.log" || { cat "$w/once.log"; echo ">> a restart should skip both finished files"; return 1; }
+  [[ "$(sha256sum "$w/out/a_denoised.tif")" == "$before" ]] || { echo ">> a restart changed a finished output"; return 1; }
+  # Misuses exit 2: no --out; --out inside --in; --out = --in.
+  for args in "" "--out $w/in/sub" "--out $w/in"; do
+    code=0; msg="$(dotnet "$CLI_DLL" watch --in "$w/in" $args --weights "$model" --once 2>&1)" || code=$?
+    [[ $code -eq 2 ]] || { echo ">> watch --in DIR $args must exit 2, got $code: $msg"; return 1; }
+  done
+  [[ ! -d "$w/in/sub" ]] || { echo ">> a refused --out must not be created"; return 1; }
+  echo ">> part 2: outputs appear only when complete (the reader saw $(wc -l < "$w/reader.txt") whole), equal denoise's, a restart resumes, misuses exit 2"
 }
 
 # methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
@@ -1991,6 +2035,13 @@ MUTATIONS=(
   '53|src/DoraBio.Core/MethodsText.cs|margin = RoundUp(used.ReceptiveRadius, align);|margin = used.ReceptiveRadius;'
   '53|src/DoraBio.Core/MethodsText.cs|with the recorded settings \"{settings}\"|with the recorded settings \"{provenance}\"'
   '53|src/DoraBio.Core/MethodsText.cs|if (f.Planes == 1 && r.Sampled == 1)|if (f.Planes == 1 && r.Sampled == 0)'
+  '53|src/DoraBio.Core/MethodsText.cs|string inputName = FileName(f.InputName)|string inputName = f.InputName'
+  '53|src/DoraBio.Core/WatchFolder.cs|            write(temporary);|            write(finalPath); File.Move(finalPath, temporary);'
+  '53|src/DoraBio.Core/WatchFolder.cs|if (o.StartsWith(i + Path.DirectorySeparatorChar, comparison)|if (o.StartsWith(i, comparison)'
+  '53|src/DoraBio.Core/WatchFolder.cs|Extensions.Any(e => extension.Equals(e, StringComparison.OrdinalIgnoreCase))|Extensions.Any(e => extension.Equals(e, StringComparison.Ordinal))'
+  '53|src/DoraBio.Core/WatchFolder.cs|state.Seen >= StablePolls|state.Seen >= 1'
+  '53|src/DoraBio.Core/WatchFolder.cs|bool unchanged = state.Length == file.Length && state.LastWriteUtc == file.LastWriteUtc;|bool unchanged = state.Length == file.Length;'
+  '53|src/DoraBio.Core/WatchFolder.cs|            file.Delete();|            _ = file.Length;'
 )
 
 self_test() {

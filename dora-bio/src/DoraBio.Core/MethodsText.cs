@@ -113,11 +113,13 @@ public static class MethodsText
         if (f.Routing is not null && f.Networks.Count != 2) throw new ArgumentException("Routing needs two networks.", nameof(f));
         var ci = CultureInfo.InvariantCulture;
         var s = new StringBuilder();
+        // File names only, whatever the caller passed: a lab's folder names never reach a paper.
+        string inputName = FileName(f.InputName), outputName = FileName(f.OutputName);
 
         string planes = f.Planes == 1
             ? string.Create(ci, $"one plane of {f.Width} × {f.Height} pixels")
             : string.Create(ci, $"{f.Planes} planes of {f.Width} × {f.Height} pixels, {f.Layout}");
-        s.Append(ci, $"The input {f.InputName} ({planes}) was denoised with DORA {f.Version}, {ModePhrase(f)}.");
+        s.Append(ci, $"The input {inputName} ({planes}) was denoised with DORA {f.Version}, {ModePhrase(f)}.");
 
         if (f.Networks.Count == 1)
         {
@@ -151,7 +153,7 @@ public static class MethodsText
             : string.Create(ci, $"the receptive radius of the network used, rounded up to a multiple of {align}");
         s.Append(ci, $" Inference ran in tiles with a {core} px core and a {margin} px margin ({why}, clipped at the image edge), which gives exactly the result of whole-image inference");
         s.Append(f.Vst ? ", and the networks were applied to variance-stabilized intensities." : ".");
-        s.Append(ci, $" Input {f.InputName}: SHA-256 {f.InputSha256}. Output {f.OutputName}: SHA-256 {f.OutputSha256}.");
+        s.Append(ci, $" Input {inputName}: SHA-256 {f.InputSha256}. Output {outputName}: SHA-256 {f.OutputSha256}.");
         return s.ToString();
     }
 
@@ -227,6 +229,12 @@ public static class MethodsText
         kept.AddRange(segments.Skip(1).TakeWhile(x => x.StartsWith("structured blind spots", StringComparison.Ordinal)));
         return string.Join("; ", kept);
     }
+
+    /// <summary>
+    /// The last component of a path written with either separator (a Windows path reaches a Linux machine in a report's
+    /// data too), so the paragraph never names a folder.
+    /// </summary>
+    public static string FileName(string path) => path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
 
     private static int RoundUp(int value, int multiple) => (value + multiple - 1) / multiple * multiple;
 }
