@@ -19,7 +19,7 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 |---|---|
 | Core unit tests (`dotnet test`) | 699 passing in ~20 s, including finite-difference gradient checks for both architectures (mutation-tested) |
 | Brick gates (`./bricks.sh`) | all 55 green (gates 11–15, 21, 25, 27, 29, 30–35, 37, 38, 40, 43, 44, 45, 47, 48, 50, 52 and 54 with the FMD data, benchmark downloads and experiment weights present); documentation of every public member is enforced by the build |
-| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–54 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34 and 39, four for 37, 38 and 42, five for 43, 44, 50 and 52, six for 40 and 45, seven for 47 and 49, eight for 48 and 51, eleven for 46 and 54, twelve for 53, fifteen for 41), all 171 caught (after a clean control copy passes) |
+| Gates can fail (`./bricks.sh --self-test`) | one planted bug per gate 0–7 and 11–55 (two for gates 0, 5, 28, 29, 31, 32, 33, 35 and 36, three for 34 and 39, four for 37, 38 and 42, five for 43, 44, 50 and 52, six for 40 and 45, seven for 47, 49 and 55, eight for 48 and 51, eleven for 46 and 54, twelve for 53, fifteen for 41), all 178 caught (after a clean control copy passes) |
 | CI (GitHub Actions) | all gates incl. headless Godot, on PRs into `main`, pushes to `main` and manual runs (docs-only changes skipped): [run #1](https://github.com/Andraszao/project-dora-ml/actions/runs/45617118232) green in 150 s of runner time, 0 billable minutes (public repo) |
 | Codecs vs. independent encoders | TIFF/PNG fixtures written by Pillow, ImageMagick and libtiff decode exactly |
 | Tiled vs. whole-image inference | identical (≤1e-5) for ragged tiles, tiles smaller than the receptive field, etc. |
@@ -46,6 +46,7 @@ All numbers come from this repo, run on a 4-core cloud VM with no GPU.
 | NAFNet-style blocks (bricks 49–50; [details](docs/RESULTS.md#naf-blocks-against-the-routed-default-brick-50)) | built (`train --naf`: gated blocks, local channel attention, tiles still bit-identical) and measured with three seeds at equal CPU training time, **not adopted**: a NAF step costs 1.5× a convolution U-Net's, so they trained 990 steps to 1,500. They gained on MreB (+0.23 and +0.38 dB) and in spot precision but lost on the BioSR+ pits (−0.20 and −0.34 dB) and found fewer spots than the bound allows, so the test splits weren't used. Denoising with them is 3.3–3.5× slower |
 | Sealed exam (brick 44, part D: BioSR+ microtubules, downloaded only after its split, scoring and predictions were committed; run once) | DORA **31.83 dB** against CAREamics' Noise2Void 28.67 and N2V2 27.17 at the same budget, ahead at all 8 signal levels (+2.1 to +4.2 dB); the prediction that it would be behind at the lowest level failed |
 | Time-lapses (bricks 39–40; [details](docs/RESULTS.md#time-lapse-modes-on-real-data-brick-40-track-a)) | three opt-in modes: `train --mode n2n` (Noise2Noise from neighbouring frames), `--frames 3` (spatiotemporal blind spot) and `--mode skip-centre` (input t−1, t+1, never t). On two real two-photon movies (DeepCAD-RT, scored frame by frame against their high-SNR movies), skip-centre won the pre-registered comparison (+0.71 / +1.24 dB over single-frame Noise2Void) but is **not the default**: its frame means flicker by 2–6% of the reference range, where the other modes stay under 0.4%. A stack given without a mode still asks for one |
+| Volumes, 2.5D (brick 55, built; brick 56 measures it on real volumes) | opt-in `train --frames 3 --along z`: each slice with its neighbours z ± 1 as input channels (mirrored at the ends, never the edge slice repeated), for routed Noise2Void or supervised training. A volume denoises three slices at a time, bit for bit what whole-volume inference gives. Measured so far on synthetic volumes only: +0.44 dB over per-slice Noise2Void on one whose structure changes slowly. A blind z check warns, in the CLI, the report and its Methods paragraph, when a volume's noise one slice apart correlates above 0.10 (Noise2Void with z context can then keep part of the noise) |
 | **Against CARE and Noise2Void** (CAREamics 0.3.5, the library behind the napari plugins; three public DeepBacs and ZeroCostDL4Mic sets; same CPU, same budget, CARE's scoring; [details](docs/RESULTS.md#quality-pass-q18-dora-against-care-and-noise2void-on-public-data)) | **with ground truth, DORA's U-Net matches CARE** (27.65 vs 27.58 dB mean, ahead on each set); **without it, DORA's default Noise2Void is behind** (26.28 vs 27.00, about 1 dB on the two sets where Noise2Void works). On the third set, neither Noise2Void helps, and DORA's noise check flags the correlated noise that explains it |
 | Self-supervised recipe (quality pass Q12; [details](docs/RESULTS.md#quality-pass-q12-closing-the-self-supervised-gap)) | chosen on validation images: a 118k-parameter U-Net trained by Noise2Void closes 60% of the gap to CAREamics on the public sets (26.70 vs 26.28 dB; CAREamics 27.00) and keeps intensity ratios (MreB slope 0.93 vs 0.75). Not the default yet: on FMD it loses 0.47 dB (`--arch unet --mode n2v` to try it) |
 | When Noise2Void should stop (quality pass Q2; [details](docs/RESULTS.md#quality-pass-q2-when-a-noise2void-u-net-should-stop)) | keeping the last of 30 epochs, with no ground truth in the choice, takes the U-Net to 26.84 dB on the public sets (CAREamics 27.00) and MreB slope 0.96 (CAREamics 0.86). Not adopted: on FMD it missed the pre-registered guard by 0.0006 dB, because longer training also learns widefield's pixel-correlated noise (widefield 27.98 → 26.29 dB); routing those images to a structured-blind-spot model is the next pass (`--arch unet --mode n2v --select loss --patience 0 --keep last` to try it) |
@@ -102,6 +103,7 @@ dora-bio denoise --weights godot/models/dora_bio_weights.bin --in my_stack.tif -
 dora-bio denoise --weights godot/models/dora_bio_weights.bin --in my_folder/ --out denoised/          # every image
 dora-bio denoise --weights godot/models/dora_bio_weights.bin --in my_image.tif --out clean.tif --report report.html
 dora-bio watch   --weights godot/models/dora_bio_weights.bin --in acquisition/ --out denoised/ --report   # a watch folder
+dora-bio train   --data my_volumes/ --out runs/z.bin --mode n2v --frames 3 --along z   # 2.5D: each slice with its neighbours
 ```
 
 `--report` writes one self-contained HTML page per run: the residual (raw − denoised) to look at before measuring,
@@ -235,7 +237,10 @@ analysis tools, model management, more formats, and a release. Each phase is a s
   those sets have no reading: it isn't practical on a CPU at that size, and how it would compare there isn't known. On
   MreB the routed default keeps intensity ratios closest to the reference (slope 0.96, CAREamics 0.86 and 0.93), but
   fewer of the spots it shows are real (44% against 56% and 64%, brick 38), so check spot counts against your raw data.
-  (The 1 dB gap of Q18 was the older 26k-parameter default, before Q19/Q20.)
+  (The 1 dB gap of Q18 was the older 26k-parameter default, before Q19/Q20.) On Tribolium, 107 of the 250 test patches
+  share voxels with the 2,000 training patches every method trained on
+  ([brick 55's audit](docs/RESULTS.md#overlap-audit-of-mdc25s-patches-brick-55)), so its scores there are partly read on
+  noisy data the methods trained on.
 - **`pair-check` failed its own test.** It ranks methods from two captures of one still field, but on FMD's real
   repeated captures, which bleach and drift, it put 28 of 1221 clear-cut orderings the wrong way round. Its guards
   warn about drift from 0.5 px and brightness changes from 2%, but a dimming under 2% gets through, and correlated
@@ -243,7 +248,11 @@ analysis tools, model management, more formats, and a release. Each phase is a s
 - The "estimated noise σ" in the UI is Immerkær's white-noise estimate: a rough image-wide figure, not calibrated.
 - C# Godot projects **cannot export to the web** (Godot 4.5), so v2 targets desktop and mobile only.
 - CPU only. That's fine for 512² frames and small models: a stack takes about 0.22 s per 512² page, in bounded memory.
-  3D volumes (denoising across z, not page by page) would need GPU work.
+  Volumes are denoised slice by slice, or with z context (each slice with its two neighbours as inputs, opt-in,
+  brick 55); full 3D convolution would need GPU work.
+- **The blind z check reads high on small slices.** On synthetic 64² × 16 volumes whose noise is independent between
+  slices it reads about 0.10 (0.02 at 128², about 0 at 256² and up), so on small patches it can warn when nothing is
+  wrong. Brick 56's guard therefore reads the noise against ground truth (`noise-residual --along z`) instead.
 
 ## Layout
 

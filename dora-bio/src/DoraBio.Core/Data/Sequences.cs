@@ -1,4 +1,5 @@
 using DoraBio.Core.IO;
+using DoraBio.Core.Nn;
 
 namespace DoraBio.Core.Data;
 
@@ -80,6 +81,73 @@ public static class Sequences
             });
         }
         return result;
+    }
+
+    /// <summary>
+    /// Training images for a z-context network (brick 55, 2.5D): one per slice of a volume, with slices z − 1 and z + 1 as
+    /// <see cref="ImagePair.Context"/>, mirrored at the ends without repeating the edge slice (<see cref="FrameIndices"/>:
+    /// (1, 0, 1) at z = 0 and (N − 2, N − 1, N − 2) at the last; a 2-slice volume gives (1, 0, 1) and (0, 1, 0)), so a
+    /// neighbour channel never holds the target slice. Every slice is normalized by its own percentiles, a clean slice by
+    /// its noisy slice's map (supervised targets). The whole volume is one validation group, <paramref name="group"/>, so
+    /// its slices never straddle the split, and a set's 2D and 2.5D plans hold out the same volumes at a seed.
+    /// </summary>
+    /// <param name="slices">The noisy slices in z order (raw units).</param>
+    /// <param name="group">The volume's group id (a derived set's patch name, e.g. "00042").</param>
+    /// <param name="clean">Optional ground-truth slices (supervised targets, or validation scores).</param>
+    /// <exception cref="ArgumentException">Fewer than 2 slices, or a clean volume of another depth.</exception>
+    public static List<ImagePair> Volume(IReadOnlyList<GrayImage> slices, string group, IReadOnlyList<GrayImage>? clean = null)
+    {
+        if (slices.Count < 2) throw new ArgumentException($"{TimeAxis.SinglePlaneZMessage} ('{group}').");
+        if (clean is not null && clean.Count != slices.Count) throw new ArgumentException("One clean slice per noisy slice is needed.", nameof(clean));
+        var (normalized, maps) = NormalizeEach(slices);
+        var result = new List<ImagePair>(slices.Count);
+        for (int z = 0; z < slices.Count; z++)
+        {
+            var indices = FrameIndices(z, slices.Count, 3);
+            result.Add(new ImagePair(normalized[z], clean is null ? null : Normalization.Apply(clean[z], maps[z]), group, $"{group}__z{z:00}")
+            {
+                Context = [normalized[indices[0]], normalized[indices[2]]],
+            });
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Brick 55: a z-context network's training images from already-normalized slices, regrouped by volume: the images of
+    /// each group, ordered by the plane number in their name (<c>group__zNN</c>, as derived sets name them), each given its
+    /// mirrored neighbours z ± 1 (<see cref="FrameIndices"/>) from its own volume. Each image is kept as it was (its own
+    /// normalization, clean target and group); only <see cref="ImagePair.Context"/> is set, from the neighbours' noisy
+    /// images, which are each normalized by their own percentiles, as at inference.
+    /// </summary>
+    /// <param name="planes">Normalized planes named <c>group__zNN</c> (any order).</param>
+    /// <exception cref="ArgumentException">A name without a plane number, a volume whose planes aren't 0 … N − 1, or a single-plane volume.</exception>
+    public static List<ImagePair> Regroup(IReadOnlyList<ImagePair> planes)
+    {
+        var result = new List<ImagePair>(planes.Count);
+        foreach (var volume in planes.GroupBy(p => p.GroupId).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var ordered = volume.Select(p => (Z: PlaneOf(p.Name), Pair: p)).OrderBy(p => p.Z).ToList();
+            if (ordered.Select(p => p.Z).Where((z, i) => z != i).Any())
+                throw new ArgumentException($"Volume '{volume.Key}' has planes {string.Join(",", ordered.Select(p => p.Z))}; a z-context network needs 0 … N − 1.");
+            if (ordered.Count < 2) throw new ArgumentException($"{TimeAxis.SinglePlaneZMessage} (volume '{volume.Key}').");
+            for (int z = 0; z < ordered.Count; z++)
+            {
+                var indices = FrameIndices(z, ordered.Count, 3);
+                result.Add(ordered[z].Pair with { Context = [ordered[indices[0]].Pair.Noisy, ordered[indices[2]].Pair.Noisy] });
+            }
+        }
+        return result;
+    }
+
+    /// <summary>The plane number of a derived plane's name: <c>00042__z07</c> (any extension or suffix after the digits) → 7.</summary>
+    /// <exception cref="ArgumentException">The name has no <c>__z</c> plane number.</exception>
+    internal static int PlaneOf(string name)
+    {
+        string stem = Path.GetFileNameWithoutExtension(name.Replace('\\', '/').Split('/')[^1]);
+        int at = stem.LastIndexOf("__z", StringComparison.Ordinal);
+        if (at < 0 || at + 3 >= stem.Length || !stem[(at + 3)..].All(char.IsAsciiDigit))
+            throw new ArgumentException($"'{name}' carries no slice number (group__zNN): a z-context network needs volumes.");
+        return int.Parse(stem[(at + 3)..], System.Globalization.CultureInfo.InvariantCulture);
     }
 
     /// <summary>
@@ -203,6 +271,48 @@ public static class Sequences
     }
 
     /// <summary>
+    /// Brick 55: a z-context network's training images from volume stacks: a stack file, or a folder of them (in
+    /// <c>noisy/</c> with optional same-named ground truth in <c>clean/</c>, or directly in the folder). Every Z series of a
+    /// stack (one per channel and frame; <see cref="TimeAxis.Series"/> along Z) is one volume and one validation group,
+    /// named after the file and the series.
+    /// </summary>
+    /// <param name="path">A stack file or a folder.</param>
+    /// <param name="axes">The stacks' axes when their metadata is missing or wrong (e.g. "ZYX"), or null for the files' own.</param>
+    /// <param name="onNotice">Optional: called with notices (unlabelled planes taken as slices).</param>
+    /// <exception cref="ArgumentException">A stack without a depth axis (a time-lapse, a single plane, …).</exception>
+    public static List<ImagePair> LoadVolumes(string path, string? axes = null, Action<string>? onNotice = null)
+    {
+        var result = new List<ImagePair>();
+        var notices = new HashSet<string>();
+        foreach (var (noisy, clean) in StackFiles(path))
+        {
+            string name = Path.GetFileNameWithoutExtension(noisy);
+            foreach (var (label, slices, truth) in ReadSeries(noisy, clean, axes, null, n => { if (notices.Add(n)) onNotice?.Invoke(n); }, NetContextAxis.Z))
+                result.AddRange(Volume(slices, label.Length == 0 ? name : $"{name}[{label}]", truth));
+        }
+        return result;
+    }
+
+    private static List<(string Noisy, string? Clean)> StackFiles(string path)
+    {
+        var stacks = new List<(string Noisy, string? Clean)>();
+        if (File.Exists(path)) stacks.Add((path, null));
+        else if (Directory.Exists(path))
+        {
+            string noisyDir = Path.Combine(path, "noisy"), cleanDir = Path.Combine(path, "clean");
+            string dir = Directory.Exists(noisyDir) ? noisyDir : path;
+            foreach (string file in Directory.GetFiles(dir).Where(ImageLoader.IsSupported).Order(StringComparer.Ordinal))
+            {
+                string partner = Path.Combine(cleanDir, Path.GetFileName(file));
+                stacks.Add((file, Directory.Exists(noisyDir) && File.Exists(partner) ? partner : null));
+            }
+            if (stacks.Count == 0) throw new InvalidDataException($"No .tif/.tiff stacks in {dir}.");
+        }
+        else throw new FileNotFoundException($"{path}: no such file or folder.");
+        return stacks;
+    }
+
+    /// <summary>
     /// A stack's time series (<see cref="TimeAxis.Series"/>), each read as frames in time order, restricted to
     /// <paramref name="range"/> of the time axis if given, with the matching frames of an optional ground-truth stack.
     /// </summary>
@@ -211,15 +321,16 @@ public static class Sequences
     /// <param name="axes">Declared axes, or null for the file's own.</param>
     /// <param name="range">Frames of the time axis to read, or null for all.</param>
     /// <param name="onNotice">Called with the notice when unlabelled planes are taken as frames.</param>
-    /// <exception cref="ArgumentException">No time axis, or the range runs past a series.</exception>
+    /// <param name="along">The axis to read series along: T (time-lapses, the default) or Z (volumes, brick 55).</param>
+    /// <exception cref="ArgumentException">No such axis, or the range runs past a series.</exception>
     public static IEnumerable<(string Label, List<GrayImage> Frames, List<GrayImage>? Truth)> ReadSeries(string noisy, string? clean, string? axes,
-        FrameRange? range, Action<string>? onNotice)
+        FrameRange? range, Action<string>? onNotice, NetContextAxis along = NetContextAxis.T)
     {
         using var stack = ImageStack.Open(noisy, axes);
         using var truthStack = clean is null ? null : ImageStack.Open(clean, axes);
         if (truthStack is not null && truthStack.Layout.FullAxes != stack.Layout.FullAxes)
             throw new ArgumentException($"{clean}'s axes ({truthStack.Layout}) differ from {noisy}'s ({stack.Layout}).");
-        var time = TimeAxis.Resolve(stack.Layout);
+        var time = TimeAxis.Resolve(stack.Layout, along);
         if (time.Notice is { } notice) onNotice?.Invoke(notice);
         foreach (var (label, pages) in TimeAxis.Series(stack.Layout, time.Axis))
         {

@@ -21,7 +21,8 @@ public sealed record ModelInfo(NetConfig Config, string ModelVersion, string Pro
 /// Layout, little-endian:
 ///   "DORABIO\0"                         8-byte magic
 ///   u16      format version (2; 3 for a noise-conditioned network; 4 for a 3-frame network; 5 for a skip-centre network;
-///            6 for a network without the residual or the top skip; 7 for a NAF U-Net; format 1 is still read)
+///            6 for a network without the residual or the top skip; 7 for a NAF U-Net; 8 for a z-context network;
+///            format 1 is still read)
 ///   string   model version, e.g. "2.0.0-bio"   (BinaryWriter length-prefixed UTF-8)
 ///   string   provenance: free text saying what the weights were trained on
 ///   i64      saved time, UTC ticks
@@ -34,6 +35,7 @@ public sealed record ModelInfo(NetConfig Config, string ModelVersion, string Pro
 ///   format 6 only: u8 residual base (0 = the frame itself, 2 = none), u8 top skip (0 = removed, 1 = kept); at least one
 ///            of the two differs from the default (brick 46, N2V2's changes)
 ///   format 7 only: u8 residual base (0 or 2), u8 top skip (0 or 1), u8 blocks (1 = NAF; brick 49)
+///   format 8 only: u8 input frames (3), u8 context axis (2 = Z; brick 55's 2.5D: slices z − 1, z, z + 1)
 ///   i32      parameter count, f32[parameter count] parameters
 ///   u32      CRC-32 of every preceding byte
 /// Format 1 is format 2 without the architecture byte, so it always describes a dilated network (the bundled model,
@@ -43,13 +45,17 @@ public sealed record ModelInfo(NetConfig Config, string ModelVersion, string Pro
 /// loading it as a centre-frame network that would subtract its output from the wrong plane. Format 6 follows the same
 /// rule (brick 46): it is written only for a network without the residual or without the U-Net's top skip, so every
 /// earlier file, and every network written without those options, is byte for byte what it was, and an older reader
-/// refuses a format-6 file rather than subtracting a predicted signal from the input.
+/// refuses a format-6 file rather than subtracting a predicted signal from the input. Format 8 (brick 55) is format 4's
+/// fields plus the context axis, written only for a z-context network: an older reader refuses it rather than stepping a
+/// volume's slices as if they were frames, and a T network keeps format 4 or 5 byte for byte (a format-8 file whose axis
+/// byte says T or none is refused). Formats 4 and 5 are T networks by definition; every other format is single-plane.
 /// </summary>
 public static class WeightsFile
 {
     /// <summary>Model version written into new files. Readers accept any "2.x" version.</summary>
     public const string ModelVersion = "2.0.0-bio";
-    private const ushort FormatVersion = 2, ConditionedFormat = 3, MultiFrameFormat = 4, ResidualBaseFormat = 5, N2v2Format = 6, NafFormat = 7;
+    private const ushort FormatVersion = 2, ConditionedFormat = 3, MultiFrameFormat = 4, ResidualBaseFormat = 5, N2v2Format = 6, NafFormat = 7,
+        ContextFormat = 8;
     private static ReadOnlySpan<byte> Magic => "DORABIO\0"u8;
 
     /// <summary>Serializes the network to a stream (timestamped now).</summary>
@@ -97,7 +103,7 @@ public static class WeightsFile
         reader.ReadBytes(Magic.Length);
 
         ushort format = reader.ReadUInt16();
-        if (format is not (1 or FormatVersion or ConditionedFormat or MultiFrameFormat or ResidualBaseFormat or N2v2Format or NafFormat)) throw new InvalidDataException($"Unsupported weights format version {format}.");
+        if (format is not (1 or FormatVersion or ConditionedFormat or MultiFrameFormat or ResidualBaseFormat or N2v2Format or NafFormat or ContextFormat)) throw new InvalidDataException($"Unsupported weights format version {format}.");
 
         string modelVersion = reader.ReadString();
         if (!modelVersion.StartsWith("2.", StringComparison.Ordinal))
@@ -166,6 +172,17 @@ public static class WeightsFile
             if (architecture != NetArchitecture.UNet) throw new InvalidDataException("A format-7 weights file must hold a U-Net.");
             config = config with { ResidualBase = residualBase, TopSkip = topSkip == 1, Blocks = blocks };
         }
+        if (format == ContextFormat)
+        {
+            int frames = reader.ReadByte();
+            var axis = (NetContextAxis)reader.ReadByte();
+            if (frames != 3) throw new InvalidDataException($"A format-8 weights file says {frames} input planes; a z-context network takes 3.");
+            if (axis != NetContextAxis.Z)
+                throw new InvalidDataException(axis is NetContextAxis.T or NetContextAxis.None
+                    ? $"A format-8 weights file must name the Z axis; it says {axis} ({(int)axis}), which is written as format 4 or 5 (or 2), never 8."
+                    : $"A format-8 weights file names unknown context axis {(int)axis}.");
+            config = NetConfig.ZContext(config);
+        }
         try { config.Validate(); }
         catch (ArgumentException e) { throw new InvalidDataException($"Invalid architecture in weights file: {e.Message}"); }
 
@@ -200,7 +217,8 @@ public static class WeightsFile
         using (var writer = new BinaryWriter(memory, Encoding.UTF8, leaveOpen: true))
         {
             writer.Write(Magic);
-            writer.Write(net.Config.IsConditioned ? ConditionedFormat
+            writer.Write(net.Config.AlongZ ? ContextFormat
+                : net.Config.IsConditioned ? ConditionedFormat
                 : net.Config.SkipsCentre ? ResidualBaseFormat
                 : net.Config.IsNaf ? NafFormat
                 : UsesN2v2Format(net.Config) ? N2v2Format
@@ -222,6 +240,7 @@ public static class WeightsFile
                 writer.Write((ushort)DenoisingNet.FilmHidden);
             }
             if (net.Config.InputFrames > 1) writer.Write((byte)net.Config.InputFrames);
+            if (net.Config.AlongZ) writer.Write((byte)NetContextAxis.Z);
             if (net.Config.SkipsCentre) writer.Write((byte)net.Config.ResidualBase);
             if (net.Config.IsNaf)
             {

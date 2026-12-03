@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend z-context)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -83,6 +83,7 @@ CHECKS=(
   "B2 re-checked at matched precision (pre-registered, 6902b95): every M1, M2, mean, bar and step verdict recomputed from the recorded blocks (step 1 on MreB validation, step 2 blind on the pits only after step 1 passed); the verdict (adopted) and train --mode n2v's default U-Net (unet=n2v2) follow; the default is the explicit option bit for bit and --unet residual still trains the earlier U-Net; with data + runs/b52 the blocks reproduce and B2's seed-2026 MreB validation sweep rescores to the same bits"
   "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file. Part 2, dora-bio watch: a file is ingested once two polls see it unchanged (any-case extensions; hidden, ~ and partial names skipped), outputs are written to a hidden .dora-partial file, flushed and renamed, never overwritten; a reader polling the output folder never sees a partial output while two slow writers deliver stacks; outputs equal denoise's byte for byte; leftovers are removed; a restart skips finished files; --out inside --in exits 2"
   "Q3b (pre-registered, cbd34da): N3 divides Immerkaer by alpha = g_x g_y / 36 from the noise check's own correlations (each g clamped at 0, alpha floored at 0.05), equal to N2 bit for bit without correlation, restoring sigma^2 on synthetic AR(1) noise; N4 is N1's shape at N3's frame mean; both unit-invariant; Q3's arms unchanged; the model-free estimator guard reads its band in noise SD at raw and avg2 on each cell's median and the per-modality means strictly falling; the guard, validation and test blocks are recomputed by the pre-registered rules (the choice, tau and tau', every bar, the verdict over all four paths, the trust map, the diagnostic pooled per path and never gated); nothing of Q3b runs in the pipeline, the report or the app unless adopted (it wasn't); with data, every block reproduces"
+  "2.5D context along Z (pre-registered, e8f6e01): format 8 round-trips its axis and formats 2-7 are written as before, a Z network computes exactly what a T network with the same weights computes, end slices mirrored without repeating the edge (Z = 2 allowed, Z = 1 refused), volumes stream 3 slices at a time and equal whole-volume inference bit for bit, the 2D and 2.5D plans hold out the same patches, the blind and reference z checks read a planted axial correlation; from the CLI both arms train along Z, denoise writes the check into the report, Methods and Software, format-1 weights still run per plane, the misuses exit 2; with data the Planaria subset matches its pins and counts and both overlap audits reproduce their RESULTS.md blocks"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -2013,6 +2014,97 @@ gate_54() {   # q3b-blend (quality pass Q3b: the blend with a noise estimate tha
   fi
 }
 
+gate_55() {   # z-context (brick 55: 2.5D context along Z, pre-registered in PATHWAY.md, e8f6e01)
+  test_gate 55-z-context || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/z-context" mode info format p1 p2 code msg args want
+  mkdir -p "$t"
+  # Three small float32 volumes labelled Z, their noise correlated 0.3 one slice apart, so the blind z check flags them.
+  dotnet "$CLI_DLL" synth --out "$t/vol" --count 3 --size 64 --volume 5 --rho-z 0.3 >/dev/null || return 1
+  # Both arms train along Z (routed Noise2Void and supervised): weights format 8, the axis named, the blind z check and
+  # its warning printed and quoted in the training record.
+  for mode in n2v supervised; do
+    dotnet "$CLI_DLL" train --data "$t/vol" --out "$t/$mode.bin" --mode "$mode" --frames 3 --along z --epochs 2 --steps 5 \
+      --batch 4 --patch 32 > "$t/train_$mode.log" 2>&1 || { cat "$t/train_$mode.log"; return 1; }
+    grep -q "^🧊 z context: 15 slices from 3 volumes" "$t/train_$mode.log" && grep -q "^🧭 blind z check: " "$t/train_$mode.log" \
+      && grep -q "^⚠️ warning: the noise one slice apart correlates" "$t/train_$mode.log" \
+      || { cat "$t/train_$mode.log"; echo ">> train --along z ($mode) must say it trains with z context and print the blind z check and its warning"; return 1; }
+    format="$(od -An -tu2 -j8 -N2 "$t/$mode.bin" | tr -d ' ')"
+    [[ "$format" == 8 ]] || { echo ">> a z-context network is written as weights format 8, got $format ($mode)"; return 1; }
+    info="$(dotnet "$CLI_DLL" info --weights "$t/$mode.bin")" || return 1
+    [[ "$info" == *"3 input slices along Z"* && "$info" == *"z context (each slice with its neighbours z ± 1), blind z check 0."*", warning: "* ]] \
+      || { echo "$info"; echo ">> info must name the Z axis and the record quote the blind z check and its warning ($mode)"; return 1; }
+  done
+  echo ">> routed Noise2Void and supervised train along Z: format 8, the axis named, the blind z check flagged and recorded"
+  # A volume denoises slice by slice with its neighbours; the report's Methods paragraph states the axis and the input's
+  # blind z check (flagged), the same in another locale; the Software tag names the window.
+  dotnet "$CLI_DLL" denoise --weights "$t/n2v.bin" --in "$t/vol/noisy/vol_000.tif" --out "$t/out.tif" --report "$t/r1.html" > "$t/denoise.log" 2>&1 \
+    || { cat "$t/denoise.log"; return 1; }
+  LC_ALL=de_DE.UTF-8 LANG=de_DE.UTF-8 dotnet "$CLI_DLL" denoise --weights "$t/n2v.bin" --in "$t/vol/noisy/vol_000.tif" --out "$t/out.tif" \
+    --report "$t/r2.html" >/dev/null 2>&1 || return 1
+  p1="$(methods_paragraph "$t/r1.html")"; p2="$(methods_paragraph "$t/r2.html")"
+  [[ -n "$p1" && "$p1" == "$p2" ]] || { echo ">> the Methods paragraph must exist and be the same in every locale:"; diff <(echo "$p1") <(echo "$p2"); return 1; }
+  for want in "(5 planes of 64 × 64 pixels, Z=5)" "with a 3-slice window along Z (each slice with its neighbours)" \
+              "DORA's blind z check measured a correlation of 0." "on 4 pairs of neighbouring slices, above its 0.10 threshold" \
+              "The output is still this network's."; do
+    [[ "$p1" == *"$want"* ]] || { echo ">> the Methods paragraph should state '$want': $p1"; return 1; }
+  done
+  grep -q "^🧭 warning: the noise one slice apart" "$t/denoise.log" || { cat "$t/denoise.log"; echo ">> denoise must print the blind z check's warning"; return 1; }
+  grep -a -q "3-slice window along Z" "$t/out.tif" || { echo ">> the output's Software tag must name the 3-slice window along Z"; return 1; }
+  # Pre-format-8 weights still denoise a volume as single planes.
+  dotnet "$CLI_DLL" denoise --weights godot/models/dora_bio_weights.bin --in "$t/vol/noisy/vol_000.tif" --out "$t/plain.tif" >/dev/null \
+    || { echo ">> the bundled (format 1) model must still denoise a volume plane by plane"; return 1; }
+  # Declaring a time-lapse's planes as slices is the user's call (--axes ZYX); the reference ρ_z prints brick 56's guard.
+  dotnet "$CLI_DLL" denoise --weights "$t/n2v.bin" --in tests/DoraBio.Core.Tests/Fixtures/imagej_calibrated_t3.tif --axes ZYX \
+    --out "$t/declared.tif" >/dev/null || { echo ">> a stack declared --axes ZYX must denoise along Z"; return 1; }
+  msg="$(dotnet "$CLI_DLL" noise-residual --along z --stack "$t/vol/noisy/vol_000.tif" --reference "$t/vol/clean/vol_000.tif")" || { echo "$msg"; return 1; }
+  [[ "$msg" == *"guard (background, pre-registered for brick 56): rho_z 0."*" > 0.10: fails"* ]] \
+    || { echo "$msg"; echo ">> noise-residual --along z must read the planted 0.3 and fail the guard"; return 1; }
+  echo ">> a volume denoises along Z with the check in the report, Methods and Software; format-1 weights still run per plane"
+  # Misuses exit 2 with plain words: a z-context model on a time-lapse or a single plane; and each training refusal.
+  local -a refusals=(
+    "denoise --weights $t/n2v.bin --in tests/DoraBio.Core.Tests/Fixtures/imagej_calibrated_t3.tif --out $t/x.tif|labelled T (a time-lapse)"
+    "denoise --weights $t/n2v.bin --in godot/samples/synthetic_cells.tif --out $t/x.tif|the image has one plane"
+    "train --data $t/vol --out $t/x.bin --along z|add --frames 3"
+    "train --data $t/vol --out $t/x.bin --frames 5 --along z|takes 3 slices"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along q|Unknown --along 'q'"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --mode n2n|are for time-lapses"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --mode skip-centre|are for time-lapses"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --naf|for single planes: a z-context network is"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --unet n2v2|for single planes: a z-context network is"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --condition noise|for single planes: a z-context network is"
+    "train --data $t/vol --out $t/x.bin --frames 3 --along z --init godot/models/dora_bio_weights.bin|aren't one"
+    "train --data $t/vol --out $t/x.bin --mode n2v --init $t/n2v.bin|--frames 3 --along z"
+  )
+  local -a extra
+  for args in "${refusals[@]}"; do
+    extra=(); [[ "$args" == train* ]] && extra=(--epochs 1 --steps 1)
+    code=0; msg="$(dotnet "$CLI_DLL" ${args%%|*} "${extra[@]}" 2>&1)" || code=$?
+    [[ $code -eq 2 && "$msg" == *"${args#*|}"* ]] || { echo ">> dora-bio ${args%%|*} must exit 2 saying '${args#*|}', got $code: $msg"; return 1; }
+  done
+  [[ ! -e "$t/x.bin" && ! -e "$t/x.tif" ]] || { echo ">> a refused run must write nothing"; return 1; }
+  echo ">> ${#refusals[@]} misuses exit 2 in plain words, writing nothing"
+  # With the data: each set's overlap audit (reported, not a gate) reproduces its RESULTS.md block, the Planaria subset
+  # matches its pins and published count, and its derived set has 32,000/4,000 planes.
+  if [[ -f "$EXT/mdc25-tribolium-2d/.complete" ]]; then
+    reproduces overlap-tribolium overlap-audit --root "$EXT" --dataset mdc25-tribolium-2d --show all || return 1
+  fi
+  if [[ -f "$EXT/mdc25-planaria/.complete" ]]; then
+    python3 -I tools/ext_data.py verify-local mdc25-planaria || return 1
+    msg="$(dotnet "$CLI_DLL" stack-check --root "$EXT" --dataset mdc25-planaria)" || { echo "$msg"; return 1; }
+    echo "$msg"
+    grep -q "^mdc25-planaria *2250/2250 " <<< "$msg" || { echo ">> stack-check must find all 2,250 Planaria pairs"; return 1; }
+    if [[ -f "$EXT/mdc25-planaria-2d/.complete" ]]; then
+      [[ "$(cat "$EXT/mdc25-planaria-2d/.complete")" == "32000 4000" ]] || { echo ">> mdc25-planaria-2d must hold 32,000/4,000 planes"; return 1; }
+      echo ">> mdc25-planaria-2d: 32,000 training and 4,000 test planes"
+      reproduces overlap-planaria overlap-audit --root "$EXT" --dataset mdc25-planaria-2d --show all || return 1
+    fi
+  else
+    echo "z context checked end to end; the Planaria data check skipped (tools/fetch_ext.sh mdc25-planaria)"
+    return 77
+  fi
+}
+
 # methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
 methods_paragraph() {
   python3 -I -c 'import html, re, sys
@@ -2098,19 +2190,7 @@ MUTATIONS=(
   '38|docs/RESULTS.md|<!-- sb-next-brick: noise2noise -->|<!-- sb-next-brick: n2v2 -->'
   '39|src/DoraBio.Core/Data/Sequences.cs|            if (i < 0) i = -i;|            if (i < 0) i = 0;'
   '39|src/DoraBio.Core/Nn/DenoisingNet.cs|if (!Config.SkipsCentre) return input.Slice(Config.CenterFrame * plane, plane);|if (!Config.SkipsCentre) return input.Slice(0, plane);'
-  '39|src/DoraBio.Core/BatchDenoising.cs|        long allocatedAtLastCollection = GC.GetTotalAllocatedBytes();
-        for (int p = 0; p < input.PlaneCount; p++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var raw = input.ReadPlane(p);
-            var context = TimeAxis.NeighbourPages(input.Layout, time.Axis, p).Select(input.ReadPlane).ToArray();|        long allocatedAtLastCollection = GC.GetTotalAllocatedBytes();
-        var cache = new Dictionary<int, GrayImage>();
-        GrayImage Plane(int i) => cache.TryGetValue(i, out var hit) ? hit : cache[i] = input.ReadPlane(i);
-        for (int p = 0; p < input.PlaneCount; p++)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var raw = Plane(p);
-            var context = TimeAxis.NeighbourPages(input.Layout, time.Axis, p).Select(Plane).ToArray();'
+  '39|src/DoraBio.Core/BatchDenoising.cs|Func<int, GrayImage> read = window is null ? input.ReadPlane : window.Get;|var cache = new Dictionary<int, GrayImage>(); Func<int, GrayImage> read = window is not null ? window.Get : i => cache.TryGetValue(i, out var hit) ? hit : cache[i] = input.ReadPlane(i);'
   '38|src/DoraBio.Core/NoiseResidual.cs|private static readonly (int Dx, int Dy)[] Offsets = [(1, 0), (0, 1), (2, 0), (0, 2)];|private static readonly (int Dx, int Dy)[] Offsets = [(0, 1), (1, 0), (2, 0), (0, 2)];'
   '40|src/DoraBio.Core/Data/PatchSampler.cs|            // The frame is the target only: nothing of it goes into the input.|            _noisyPatch.CopyTo(input);'
   '40|src/DoraBio.Core/Nn/DenoisingNet.cs|for (int i = 0; i < plane; i++) mean[i] = 0.5f * (before[i] + after[i]);|for (int i = 0; i < plane; i++) mean[i] = after[i];'
@@ -2228,6 +2308,13 @@ MUTATIONS=(
   '54|src/DoraBio.Core/BlendBenchmark.cs|warningTau = HarmBenchmark.ChooseWarningThreshold(rawSigmas);|warningTau = rawSigmas.Max();'
   '54|src/DoraBio.Core/BlendBenchmark.cs|excluded[a] = failed > 0;|excluded[a] = false;'
   '54|tools/DoraBio.Cli/Program.cs|if (q3b && double.IsNaN(warningTau))|if (q3b && double.IsNaN(tau))'
+  '55|src/DoraBio.Core/Data/Sequences.cs|if (i >= frameCount) i = 2 * (frameCount - 1) - i;|if (i >= frameCount) i = frameCount - 1;'
+  '55|src/DoraBio.Core/IO/WeightsFile.cs|writer.Write(net.Config.AlongZ ? ContextFormat|writer.Write(false ? ContextFormat'
+  '55|src/DoraBio.Core/BatchDenoising.cs|public void Retain(IReadOnlyCollection<int> pages) => _held.RemoveAll(h => !pages.Contains(h.Page));|public void Retain(IReadOnlyCollection<int> pages) { }'
+  '55|src/DoraBio.Core/AxialNoise.cs|Select(z => (slices[z], slices[z + 1]))|Select(z => (slices[z], slices[z]))'
+  '55|src/DoraBio.Core/MethodsText.cs|s.Append(a.Flagged|s.Append(false'
+  '55|src/DoraBio.Core/Data/OverlapAudit.cs|if (n >= MinRuns) found.Add|if (n >= 1) found.Add'
+  '55|src/DoraBio.Core/Pipeline.cs|if (net.Config.AlongZ != alongZ)|if (false)'
 )
 
 self_test() {

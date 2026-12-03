@@ -229,8 +229,11 @@ public partial class DoraBioBridge : Node
                 var (net, info) = WeightsFile.Load(GodotFileAccess.GetFileAsBytes(path));
                 if (net.Config.InputFrames > 1)
                 {
-                    // A time-lapse model (brick 39) needs each frame's neighbours; the app works on single images.
-                    WriteLog($"⚠️ {path} takes {net.Config.InputFrames} frames (a time-lapse model); use the dora-bio CLI on stacks");
+                    // A time-lapse model (brick 39) or a z-context model (brick 55) needs each plane's neighbours; the app
+                    // works on single images, so volumes in the app stay per slice. The log names the axis it steps along.
+                    WriteLog(net.Config.AlongZ
+                        ? $"⚠️ {path} takes {net.Config.InputFrames} slices along Z (a z-context model); use the dora-bio CLI on volumes"
+                        : $"⚠️ {path} takes {net.Config.InputFrames} frames along T (a time-lapse model); use the dora-bio CLI on stacks");
                     continue;
                 }
                 // Routed training (brick 41: the app trains what the CLI trains) leaves a second network beside the first.

@@ -24,6 +24,9 @@ public static class Program
                     moved D px right (any real value), and DIR/clean.tif, the first's truth; for pair-check)
                    [--sequence N [--drift D]]  (instead: COUNT time-lapses of N frames, one scene each, moving D px right
                     per frame, as DIR/noisy/seq_000.tif stacks with DIR/clean/ truth; for train --frames / --mode n2n)
+                   [--volume N [--rho-z R] [--rho-x R]]  (instead: COUNT volumes of N slices of one still scene, float32
+                    DIR/noisy/vol_000.tif labelled Z, with DIR/clean/ truth; the noise correlated R along Z (AR(1)) and
+                    along x; for train --frames 3 --along z, brick 55)
                    Write a synthetic dataset: DIR/noisy/*.tif (uint16) and DIR/clean/*.tif (float32).
           train    --data DIR --out WEIGHTS.bin [--mode n2v|supervised|n2n] [--epochs 30] [--steps 50]
                    [--batch 16] [--patch 64] [--lr 0.001] [--journey FILE.json] [--seed 1234]
@@ -64,6 +67,13 @@ public static class Program
                     [--validation-range C-D]  (validate on frames C..D of the same stack instead of splitting by blocks:
                      one patch source per interior frame, the same frames and positions for every mode; with Noise2Void
                      it needs --route off)
+                   Volumes (brick 55; --data is a volume, a folder of volumes or noisy/ and clean/ folders of them, or --ext
+                    a derived set such as mdc25-planaria-2d, whose group__zNN planes are regrouped into their patches):
+                    [--frames 3 --along z]  (z context: each slice with its neighbours z-1 and z+1 as input channels,
+                     mirrored at the ends (z=0 sees z1, z0, z1); Noise2Void (routed, both networks, the residual U-Net) or
+                     supervised; a volume is one validation group. The blind z check on the training volumes is printed and
+                     written into the training record, with a warning above 0.10. Refused along Z: n2n, skip-centre,
+                     --frames other than 3, FiLM, N2V2's U-Net and NAF blocks. Without --along z a volume trains per slice)
                    FMD folders: [--fmd-frames 4] [--fmd-levels raw,avg2,avg4,avg8,avg16] [--fmd-categories A,B]
                    External sets: --ext NAME [--data data/ext]  (its training split from tools/fetch_ext.sh; supervised
                     pairs are normalized each by their own percentiles; --mode n2v uses the noisy images alone)
@@ -74,7 +84,9 @@ public static class Program
                    [--weights-correlated W2.bin]  (used instead if the image's noise check says correlated)
                    [--vst]  (for models trained with --vst)
                    [--axes TYX|ZYX|TZCYX…]  (the stack's axes when its metadata is missing or wrong; a time-lapse model
-                    steps along T with every other axis fixed, refuses a Z-stack, and takes unlabelled planes as T)
+                    steps along T with every other axis fixed, refuses a Z-stack, and takes unlabelled planes as T; a
+                    z-context model steps along Z, refuses a time-lapse and a single plane, takes unlabelled planes as Z,
+                    streams 3 slices at a time and runs the blind z check, warning above 0.10)
                    [--report REPORT.html]  (one self-contained page: input, model, settings, and the residual to look at
                     before measuring; one image or stack, not a folder)
                    Output is float32 TIFF in the input's original intensity units, one page per input page, in order.
@@ -107,8 +119,9 @@ public static class Program
                    convolution kernel's GFLOP/s and bytes against them, and where a stack run's time goes (~1 min).
           (any command) [--errors-to-stdout]  (error messages on standard output, for callers that read only that, such
                    as Fiji's exec(); tools/fiji/DORA_Denoise.ijm passes it)
-          diagnose --in IMAGE
+          diagnose --in IMAGE [--axes ZYX…]
                    Does the image's noise look independent between pixels, as Noise2Void assumes? (no ground truth needed)
+                   On a volume (Z, or unlabelled planes) also the blind z check: the noise one slice apart at the same pixel.
           pair-check --first A.tif --second B.tif --weights WEIGHTS.bin [--weights-correlated W2.bin] [--vst]
                    [--compare X.tif,Y.tif]  (other tools' outputs for A, e.g. a Fiji or napari result, ranked too)
                    Is DORA's result better than the bilateral filter's and the raw image's, without ground truth? Needs two
@@ -120,13 +133,21 @@ public static class Program
                    counts and declared axes, and that each clean partner matches its noisy file. Exit 1 on any disagreement.
           stack-info --in FILE.tif|FILE.mrc [--axes TZCYX]
                    What a stack holds: format (TIFF, BigTIFF, MRC), axes, shape and plane size, from its metadata.
-          stack-export --dataset mdc25-tribolium-2d|biosr-ccps-2d [--root data/ext]
+          stack-export --dataset mdc25-tribolium-2d|mdc25-planaria-2d|biosr-ccps-2d|biosr-microtubules-2d [--root data/ext]
                    Write a derived 2D set from its downloaded stack set (the scoreboard's splits, brick 38); then train
                    --ext and ext-eval take it like a downloaded set.
           noise-residual (--dataset NAME [--root data/ext] | --fmd data/fmd | --stack LOW.tif --reference HIGH.tif
                     [--frames 24] [--offset dt,dx,dy]) [--only PREFIX]
                    The real noise correlation of a set's test pairs, per axis and region (background, interiors, edges),
                    from (noisy - matched reference) / sqrt(reference); next to the blind check's verdicts on the same images.
+          noise-residual --along z (--dataset NAME [--root data/ext] [--split train|test] | --stack LOW.tif --reference
+                    HIGH.tif [--axes ZYX]) [--only PREFIX]
+                   Brick 55: the reference-based rho_z of volumes (the largest |correlation| between a slice's residual and
+                   the next slice's over the 13 offsets |dx|+|dy| <= 2), per region; brick 56's guard reads the background
+                   region of the training split against 0.10. The blind z check's median over the same volumes beside it.
+          overlap-audit --dataset NAME [--root data/ext] [--show 20|all]
+                   Brick 55: which test patches of a derived set share voxels with its training-split patches (at least two
+                   bit-identical 16-voxel runs along x at one offset, runs of one value excluded).
           seq-eval --stack LOW.tif --reference HIGH.tif --frames A-B [--weights W.bin [--label TEXT]] [--per-frame FILE.tsv]
                    A time-lapse block against its frame-aligned high-SNR movie (brick 40), frame by frame with CARE's
                    protocol, the block a standalone sequence (reflected at its ends): PSNR, SSIM, PSNR on the pixels that
@@ -240,6 +261,7 @@ public static class Program
                 "stack-export" => StackExport(options),
                 "fmd-export" => FmdExportCommand(options),
                 "noise-residual" => NoiseResidualCommand(options),
+                "overlap-audit" => OverlapAuditCommand(options),
                 "seq-eval" => SeqEval(options),
                 "seq-diagnose" => SeqDiagnose(options),
                 "ext-eval" => ExtEval(options),
@@ -292,6 +314,26 @@ public static class Program
         }
         Directory.CreateDirectory(Path.Combine(outDir, "noisy"));
         Directory.CreateDirectory(Path.Combine(outDir, "clean"));
+        if (o.Has("volume"))
+        {
+            // Volumes (brick 55): a still scene, every slice with its own Poisson-like noise, correlated along Z by --rho-z
+            // (AR(1)) and along x by --rho-x; float32, labelled Z in an ImageJ header.
+            int slices = o.Int("volume", 16);
+            double rhoZ = o.Double("rho-z", 0), rhoX = o.Double("rho-x", 0);
+            if (slices < 1) throw new ArgumentException("--volume must be at least 1.");
+            if (!(Math.Abs(rhoZ) < 1) || !(Math.Abs(rhoX) < 1)) throw new ArgumentException("--rho-z and --rho-x must lie strictly between -1 and 1.");
+            var tags = new TiffPageTags { Description = $"ImageJ=1.54f\nimages={slices}\nslices={slices}\n" };
+            for (int i = 0; i < count; i++)
+            {
+                var volume = SyntheticFluorescence.GenerateAxialVolume(width, height, slices, seed + 7919 * i, rhoZ, rhoX, synthOptions);
+                string name = $"vol_{i:D3}.tif";
+                File.WriteAllBytes(Path.Combine(outDir, "noisy", name), TiffCodec.EncodeStack(volume.Select(f => f.Noisy).ToList(), TiffSampleType.Float32, tags: tags));
+                File.WriteAllBytes(Path.Combine(outDir, "clean", name), TiffCodec.EncodeStack(volume.Select(f => f.Clean).ToList(), TiffSampleType.Float32, tags: tags));
+            }
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"🧊 wrote {count} synthetic volume(s) of {slices} {width}×{height} slices (noise correlated {rhoZ:0.###} along Z and {rhoX:0.###} along x) to {outDir}"));
+            return 0;
+        }
         if (o.Has("sequence"))
         {
             // Time-lapses (brick 39): one scene per sequence, every frame with its own noise, the scene drifting right.
@@ -347,6 +389,7 @@ public static class Program
             SaveLast = o.StringOrNull("save-last"),
             Mode = o.StringOrNull("mode"),
             Frames = o.IntOrNull("frames"),
+            Along = o.StringOrNull("along"),
             FrameRange = o.StringOrNull("frame-range") is { } fr ? FrameRange.Parse(fr) : null,
             ValidationRange = o.StringOrNull("validation-range") is { } vr ? FrameRange.Parse(vr) : null,
             FrameBlock = o.IntOrNull("frame-block"),
@@ -601,6 +644,11 @@ public static class Program
     /// </summary>
     private static int NoiseResidualCommand(Options o)
     {
+        if (o.StringOrNull("along") is { } along)
+        {
+            if (along != "z") throw new ArgumentException($"noise-residual --along takes z (the noise one slice apart), not '{along}'.");
+            return NoiseResidualAlongZ(o);
+        }
         // Each entry loads one (noisy, reference) pair when measured, so only one pair is in memory at a time.
         List<(string Name, Func<(GrayImage Noisy, GrayImage Reference)> Load)> plan;
         string scope;
@@ -1056,11 +1104,128 @@ public static class Program
         return new FrameDenoiser(WeightsFile.Load(files[0]).Net, files.Length == 2 ? WeightsFile.Load(files[1]).Net : null);
     }
 
+    /// <summary>
+    /// <c>noise-residual --along z</c> (brick 55; brick 56's guard): the reference-based ρ_z of a set's volumes (the largest
+    /// |correlation| between a slice's noise residual and the next slice's over the 13 in-plane offsets |dx| + |dy| ≤ 2), per
+    /// region, the background region's against the pre-registered 0.10, with the blind ρ̂_z (median over the same volumes)
+    /// beside it. A derived set's training split by default (the guard never reads test patches), or a volume and its
+    /// reference. One volume is in memory at a time.
+    /// </summary>
+    private static int NoiseResidualAlongZ(Options o)
+    {
+        List<(string Name, Func<(IReadOnlyList<GrayImage> Noisy, IReadOnlyList<GrayImage> Reference)> Load)> plan;
+        string scope;
+        if (o.StringOrNull("stack") is { } stackPath)
+        {
+            string referencePath = o.Required("reference");
+            string? axes = o.StringOrNull("axes");
+            plan = Sequences.ReadSeries(stackPath, referencePath, axes, null, notice => Console.WriteLine($"🧭 {notice}"), NetContextAxis.Z)
+                .Select(series => (series.Label.Length == 0 ? Path.GetFileName(stackPath) : $"{Path.GetFileName(stackPath)}[{series.Label}]",
+                    (Func<(IReadOnlyList<GrayImage>, IReadOnlyList<GrayImage>)>)(() => (series.Frames, series.Truth ?? throw new ArgumentException($"{referencePath}: no reference planes."))))).ToList();
+            scope = Path.GetFileName(stackPath);
+        }
+        else
+        {
+            var dataset = ExtDatasets.Get(o.Required("dataset"));
+            var split = o.String("split", "train") switch
+            {
+                "train" => ExtSplit.Train,
+                "test" => ExtSplit.Test,
+                var x => throw new ArgumentException($"Unknown --split '{x}' (use train or test)."),
+            };
+            if (!dataset.HasGroundTruth) throw new ArgumentException($"{dataset.Name} has no references: the reference-based check needs them (diagnose gives the blind one).");
+            plan = ExtDatasets.PlanVolumes(o.String("root", "data/ext"), dataset, split)
+                .Select(v => (v.Group, (Func<(IReadOnlyList<GrayImage>, IReadOnlyList<GrayImage>)>)(() =>
+                    ((IReadOnlyList<GrayImage>)v.Planes.Select(p => ImageLoader.Load(p.NoisyPath)).ToList(),
+                     (IReadOnlyList<GrayImage>)v.Planes.Select(p => ImageLoader.Load(p.CleanPath)).ToList())))).ToList();
+            scope = $"{dataset.Name} {split.ToString().ToLowerInvariant()} split";
+        }
+        if (o.StringOrNull("only") is { } prefix) plan = plan.Where(p => p.Name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (plan.Count == 0) throw new ArgumentException("No volumes to measure.");
+        var blind = new List<double>();
+        int unjudged = 0;
+        IEnumerable<(IReadOnlyList<GrayImage>, IReadOnlyList<GrayImage>)> Volumes()
+        {
+            foreach (var p in plan)
+            {
+                var (noisy, reference) = p.Load();
+                try { blind.Add(AxialNoise.Blind(noisy).Rho); }
+                catch (ArgumentException) { unjudged++; }   // too few non-constant tiles
+                yield return (noisy, reference);
+            }
+        }
+        var rows = NoiseResidual.MeasureAxial(Volumes());
+        var ci = CultureInfo.InvariantCulture;
+        Console.WriteLine($"{scope}, {plan.Count} volumes: correlation of the noise residual (noisy − matched reference) / √reference one slice apart, " +
+                          "the largest |value| over the 13 in-plane offsets |dx| + |dy| ≤ 2");
+        Console.WriteLine($"{"region",-11} {"pixels",11}  {"rho_z",6}  {"at",7}  {"same px",7}");
+        foreach (var r in rows)
+            Console.WriteLine(string.Create(ci, $"{r.Region,-11} {r.Pixels,11}  {r.RhoZ,6:0.000}  {$"{r.Dx},{r.Dy}",7}  {r.Correlations[0],7:+0.000;-0.000}"));
+        var background = rows.Single(r => r.Region == "background");
+        string bar = AxialNoise.Threshold.ToString("0.00", ci);
+        Console.WriteLine(string.Create(ci, $"guard (background, pre-registered for brick 56): rho_z {background.RhoZ:0.000} ") +
+                          (background.RhoZ <= AxialNoise.Threshold ? $"<= {bar}: passes" : $"> {bar}: fails"));
+        blind.Sort();
+        double median = blind.Count == 0 ? double.NaN : blind.Count % 2 == 1 ? blind[blind.Count / 2] : 0.5 * (blind[blind.Count / 2 - 1] + blind[blind.Count / 2]);
+        Console.WriteLine(string.Create(ci, $"blind z check (noisy volumes only): median {median:0.000} over {blind.Count} volumes ({unjudged} too small to judge), " +
+                                            $"threshold {AxialNoise.Threshold:0.00}"));
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>overlap-audit --dataset NAME</c> (brick 55, reported before brick 56 trains): which test patches of a derived set
+    /// share voxels with its training-split patches (<see cref="OverlapAudit"/>: at least two shared 16-voxel runs along x at
+    /// one offset). Noisy data only.
+    /// </summary>
+    private static int OverlapAuditCommand(Options o)
+    {
+        var dataset = ExtDatasets.Get(o.Required("dataset"));
+        string root = o.String("root", "data/ext");
+        static IReadOnlyList<GrayImage> Load(List<FmdDataset.PlannedPair> planes) => planes.Select(p => ImageLoader.Load(p.NoisyPath)).ToList();
+        var test = ExtDatasets.PlanVolumes(root, dataset, ExtSplit.Test).Select(v => (v.Group, Load(v.Planes))).ToList();
+        var train = ExtDatasets.PlanVolumes(root, dataset, ExtSplit.Train)
+            .Select(v => (v.Group, (Func<IReadOnlyList<GrayImage>>)(() => Load(v.Planes)))).ToList();
+        // --show all lists every pair (the recorded block brick 56 reads); the time goes to stderr, so the output reproduces.
+        int show = o.String("show", "20") == "all" ? int.MaxValue : o.Int("show", 20);
+        var clock = Stopwatch.StartNew();
+        var report = OverlapAudit.Run(test, train);
+        var overlapping = report.OverlappingTest;
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"{dataset.Name}: {overlapping.Count} of {report.TestPatches} test patches share voxels with a training-split patch " +
+            $"({report.Overlaps.Count} test–training pairs; at least {OverlapAudit.MinRuns} shared {OverlapAudit.RunLength}-voxel runs along x at one offset; " +
+            $"{report.TrainPatches} training-split patches, {report.TestRuns:N0} test runs indexed)"));
+        foreach (var m in report.Overlaps.Take(show))
+            Console.WriteLine($"  {m.Test} ~ {m.Train}: offset ({m.Dx}, {m.Dy}, {m.Dz}), {m.Runs} runs");
+        if (report.Overlaps.Count > show) Console.WriteLine($"  … and {report.Overlaps.Count - show} more pairs (--show all lists them)");
+        Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture, $"overlap audit: {clock.Elapsed.TotalSeconds:0} s"));
+        return 0;
+    }
+
     private static int Diagnose(Options o)
     {
         var planes = DatasetLoader.Planes(o.Required("in"));
         if (planes.Count > 1)
         {
+            // A volume (brick 55): the blind z check too, when the stack has a Z axis or unlabelled planes taken as Z.
+            using (var stack = ImageStack.Open(o.Required("in"), o.StringOrNull("axes")))
+            {
+                TimeAxisChoice? depth = null;
+                try { depth = TimeAxis.Resolve(stack.Layout, NetContextAxis.Z); }
+                catch (ArgumentException) { }   // no Z axis: the in-plane check only
+                if (depth is { } z)
+                {
+                    if (z.Notice is { } notice) Console.WriteLine($"🧭 {notice}");
+                    try
+                    {
+                        var axial = AxialNoise.Blind(stack, z.Axis);
+                        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                            $"blind z check: the noise one slice apart correlates {axial.Rho:0.000} at the same pixel " +
+                            $"(median over {axial.TilesUsed} flat {NoiseDiagnostics.TileSize}px tiles in {axial.SlicePairs} slice pairs; threshold {AxialNoise.Threshold:0.00})"));
+                        Console.WriteLine(axial.Flagged ? $"⚠️ {AxialNoise.Warning(axial)}" : "✓ independent enough between slices for a z-context network");
+                    }
+                    catch (ArgumentException e) { Console.WriteLine($"blind z check: could not judge ({e.Message})"); }
+                }
+            }
             // A stack: every plane is checked (brick 41; page 0 alone used to stand in for the whole file).
             var flagged = new List<int>();
             int judged = 0;
@@ -1742,15 +1907,15 @@ public static class Program
         /// </summary>
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
-        "adapt-steps", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
+        "adapt-steps", "along", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-readout", "noise-threshold",
         "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
-        "precise", "precision-target", "predictions", "q3b", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
-        "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
-        "validation-range", "validation-seed", "vst", "warning-tau", "weights", "weights-clean", "weights-correlated", "width",
+        "precise", "precision-target", "predictions", "q3b", "quick", "reference", "replacement", "report", "rho-x", "rho-z", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "select", "sequence", "set", "show", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
+        "validation-range", "validation-seed", "volume", "vst", "warning-tau", "weights", "weights-clean", "weights-correlated", "width",
         };
 
         /// <summary>Throws if an option isn't one any command reads, naming the closest known one.</summary>

@@ -36,13 +36,18 @@ public static class ExtDerived
     /// <summary>
     /// The pre-registered splits (PATHWAY.md): by patch index for Tribolium, by cell for BioSR+ (the scoreboard's pits:
     /// cells 001–040 and 041–048; brick 44's sealed exam on microtubules: <see cref="LastSixthTestCells"/>, written before
-    /// that archive was downloaded).
+    /// that archive was downloaded), and by patch number for Planaria (brick 55: 1–2000 train, 17651–17900 test, read as
+    /// integers, <see cref="PatchOf"/>; the archive's names turned out zero-padded, 00001–17900, and integers select the
+    /// registered files either way).
     /// </summary>
     internal static (List<StackPair> Train, List<StackPair> Test) Select(string name, IReadOnlyList<StackPair> pairs)
     {
         switch (name)
         {
             case "mdc25-tribolium-2d": return (pairs.Take(2000).ToList(), pairs.Skip(15250).Take(250).ToList());
+            case "mdc25-planaria-2d":
+                return (pairs.Where(p => PatchOf(p) is >= 1 and <= 2000).OrderBy(PatchOf).ToList(),
+                        pairs.Where(p => PatchOf(p) is >= 17651 and <= 17900).OrderBy(PatchOf).ToList());
             case "biosr-ccps-2d": return (pairs.Where(p => CellOf(p) <= 40).ToList(), pairs.Where(p => CellOf(p) is >= 41 and <= 48).ToList());
             case "biosr-microtubules-2d":
                 var test = LastSixthTestCells(pairs.Select(CellOf));
@@ -63,6 +68,11 @@ public static class ExtDerived
         int test = (ordered.Count + 5) / 6;
         return ordered.Skip(ordered.Count - test).ToHashSet();
     }
+
+    /// <summary>The patch number of an MDC25 Planaria file (…/small_crops/noisy/1234.tif → 1234).</summary>
+    /// <exception cref="FormatException">The file name isn't a number.</exception>
+    internal static int PatchOf(StackPair pair) =>
+        int.Parse(Path.GetFileNameWithoutExtension(pair.Noisy), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The cell number of a BioSR+ file (…/Cell_017/Level_03/RawSIMData.mrc → 17).</summary>
     internal static int CellOf(StackPair pair)

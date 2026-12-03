@@ -162,6 +162,7 @@ public static class Pipeline
             Picture = picture, PicturePlane = picturePlane,
             ModelHash = WeightsFile.ContentHash(main.Net), CorrelatedModelHash = correlated is null ? null : WeightsFile.ContentHash(correlated.Net),
             Routing = plan.Correlated is { } c ? new RoutingDecision(c, plan.Flagged, plan.Sampled) : null, WindowAxis = plan.Time?.Axis,
+            Axial = plan.Axial,
         };
     }
 
@@ -208,7 +209,7 @@ public static class Pipeline
         if (sources > 1) throw new ArgumentException("Train on an external dataset (--ext) or on images in memory, not both.");
         string? modeOption = r.Mode;
         int? defaultFrames = null;
-        if (modeOption is null && r.Frames is null && r.Ext is null && r.Dataset is null && r.Data is { } dataPath && File.Exists(dataPath))
+        if (modeOption is null && r.Frames is null && r.Along is null && r.Ext is null && r.Dataset is null && r.Data is { } dataPath && File.Exists(dataPath))
         {
             // A stack file with no mode: brick 40's verdict decides (Recipes.DefaultTimeLapse).
             if (Recipes.DefaultTimeLapse == "none")
@@ -226,6 +227,32 @@ public static class Pipeline
         bool neighbourPairs = modeOption is "n2n" or "noise2noise";
         bool skipCentre = modeOption is "skip-centre";
         int frames = defaultFrames ?? r.Frames ?? (skipCentre ? 2 : 1);
+        // Brick 55 (pre-registered 2026-12-03): --along z trains each slice of a volume with its neighbours z ± 1.
+        bool alongZ = (r.Along ?? "t") switch
+        {
+            "t" => false,
+            "z" => true,
+            var a => throw new ArgumentException($"Unknown --along '{a}' (use t for a time-lapse or z for a volume)."),
+        };
+        if (alongZ)
+        {
+            if (neighbourPairs || skipCentre)
+                throw new ArgumentException("Noise2Noise and skip-centre are for time-lapses: neighbouring slices are different planes of the " +
+                                            "specimen, not repeated captures of one plane. Along Z, train Noise2Void or supervised.");
+            if (r.Frames != 3)
+                throw new ArgumentException(r.Frames is null
+                    ? "--along z trains each slice with its neighbours: add --frames 3."
+                    : $"A z-context network takes 3 slices, each with its neighbours z ± 1 (--frames 3), not {r.Frames}.");
+            if (r.FrameRange is not null || r.ValidationRange is not null || r.FrameBlock is not null)
+                throw new ArgumentException("--frame-range, --validation-range and --frame-block are for time-lapses; along Z, validation holds out whole volumes.");
+            if (r.Vst || r.FmdFrames is not null || r.FmdLevels is not null || r.FmdCategories is not null)
+                throw new ArgumentException("--vst and the FMD options aren't supported with --along z.");
+            const string plain = "a z-context network is the dilated network or the residual U-Net, plain";
+            if (r.Condition is "noise") throw new ArgumentException($"--condition noise (FiLM) is for single planes: {plain}.");
+            if (r.N2v2Unet == true) throw new ArgumentException($"N2V2's U-Net (--unet n2v2 / --n2v2-unet) is for single planes: {plain}.");
+            if (r.Replacement is "median") throw new ArgumentException($"N2V2's median replacement (--replacement median) is for single planes: {plain}.");
+            if (r.Naf == true) throw new ArgumentException($"NAF blocks (--naf) are for single planes: {plain}.");
+        }
         if (neighbourPairs && frames != 1)
             throw new ArgumentException("Noise2Noise takes one input frame (--frames 1): with several, its target would be part of the input.");
         if (skipCentre && frames != 2)
@@ -237,14 +264,35 @@ public static class Pipeline
                 "input frames: leave it out (multi-frame training uses the U-Net with its residual) or train single frames.");
         if (r.Naf == true && frames != 1)
             throw new ArgumentException($"NAF blocks (--naf) are for single-frame training, and this trains {frames} input frames.");
-        bool timeLapse = frames > 1 || neighbourPairs || skipCentre || r.FrameRange is not null;
+        bool timeLapse = !alongZ && (frames > 1 || neighbourPairs || skipCentre || r.FrameRange is not null);
         if (r.ValidationRange is { } v0 && r.FrameRange is { } f0 && v0.First <= f0.Last && f0.First <= v0.Last)
             throw new ArgumentException($"--validation-range {v0} overlaps --frame-range {f0}: validation frames must never be trained on.");
         if (r.ValidationRange is not null && r.FrameRange is null)
             throw new ArgumentException("--validation-range needs --frame-range, so the training frames are named too.");
         List<ImagePair>? validation = null;
         List<ImagePair> dataset;
-        if (timeLapse)
+        if (alongZ)
+        {
+            // Volumes (brick 55): each training image is one slice with its two neighbours from its own volume, mirrored at the
+            // ends; a volume is one group, so validation holds out whole volumes.
+            if (modeOption is not (null or "n2v" or "noise2void" or "supervised"))
+                throw new ArgumentException($"--along z trains Noise2Void (--mode n2v) or supervised (--mode supervised), not --mode {modeOption}.");
+            if (r.Ext is { } zExt)
+            {
+                var ext = ExtDatasets.Get(zExt);
+                bool supervised = (modeOption ?? (ext.HasGroundTruth ? "supervised" : "n2v")) == "supervised";
+                if (supervised && !ext.HasGroundTruth) throw new ArgumentException($"{ext.Name} has no ground truth for supervised training.");
+                dataset = Sequences.Regroup(ExtDatasets.LoadTraining(r.Data ?? "data/ext", ext, supervised));
+            }
+            else if (r.Dataset is { } zMemory)
+            {
+                if (zMemory.Count == 0) throw new ArgumentException("No training images.");
+                dataset = Sequences.Regroup(zMemory);
+            }
+            else dataset = Sequences.LoadVolumes(Required(r.Data, "data"), r.Axes, notice => Log($"🧭 {notice}"));
+            Log($"🧊 z context: {dataset.Count} slices from {dataset.Select(d => d.GroupId).Distinct().Count()} volumes, each with its neighbours z ± 1 (mirrored at the ends)");
+        }
+        else if (timeLapse)
         {
             // Time-lapses (brick 39): a stack file or a folder of stacks; every plane is a frame.
             if (r.Ext is not null || r.Vst || r.FmdFrames is not null || r.FmdLevels is not null || r.FmdCategories is not null || r.Dataset is not null)
@@ -302,6 +350,24 @@ public static class Pipeline
                 var m => throw new ArgumentException($"Unknown mode '{m}' (use n2v, supervised, n2n or skip-centre)."),
             };
         string source = r.Ext ?? (r.Dataset is not null ? r.DatasetName ?? "memory" : Path.GetFileName(Path.GetFullPath(Required(r.Data, "data"))));
+        // The blind z check on the training volumes (brick 55): printed, and written into the training record either way.
+        string? zClause = null;
+        if (alongZ)
+        {
+            AxialEstimate? axial = null;
+            try
+            {
+                axial = AxialNoise.BlindOfTraining(dataset);
+                Log(string.Create(CultureInfo.InvariantCulture,
+                    $"🧭 blind z check: the noise one slice apart correlates {axial.Rho:0.00} at the same pixel (median over {axial.Volumes} volumes; threshold {AxialNoise.Threshold:0.00})"));
+                if (axial.Flagged) Log($"⚠️ warning: {AxialNoise.Warning(axial)}");
+            }
+            catch (ArgumentException unjudged)
+            {
+                Log($"🧭 the blind z check could not judge the training volumes ({unjudged.Message})");
+            }
+            zClause = AxialNoise.TrainingClause(axial);
+        }
 
         var config = new TrainerConfig
         {
@@ -372,13 +438,14 @@ public static class Pipeline
             if (r.StepsIndependent is { } si) Log($"⏱ the independent-noise network trains {si} steps per epoch, the correlated one {config.StepsPerEpoch}");
             if (config.Replacement == BlindSpotReplacement.Median) Log("🧩 median replacement of blind spots (N2V2) in both networks");
             var routedClock = Stopwatch.StartNew();
-            var trained = RoutedNoise2Void.Train(dataset, config, r.Out, $"{routedDescription}; {TrainingRecord(config, route, dataset)}", r.Journey,
+            var trained = RoutedNoise2Void.Train(dataset, config, r.Out, $"{routedDescription}; {TrainingRecord(config, route, dataset, zClause)}", r.Journey,
                 (kind, report) =>
                 {
                     Log($"[{kind.ToString().ToLowerInvariant()}] {FormatEpoch(report)}");
                     onEpoch?.Invoke(kind, report);
                 },
-                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation, n2v2UNet: n2v2Unet, naf: naf, independentSteps: r.StepsIndependent);
+                r.OutCorrelated, verdicts, onNotice: notice => Log($"🔀 {notice}"), cancellation: cancellation, n2v2UNet: n2v2Unet, naf: naf, independentSteps: r.StepsIndependent,
+                alongZ: alongZ);
             var models = trained.Select(t => new TrainedModel(t.Kind, t.WeightsPath, t.Images, t.Result, t.Kind == NoiseKind.Independent)).ToList();
             foreach (var t in models)
                 Log($"💾 {t.Kind.ToString()!.ToLowerInvariant()} noise: {t.Images} images, " +
@@ -403,6 +470,10 @@ public static class Pipeline
                 net = WeightsFile.Load(r.Init!).Net;
                 Log($"🔁 fine-tuning {r.Init}");
             }
+            if (net.Config.AlongZ != alongZ)
+                throw new ArgumentException(alongZ
+                    ? "--along z fine-tunes a z-context network, and the --init weights aren't one."
+                    : "The --init weights are a z-context network: fine-tune them with --frames 3 --along z.");
         }
         else
         {
@@ -420,7 +491,8 @@ public static class Pipeline
                 "noise" => architecture with { Conditioning = NetConditioning.NoiseLevel },
                 var c => throw new ArgumentException($"Unknown --condition '{c}' (use none or noise)."),
             };
-            architecture = skipCentre ? NetConfig.SkipCentre(architecture) : architecture with { InputFrames = frames };
+            architecture = skipCentre ? NetConfig.SkipCentre(architecture)
+                : alongZ ? NetConfig.ZContext(architecture) : architecture with { InputFrames = frames };
             if (r.Naf == true)
             {
                 if (architecture.Architecture != NetArchitecture.UNet) throw new ArgumentException("--naf needs a U-Net (--arch unet).");
@@ -488,7 +560,7 @@ public static class Pipeline
         var result = TrainingJob.Run(net, dataset, config,
             new TrainingJobOptions
             {
-                DatasetDescription = $"{description}; {TrainingRecord(config, route, dataset)}", WeightsPath = r.Out, JournalPath = r.Journey,
+                DatasetDescription = $"{description}; {TrainingRecord(config, route, dataset, zClause)}", WeightsPath = r.Out, JournalPath = r.Journey,
                 LastWeightsPath = r.SaveLast, Validation = validation,
             },
             report =>
@@ -516,15 +588,18 @@ public static class Pipeline
     /// <summary>
     /// What a weights file's provenance records about its training (brick 41, after the description): the DORA build, every
     /// setting the run resolved (seed included) and a fingerprint of the training data as loaded, so a model can be traced
-    /// to its data and retrained. Text only: the weights format is unchanged.
+    /// to its data and retrained. Text only: the weights format is unchanged. A z-context network's record also carries
+    /// <paramref name="zClause"/> (brick 55, <see cref="AxialNoise.TrainingClause"/>), so the Methods paragraph quotes its
+    /// data's blind z check and any warning.
     /// </summary>
-    internal static string TrainingRecord(TrainerConfig c, string route, IReadOnlyList<ImagePair> data) =>
+    internal static string TrainingRecord(TrainerConfig c, string route, IReadOnlyList<ImagePair> data, string? zClause = null) =>
         string.Create(CultureInfo.InvariantCulture,
             $"trained by DORA {Version}: {c.Mode}, route {route}, up to {c.MaxEpochs} epochs × {c.StepsPerEpoch} steps × batch {c.BatchSize} " +
             $"@ {c.PatchSize}px, lr {c.LearningRate:G4}, mask ratio {c.MaskRatio:G3}" +
             $"{(c.Replacement == BlindSpotReplacement.Median ? ", median blind-spot replacement (N2V2)" : "")}" +
             $"{(c.EmaDecay is { } d ? $", weight average (EMA) decay {d:0.####}, bias-corrected" : "")}" +
             $", {c.Augmentation} augmentation, seed {c.Seed}; " +
+            $"{(zClause is null ? "" : zClause + "; ")}" +
             $"data {DataFingerprint(data)} ({data.Count} images)");
 
     /// <summary>

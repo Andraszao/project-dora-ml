@@ -2836,6 +2836,198 @@ noise estimate on test_mix (reported, never gated): N3's sigma (N4 shares it) ov
 - **N3's estimate on test_mix (reported).** At raw and avg2, N3 reads 0.79–1.04 of the measured σ in every cell, inside the
   guard's band (validation: 0.82–0.99). Confocal still reads lowest (0.79 at raw), as in the guard.
 
+## Overlap audit of MDC25's patches (brick 55)
+
+MDC25 doesn't record which source volume each 64 × 64 × 16 patch was cropped from, so two patches may be crops of one
+volume and share voxels. Brick 55's pre-registration asks for each set's counts before any of brick 56's arms train
+(reported, not a gate). A test patch counts as overlapping a training-split patch when at least two 16-voxel runs along x
+of its noisy data occur in that training patch at the same offset (dx, dy, dz). Runs of one repeated value don't count.
+Overlapping crops share bit-identical noisy voxels, and independent noise doesn't repeat 16 values. The audit reads
+noisy data only, and only the splits brick 56 uses: 2,000 training-split patches and 250 test patches per set. A patch
+has 16 × 64 × 49 = 50,176 runs. Each block is the verbatim output of
+`dora-bio overlap-audit --dataset <set> --show all`, and gate 55 re-runs it when the data is present.
+
+- **Tribolium: 107 of 250 test patches overlap** a training-split patch, in 151 pairs. 77 of them overlap one training
+  patch, 22 overlap two, 3 overlap three, 4 overlap four and 1 overlaps five. The shared runs per pair range from 12 to
+  32,430, median 4,512 (9% of a patch; the largest is 65%).
+- **Planaria: 8 of 250 test patches overlap**, each with one training patch, sharing 330 to 23,424 runs.
+- **What brick 56 does with this** (as pre-registered). Both sets have overlapping test patches, so its bars are also
+  read on the non-overlapping ones (143 on Tribolium, 242 on Planaria; reported). Its supervised readout on each set says
+  that the supervised networks were trained on references of voxels in the test.
+- Bricks 38 and 44 scored Tribolium on all 250 test patches. This audit is reported beside those scores and doesn't
+  re-read them.
+
+<!-- overlap-tribolium -->
+```text
+mdc25-tribolium-2d: 107 of 250 test patches share voxels with a training-split patch (151 test–training pairs; at least 2 shared 16-voxel runs along x at one offset; 2000 training-split patches, 12,544,000 test runs indexed)
+  mdc25-tribolium-2d/15252 ~ mdc25-tribolium-2d/01859: offset (-12, -35, 7), 9657 runs
+  mdc25-tribolium-2d/15253 ~ mdc25-tribolium-2d/00221: offset (46, 35, -5), 957 runs
+  mdc25-tribolium-2d/15255 ~ mdc25-tribolium-2d/01906: offset (45, 37, -7), 972 runs
+  mdc25-tribolium-2d/15256 ~ mdc25-tribolium-2d/01516: offset (-42, -54, 6), 700 runs
+  mdc25-tribolium-2d/15258 ~ mdc25-tribolium-2d/00728: offset (-23, 4, 5), 17160 runs
+  mdc25-tribolium-2d/15259 ~ mdc25-tribolium-2d/00265: offset (-25, 55, 5), 2376 runs
+  mdc25-tribolium-2d/15264 ~ mdc25-tribolium-2d/01954: offset (-33, 12, -13), 2496 runs
+  mdc25-tribolium-2d/15265 ~ mdc25-tribolium-2d/00911: offset (26, -53, -11), 1265 runs
+  mdc25-tribolium-2d/15266 ~ mdc25-tribolium-2d/00908: offset (-22, 9, 10), 8910 runs
+  mdc25-tribolium-2d/15268 ~ mdc25-tribolium-2d/00618: offset (35, -34, -13), 1260 runs
+  mdc25-tribolium-2d/15268 ~ mdc25-tribolium-2d/00662: offset (41, -63, -9), 56 runs
+  mdc25-tribolium-2d/15268 ~ mdc25-tribolium-2d/00940: offset (41, 10, 4), 5184 runs
+  mdc25-tribolium-2d/15268 ~ mdc25-tribolium-2d/01413: offset (-38, -2, 6), 6820 runs
+  mdc25-tribolium-2d/15269 ~ mdc25-tribolium-2d/01616: offset (-16, -1, -9), 14553 runs
+  mdc25-tribolium-2d/15271 ~ mdc25-tribolium-2d/00367: offset (23, -54, -1), 3900 runs
+  mdc25-tribolium-2d/15271 ~ mdc25-tribolium-2d/00837: offset (-3, -17, 1), 32430 runs
+  mdc25-tribolium-2d/15272 ~ mdc25-tribolium-2d/00869: offset (36, 9, -2), 10010 runs
+  mdc25-tribolium-2d/15275 ~ mdc25-tribolium-2d/01339: offset (-37, 13, 9), 4284 runs
+  mdc25-tribolium-2d/15277 ~ mdc25-tribolium-2d/01817: offset (3, -54, -11), 2300 runs
+  mdc25-tribolium-2d/15278 ~ mdc25-tribolium-2d/01636: offset (13, 61, 7), 972 runs
+  mdc25-tribolium-2d/15279 ~ mdc25-tribolium-2d/00134: offset (-1, 29, 14), 3360 runs
+  mdc25-tribolium-2d/15279 ~ mdc25-tribolium-2d/00517: offset (0, -33, 2), 21266 runs
+  mdc25-tribolium-2d/15284 ~ mdc25-tribolium-2d/00198: offset (-11, 43, 0), 12768 runs
+  mdc25-tribolium-2d/15284 ~ mdc25-tribolium-2d/00274: offset (-2, -21, 6), 20210 runs
+  mdc25-tribolium-2d/15285 ~ mdc25-tribolium-2d/00574: offset (35, 26, 6), 5320 runs
+  mdc25-tribolium-2d/15285 ~ mdc25-tribolium-2d/00878: offset (2, -39, 3), 15275 runs
+  mdc25-tribolium-2d/15285 ~ mdc25-tribolium-2d/01058: offset (38, 59, 1), 825 runs
+  mdc25-tribolium-2d/15289 ~ mdc25-tribolium-2d/01064: offset (25, 17, -12), 4512 runs
+  mdc25-tribolium-2d/15292 ~ mdc25-tribolium-2d/01925: offset (10, -28, -11), 7020 runs
+  mdc25-tribolium-2d/15296 ~ mdc25-tribolium-2d/01758: offset (-40, 23, 8), 2952 runs
+  mdc25-tribolium-2d/15303 ~ mdc25-tribolium-2d/00775: offset (30, 27, 3), 9139 runs
+  mdc25-tribolium-2d/15309 ~ mdc25-tribolium-2d/00104: offset (9, -61, 3), 1560 runs
+  mdc25-tribolium-2d/15309 ~ mdc25-tribolium-2d/00656: offset (38, -26, -7), 3762 runs
+  mdc25-tribolium-2d/15310 ~ mdc25-tribolium-2d/00113: offset (-29, -42, -9), 3080 runs
+  mdc25-tribolium-2d/15310 ~ mdc25-tribolium-2d/01038: offset (22, 22, 2), 15876 runs
+  mdc25-tribolium-2d/15312 ~ mdc25-tribolium-2d/00143: offset (22, -49, -15), 405 runs
+  mdc25-tribolium-2d/15316 ~ mdc25-tribolium-2d/01750: offset (5, -22, 1), 27720 runs
+  mdc25-tribolium-2d/15320 ~ mdc25-tribolium-2d/00446: offset (-26, 48, 0), 5888 runs
+  mdc25-tribolium-2d/15324 ~ mdc25-tribolium-2d/00487: offset (-26, 13, 1), 17595 runs
+  mdc25-tribolium-2d/15325 ~ mdc25-tribolium-2d/00504: offset (27, -26, -4), 10032 runs
+  mdc25-tribolium-2d/15325 ~ mdc25-tribolium-2d/01182: offset (39, -33, 1), 4650 runs
+  mdc25-tribolium-2d/15327 ~ mdc25-tribolium-2d/01492: offset (13, -39, -6), 9000 runs
+  mdc25-tribolium-2d/15329 ~ mdc25-tribolium-2d/01887: offset (28, 53, 12), 924 runs
+  mdc25-tribolium-2d/15330 ~ mdc25-tribolium-2d/01708: offset (33, 24, -10), 3840 runs
+  mdc25-tribolium-2d/15333 ~ mdc25-tribolium-2d/01617: offset (-30, -1, 2), 16758 runs
+  mdc25-tribolium-2d/15334 ~ mdc25-tribolium-2d/00726: offset (23, -44, -14), 1040 runs
+  mdc25-tribolium-2d/15334 ~ mdc25-tribolium-2d/00861: offset (15, 6, -2), 27608 runs
+  mdc25-tribolium-2d/15336 ~ mdc25-tribolium-2d/01928: offset (-40, 43, 4), 2268 runs
+  mdc25-tribolium-2d/15340 ~ mdc25-tribolium-2d/00710: offset (-47, -61, 14), 12 runs
+  mdc25-tribolium-2d/15340 ~ mdc25-tribolium-2d/01445: offset (20, 18, 6), 13340 runs
+  mdc25-tribolium-2d/15342 ~ mdc25-tribolium-2d/01190: offset (21, 62, -7), 504 runs
+  mdc25-tribolium-2d/15345 ~ mdc25-tribolium-2d/01653: offset (-18, -14, -7), 13950 runs
+  mdc25-tribolium-2d/15346 ~ mdc25-tribolium-2d/00406: offset (26, -13, 14), 2346 runs
+  mdc25-tribolium-2d/15346 ~ mdc25-tribolium-2d/00522: offset (3, 18, -13), 6348 runs
+  mdc25-tribolium-2d/15346 ~ mdc25-tribolium-2d/00691: offset (-30, 61, 13), 171 runs
+  mdc25-tribolium-2d/15346 ~ mdc25-tribolium-2d/00742: offset (-23, -34, -9), 5460 runs
+  mdc25-tribolium-2d/15346 ~ mdc25-tribolium-2d/01551: offset (6, -53, -7), 4257 runs
+  mdc25-tribolium-2d/15347 ~ mdc25-tribolium-2d/01322: offset (-19, -17, 7), 12690 runs
+  mdc25-tribolium-2d/15348 ~ mdc25-tribolium-2d/01456: offset (-19, -37, -4), 9720 runs
+  mdc25-tribolium-2d/15349 ~ mdc25-tribolium-2d/01630: offset (-14, 27, -5), 14245 runs
+  mdc25-tribolium-2d/15350 ~ mdc25-tribolium-2d/01087: offset (5, 51, -12), 2288 runs
+  mdc25-tribolium-2d/15354 ~ mdc25-tribolium-2d/00472: offset (20, 50, -1), 6090 runs
+  mdc25-tribolium-2d/15356 ~ mdc25-tribolium-2d/01137: offset (44, 46, 10), 540 runs
+  mdc25-tribolium-2d/15359 ~ mdc25-tribolium-2d/00321: offset (-7, -25, -15), 1638 runs
+  mdc25-tribolium-2d/15361 ~ mdc25-tribolium-2d/00453: offset (25, -23, 6), 9840 runs
+  mdc25-tribolium-2d/15363 ~ mdc25-tribolium-2d/00099: offset (18, 17, 5), 16027 runs
+  mdc25-tribolium-2d/15365 ~ mdc25-tribolium-2d/00435: offset (-17, 13, 3), 21216 runs
+  mdc25-tribolium-2d/15368 ~ mdc25-tribolium-2d/00961: offset (48, 23, 6), 410 runs
+  mdc25-tribolium-2d/15369 ~ mdc25-tribolium-2d/00611: offset (1, -46, 10), 5184 runs
+  mdc25-tribolium-2d/15369 ~ mdc25-tribolium-2d/00871: offset (-31, -57, 6), 1260 runs
+  mdc25-tribolium-2d/15369 ~ mdc25-tribolium-2d/00997: offset (-30, -13, 1), 14535 runs
+  mdc25-tribolium-2d/15370 ~ mdc25-tribolium-2d/00698: offset (22, -6, -13), 4698 runs
+  mdc25-tribolium-2d/15370 ~ mdc25-tribolium-2d/00729: offset (-9, -54, -4), 4800 runs
+  mdc25-tribolium-2d/15371 ~ mdc25-tribolium-2d/00034: offset (13, -61, -11), 540 runs
+  mdc25-tribolium-2d/15372 ~ mdc25-tribolium-2d/00186: offset (-33, 51, -6), 2080 runs
+  mdc25-tribolium-2d/15372 ~ mdc25-tribolium-2d/01255: offset (6, 43, -11), 4515 runs
+  mdc25-tribolium-2d/15373 ~ mdc25-tribolium-2d/01170: offset (39, -49, -4), 1800 runs
+  mdc25-tribolium-2d/15373 ~ mdc25-tribolium-2d/01629: offset (-16, 48, -6), 5280 runs
+  mdc25-tribolium-2d/15374 ~ mdc25-tribolium-2d/00834: offset (47, 16, -4), 1152 runs
+  mdc25-tribolium-2d/15374 ~ mdc25-tribolium-2d/01960: offset (11, 62, 3), 988 runs
+  mdc25-tribolium-2d/15375 ~ mdc25-tribolium-2d/00829: offset (-1, -41, -10), 6624 runs
+  mdc25-tribolium-2d/15379 ~ mdc25-tribolium-2d/00003: offset (19, 19, -9), 9450 runs
+  mdc25-tribolium-2d/15379 ~ mdc25-tribolium-2d/00766: offset (10, 17, -7), 16497 runs
+  mdc25-tribolium-2d/15379 ~ mdc25-tribolium-2d/00770: offset (46, -29, -5), 1155 runs
+  mdc25-tribolium-2d/15379 ~ mdc25-tribolium-2d/01477: offset (48, -23, 10), 246 runs
+  mdc25-tribolium-2d/15390 ~ mdc25-tribolium-2d/00200: offset (32, 56, 0), 2176 runs
+  mdc25-tribolium-2d/15392 ~ mdc25-tribolium-2d/01915: offset (-45, -23, 13), 492 runs
+  mdc25-tribolium-2d/15398 ~ mdc25-tribolium-2d/00699: offset (-22, 27, 11), 4995 runs
+  mdc25-tribolium-2d/15398 ~ mdc25-tribolium-2d/01575: offset (-42, -37, 15), 189 runs
+  mdc25-tribolium-2d/15401 ~ mdc25-tribolium-2d/00583: offset (44, -44, -6), 1000 runs
+  mdc25-tribolium-2d/15402 ~ mdc25-tribolium-2d/00151: offset (-26, 50, -15), 322 runs
+  mdc25-tribolium-2d/15403 ~ mdc25-tribolium-2d/00027: offset (35, 14, 0), 11200 runs
+  mdc25-tribolium-2d/15404 ~ mdc25-tribolium-2d/01384: offset (-46, 14, -6), 1500 runs
+  mdc25-tribolium-2d/15404 ~ mdc25-tribolium-2d/01403: offset (-9, 63, -1), 600 runs
+  mdc25-tribolium-2d/15406 ~ mdc25-tribolium-2d/00488: offset (-33, 29, 9), 3920 runs
+  mdc25-tribolium-2d/15406 ~ mdc25-tribolium-2d/00731: offset (-3, 48, -7), 6624 runs
+  mdc25-tribolium-2d/15406 ~ mdc25-tribolium-2d/01673: offset (31, -48, -10), 1728 runs
+  mdc25-tribolium-2d/15406 ~ mdc25-tribolium-2d/01893: offset (48, -60, -10), 24 runs
+  mdc25-tribolium-2d/15408 ~ mdc25-tribolium-2d/01022: offset (32, 26, 5), 7106 runs
+  mdc25-tribolium-2d/15409 ~ mdc25-tribolium-2d/01064: offset (5, 49, -12), 2640 runs
+  mdc25-tribolium-2d/15412 ~ mdc25-tribolium-2d/00372: offset (-44, 5, 11), 1475 runs
+  mdc25-tribolium-2d/15415 ~ mdc25-tribolium-2d/01856: offset (29, 55, -14), 360 runs
+  mdc25-tribolium-2d/15416 ~ mdc25-tribolium-2d/01662: offset (-18, 34, 8), 7440 runs
+  mdc25-tribolium-2d/15418 ~ mdc25-tribolium-2d/00797: offset (-39, -36, 11), 1400 runs
+  mdc25-tribolium-2d/15419 ~ mdc25-tribolium-2d/01874: offset (-9, 28, 2), 20160 runs
+  mdc25-tribolium-2d/15421 ~ mdc25-tribolium-2d/00071: offset (-28, -11, -13), 3339 runs
+  mdc25-tribolium-2d/15422 ~ mdc25-tribolium-2d/00534: offset (-22, 7, 10), 9234 runs
+  mdc25-tribolium-2d/15422 ~ mdc25-tribolium-2d/00607: offset (31, 9, 15), 990 runs
+  mdc25-tribolium-2d/15422 ~ mdc25-tribolium-2d/01953: offset (42, -57, 1), 735 runs
+  mdc25-tribolium-2d/15425 ~ mdc25-tribolium-2d/01372: offset (-1, -25, -3), 24336 runs
+  mdc25-tribolium-2d/15428 ~ mdc25-tribolium-2d/00614: offset (36, -40, -7), 2808 runs
+  mdc25-tribolium-2d/15429 ~ mdc25-tribolium-2d/00203: offset (36, 40, -4), 3744 runs
+  mdc25-tribolium-2d/15429 ~ mdc25-tribolium-2d/00659: offset (-27, 20, -7), 8712 runs
+  mdc25-tribolium-2d/15432 ~ mdc25-tribolium-2d/00924: offset (8, -6, 12), 9512 runs
+  mdc25-tribolium-2d/15439 ~ mdc25-tribolium-2d/01875: offset (-43, -58, 8), 288 runs
+  mdc25-tribolium-2d/15441 ~ mdc25-tribolium-2d/00466: offset (-21, 51, 11), 1820 runs
+  mdc25-tribolium-2d/15441 ~ mdc25-tribolium-2d/01863: offset (-9, 49, 5), 6600 runs
+  mdc25-tribolium-2d/15443 ~ mdc25-tribolium-2d/00591: offset (17, 9, 8), 14080 runs
+  mdc25-tribolium-2d/15445 ~ mdc25-tribolium-2d/00402: offset (20, 55, -4), 3132 runs
+  mdc25-tribolium-2d/15447 ~ mdc25-tribolium-2d/00262: offset (-4, -23, 10), 11070 runs
+  mdc25-tribolium-2d/15449 ~ mdc25-tribolium-2d/00974: offset (37, -53, 11), 660 runs
+  mdc25-tribolium-2d/15451 ~ mdc25-tribolium-2d/00149: offset (2, -11, -5), 27401 runs
+  mdc25-tribolium-2d/15451 ~ mdc25-tribolium-2d/01066: offset (30, -11, 12), 4028 runs
+  mdc25-tribolium-2d/15453 ~ mdc25-tribolium-2d/00415: offset (15, -25, 1), 19890 runs
+  mdc25-tribolium-2d/15456 ~ mdc25-tribolium-2d/01985: offset (-25, 36, 4), 8064 runs
+  mdc25-tribolium-2d/15460 ~ mdc25-tribolium-2d/00235: offset (-33, 54, -5), 1760 runs
+  mdc25-tribolium-2d/15462 ~ mdc25-tribolium-2d/00796: offset (-38, 28, 8), 3168 runs
+  mdc25-tribolium-2d/15462 ~ mdc25-tribolium-2d/01559: offset (-13, 13, -4), 22032 runs
+  mdc25-tribolium-2d/15466 ~ mdc25-tribolium-2d/01215: offset (-19, 41, -13), 2070 runs
+  mdc25-tribolium-2d/15468 ~ mdc25-tribolium-2d/01153: offset (-21, -52, 9), 2352 runs
+  mdc25-tribolium-2d/15468 ~ mdc25-tribolium-2d/01681: offset (6, -14, -5), 23650 runs
+  mdc25-tribolium-2d/15472 ~ mdc25-tribolium-2d/00050: offset (12, -61, -4), 1332 runs
+  mdc25-tribolium-2d/15473 ~ mdc25-tribolium-2d/01314: offset (1, 16, -14), 4608 runs
+  mdc25-tribolium-2d/15474 ~ mdc25-tribolium-2d/01533: offset (-3, -63, -3), 598 runs
+  mdc25-tribolium-2d/15479 ~ mdc25-tribolium-2d/01303: offset (-34, -22, -11), 3150 runs
+  mdc25-tribolium-2d/15481 ~ mdc25-tribolium-2d/01243: offset (-13, -50, -5), 5544 runs
+  mdc25-tribolium-2d/15482 ~ mdc25-tribolium-2d/00513: offset (14, -9, -10), 11550 runs
+  mdc25-tribolium-2d/15482 ~ mdc25-tribolium-2d/00555: offset (-38, -34, 2), 4620 runs
+  mdc25-tribolium-2d/15483 ~ mdc25-tribolium-2d/01965: offset (13, -38, 4), 11232 runs
+  mdc25-tribolium-2d/15485 ~ mdc25-tribolium-2d/01983: offset (-24, 60, -15), 100 runs
+  mdc25-tribolium-2d/15487 ~ mdc25-tribolium-2d/01841: offset (-28, -25, -7), 7371 runs
+  mdc25-tribolium-2d/15490 ~ mdc25-tribolium-2d/01152: offset (27, -46, 2), 5544 runs
+  mdc25-tribolium-2d/15496 ~ mdc25-tribolium-2d/01154: offset (23, -59, -5), 1430 runs
+  mdc25-tribolium-2d/15497 ~ mdc25-tribolium-2d/01060: offset (-32, -32, 8), 4352 runs
+  mdc25-tribolium-2d/15497 ~ mdc25-tribolium-2d/01424: offset (-6, 15, -11), 10535 runs
+  mdc25-tribolium-2d/15498 ~ mdc25-tribolium-2d/01313: offset (31, 20, 7), 7128 runs
+  mdc25-tribolium-2d/15498 ~ mdc25-tribolium-2d/01937: offset (-11, -43, 4), 9576 runs
+  mdc25-tribolium-2d/15500 ~ mdc25-tribolium-2d/00232: offset (-16, -35, -11), 4785 runs
+  mdc25-tribolium-2d/15500 ~ mdc25-tribolium-2d/01109: offset (30, -19, 3), 11115 runs
+  mdc25-tribolium-2d/15500 ~ mdc25-tribolium-2d/01326: offset (6, 61, 4), 1548 runs
+  mdc25-tribolium-2d/15500 ~ mdc25-tribolium-2d/01868: offset (13, -26, 12), 5472 runs
+```
+<!-- /overlap-tribolium -->
+
+<!-- overlap-planaria -->
+```text
+mdc25-planaria-2d: 8 of 250 test patches share voxels with a training-split patch (8 test–training pairs; at least 2 shared 16-voxel runs along x at one offset; 2000 training-split patches, 12,544,000 test runs indexed)
+  mdc25-planaria-2d/17745 ~ mdc25-planaria-2d/00583: offset (1, -3, 8), 23424 runs
+  mdc25-planaria-2d/17785 ~ mdc25-planaria-2d/01903: offset (-48, -15, 3), 637 runs
+  mdc25-planaria-2d/17787 ~ mdc25-planaria-2d/01248: offset (-44, 53, 10), 330 runs
+  mdc25-planaria-2d/17793 ~ mdc25-planaria-2d/01071: offset (-5, -50, -5), 6776 runs
+  mdc25-planaria-2d/17805 ~ mdc25-planaria-2d/00730: offset (-26, -39, -4), 6900 runs
+  mdc25-planaria-2d/17808 ~ mdc25-planaria-2d/00611: offset (42, -36, 7), 1764 runs
+  mdc25-planaria-2d/17882 ~ mdc25-planaria-2d/00302: offset (-9, 34, -11), 6000 runs
+  mdc25-planaria-2d/17894 ~ mdc25-planaria-2d/00496: offset (29, 35, -3), 7540 runs
+```
+<!-- /overlap-planaria -->
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container

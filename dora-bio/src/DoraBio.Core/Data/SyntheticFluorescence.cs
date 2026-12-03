@@ -112,6 +112,56 @@ public static class SyntheticFluorescence
                 Acquire(second, width, height, new Random(unchecked(seed * 31 + 2 * 104729)), o));
     }
 
+    /// <summary>
+    /// Brick 55: a volume of one still scene whose noise is correlated along Z with known strength, for the z noise checks.
+    /// Per pixel the expected value is λ = 100 + peak photons · signal (a floor of 100 keeps every pixel's variance known),
+    /// and slice z records λ + √λ · n_z, where n is unit-variance Gaussian noise, AR(1) along Z,
+    /// n_z = ρ_z · n_{z−1} + √(1 − ρ_z²) · e_z, and each innovation e_z AR(1) along x with coefficient ρ_x (independent
+    /// rows; ρ_x = 0: independent pixels). So corr(n(x, y, z), n(x, y, z + 1)) = ρ_z exactly, and the residual
+    /// (noisy − λ) / √λ that <see cref="NoiseResidual"/> computes is n itself. Values are float, never rounded or clipped.
+    /// Clean = λ. SYNTHETIC data.
+    /// </summary>
+    /// <param name="width">Slice width in pixels.</param>
+    /// <param name="height">Slice height in pixels.</param>
+    /// <param name="slices">Number of slices (at least 1).</param>
+    /// <param name="seed">Controls the scene and every slice's noise.</param>
+    /// <param name="rhoZ">Correlation of the noise one slice apart at the same pixel (−1 &lt; ρ_z &lt; 1).</param>
+    /// <param name="rhoX">Correlation of the noise one pixel apart along x within a slice (0 ≤ ρ_x &lt; 1).</param>
+    /// <param name="options">Scene parameters (only the signal's); defaults if null.</param>
+    public static List<Frame> GenerateAxialVolume(int width, int height, int slices, int seed, double rhoZ, double rhoX = 0, SyntheticOptions? options = null)
+    {
+        if (slices < 1) throw new ArgumentOutOfRangeException(nameof(slices));
+        if (!(Math.Abs(rhoZ) < 1)) throw new ArgumentOutOfRangeException(nameof(rhoZ));
+        if (!(rhoX >= 0 && rhoX < 1)) throw new ArgumentOutOfRangeException(nameof(rhoX));
+        var o = options ?? new SyntheticOptions();
+        var signal = RenderSignal(width, height, new Random(seed), o);
+        var lambda = signal.Select(s => 100 + o.PeakPhotons * Math.Max(0, s)).ToArray();
+        var rng = new Random(unchecked(seed * 31 + 7));
+        var n = new double[width * height];
+        double keepZ = Math.Sqrt(1 - rhoZ * rhoZ), keepX = Math.Sqrt(1 - rhoX * rhoX);
+        var result = new List<Frame>(slices);
+        for (int z = 0; z < slices; z++)
+        {
+            var noisy = new GrayImage(width, height);
+            var clean = new GrayImage(width, height);
+            for (int y = 0; y < height; y++)
+            {
+                double e = 0;
+                for (int x = 0; x < width; x++)
+                {
+                    double w = SampleGaussian(rng);
+                    e = x == 0 ? w : rhoX * e + keepX * w;   // unit variance along the row
+                    int i = y * width + x;
+                    n[i] = z == 0 ? e : rhoZ * n[i] + keepZ * e;
+                    noisy.Pixels[i] = (float)(lambda[i] + Math.Sqrt(lambda[i]) * n[i]);
+                    clean.Pixels[i] = (float)lambda[i];
+                }
+            }
+            result.Add(new Frame(noisy, clean));
+        }
+        return result;
+    }
+
     private static Frame Acquire(double[] signal, int width, int height, Random rng, SyntheticOptions o)
     {
         // Acquisition model per pixel:  ADU = offset + gain · Poisson(λ) + Normal(0, readNoise²),  λ = signal · peakPhotons.

@@ -43,11 +43,16 @@ public static class RoutedNoise2Void
     /// <param name="n2v2UNet">N2V2's U-Net (brick 46, <see cref="NetConfig.N2v2"/>): no residual, no top skip. Single-frame only.</param>
     /// <param name="naf">NAF blocks (brick 49, <see cref="NetConfig.NafUNet"/>) in place of the convolutions. Single-frame only.</param>
     /// <param name="steps">Steps per epoch for this network alone (brick 49's <c>--steps-independent</c>); null: the base config's.</param>
-    public static RoutedRecipe Independent(TrainerConfig baseConfig, int inputFrames = 1, bool n2v2UNet = false, bool naf = false, int? steps = null)
+    /// <param name="alongZ">Brick 55: the 3 input planes are a slice and its neighbours along Z (<see cref="NetConfig.ZContext"/>),
+    /// the residual U-Net; <paramref name="inputFrames"/> must be 3.</param>
+    public static RoutedRecipe Independent(TrainerConfig baseConfig, int inputFrames = 1, bool n2v2UNet = false, bool naf = false, int? steps = null,
+        bool alongZ = false)
     {
         if ((n2v2UNet || naf) && inputFrames != 1) throw new ArgumentException("N2V2's U-Net and NAF blocks are for single frames.", nameof(inputFrames));
+        if (alongZ && inputFrames != 3) throw new ArgumentException("A z-context network takes 3 slices.", nameof(inputFrames));
         if (steps is < 1) throw new ArgumentOutOfRangeException(nameof(steps));
-        var unet = naf ? NetConfig.NafUNet(16, 2) : NetConfig.UNet(16, 2) with { InputFrames = inputFrames };
+        var unet = naf ? NetConfig.NafUNet(16, 2)
+            : alongZ ? NetConfig.ZContext(NetConfig.UNet(16, 2)) : NetConfig.UNet(16, 2) with { InputFrames = inputFrames };
         return new(NoiseKind.Independent, n2v2UNet ? NetConfig.N2v2(unet) : unet,
             baseConfig with
             {
@@ -74,9 +79,14 @@ public static class RoutedNoise2Void
     /// <summary>The network for images with correlated noise (P3's), built on <paramref name="baseConfig"/>'s budget and seed.</summary>
     /// <param name="baseConfig">Budget, batch, patch, learning rate, masking and seed.</param>
     /// <param name="inputFrames">1, or 3 for the spatiotemporal blind spot on a time-lapse (brick 39).</param>
-    public static RoutedRecipe Correlated(TrainerConfig baseConfig, int inputFrames = 1) => new(NoiseKind.Correlated,
-        NetConfig.Default with { InputFrames = inputFrames },
-        baseConfig with { Mode = TrainingMode.Noise2Void }, StructuredMasking.DefaultFootprint);
+    /// <param name="alongZ">Brick 55: the 3 input planes are a slice and its neighbours along Z; <paramref name="inputFrames"/> must be 3.
+    /// The structured blind spots mask the centre slice only, as they mask the centre frame.</param>
+    public static RoutedRecipe Correlated(TrainerConfig baseConfig, int inputFrames = 1, bool alongZ = false)
+    {
+        if (alongZ && inputFrames != 3) throw new ArgumentException("A z-context network takes 3 slices.", nameof(inputFrames));
+        return new(NoiseKind.Correlated, alongZ ? NetConfig.ZContext(NetConfig.Default) : NetConfig.Default with { InputFrames = inputFrames },
+            baseConfig with { Mode = TrainingMode.Noise2Void }, StructuredMasking.DefaultFootprint);
+    }
 
     /// <summary>Splits images by their noise-check verdicts: true → correlated; false or null (too small to judge) → independent.</summary>
     /// <exception cref="ArgumentException">Not one verdict per image.</exception>
@@ -144,21 +154,23 @@ public static class RoutedNoise2Void
     /// <param name="naf">NAF blocks in the independent-image U-Net (brick 49).</param>
     /// <param name="independentSteps">Steps per epoch for the independent-image network alone (brick 49); the correlated one keeps
     /// <paramref name="baseConfig"/>'s.</param>
-    /// <exception cref="ArgumentException">No images.</exception>
+    /// <param name="alongZ">Brick 55: the images are slices with their neighbours along Z (<see cref="Data.Sequences.Volume"/>), so both
+    /// networks are z-context networks (each image is still routed by its centre slice).</param>
+    /// <exception cref="ArgumentException">No images, or z context on images without two neighbours each.</exception>
     public static List<RoutedNetwork> Train(IReadOnlyList<ImagePair> images, TrainerConfig baseConfig, string outPath, string description,
         string? journalPath = null, Action<NoiseKind, EpochReport>? onEpoch = null, string? correlatedPath = null, IReadOnlyList<bool?>? verdicts = null,
         int minimumImages = MinimumImages, Action<string>? onNotice = null, CancellationToken cancellation = default, bool n2v2UNet = false,
-        bool naf = false, int? independentSteps = null)
+        bool naf = false, int? independentSteps = null, bool alongZ = false)
     {
         if (images.Count == 0) throw new ArgumentException("No training images.", nameof(images));
-        int frames = images[0].FrameCount;   // 3 for a time-lapse trained with the spatiotemporal blind spot
+        int frames = images[0].FrameCount;   // 3 for a time-lapse trained with the spatiotemporal blind spot, or a volume along Z
         verdicts ??= StructuredMasking.Diagnose(images);
         var (split, correlatedSplit) = Split(images, verdicts);
         var (independent, correlated, note) = Coherent(split, correlatedSplit, minimumImages);
         if (note is not null) onNotice?.Invoke(note);
         bool mixed = independent.Count > 0 && correlated.Count > 0;
         var trained = new List<RoutedNetwork>();
-        foreach (var (recipe, part) in new[] { (Independent(baseConfig, frames, n2v2UNet, naf, independentSteps), independent), (Correlated(baseConfig, frames), correlated) })
+        foreach (var (recipe, part) in new[] { (Independent(baseConfig, frames, n2v2UNet, naf, independentSteps, alongZ), independent), (Correlated(baseConfig, frames, alongZ), correlated) })
         {
             if (part.Count == 0) continue;
             if (cancellation.IsCancellationRequested && trained.Count > 0) break;   // the first network kept what it had; don't start the second

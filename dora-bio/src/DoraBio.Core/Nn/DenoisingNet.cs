@@ -61,6 +61,19 @@ public enum NetResidualBase
     None,
 }
 
+/// <summary>The stack axis a multi-plane network's neighbouring planes come from (brick 55).</summary>
+public enum NetContextAxis
+{
+    /// <summary>None: a single-plane network.</summary>
+    None = 0,
+
+    /// <summary>Time (bricks 39–40): the same channel and slice one frame away.</summary>
+    T = 1,
+
+    /// <summary>Depth (brick 55, 2.5D): the same channel and frame one slice away.</summary>
+    Z = 2,
+}
+
 /// <summary>
 /// Architecture of the denoiser.
 /// <list type="bullet">
@@ -163,6 +176,22 @@ public sealed record NetConfig(int Features, int[] Dilations)
     public static NetConfig SkipCentre(NetConfig config) =>
         config with { InputFrames = 2, ResidualBase = NetResidualBase.NeighbourMean };
 
+    /// <summary>
+    /// Brick 55 (2.5D): the three input planes are slices z − 1, z, z + 1 of a volume rather than frames t − 1, t, t + 1.
+    /// The arithmetic is a 3-frame network's (<see cref="InputFrames"/> = 3, residual from the centre plane); only which
+    /// planes the network is given changes. Stored in the weights (format 8), so a run always steps along the axis the
+    /// network was trained along, never one guessed from the stack. Plain networks only: the dilated network or the
+    /// residual U-Net, with no FiLM conditioning, N2V2 options or NAF blocks.
+    /// </summary>
+    public bool AlongZ { get; init; }
+
+    /// <summary>The axis the network's neighbouring planes come from: none for a single-plane network, Z for
+    /// <see cref="AlongZ"/>, otherwise T (every multi-frame network before brick 55).</summary>
+    public NetContextAxis ContextAxis => WindowFrames == 1 ? NetContextAxis.None : AlongZ ? NetContextAxis.Z : NetContextAxis.T;
+
+    /// <summary>A 2.5D network (brick 55) on <paramref name="config"/>'s architecture: input slices z − 1, z, z + 1.</summary>
+    public static NetConfig ZContext(NetConfig config) => config with { InputFrames = 3, AlongZ = true };
+
     /// <summary>A U-Net with <paramref name="features"/> channels at full resolution and <paramref name="depth"/> levels below it.</summary>
     /// <remarks>16 features and depth 2 cost about as much compute per pixel as <see cref="Default"/>, with 4.5× the parameters.</remarks>
     public static NetConfig UNet(int features = 16, int depth = 2) =>
@@ -224,6 +253,14 @@ public sealed record NetConfig(int Features, int[] Dilations)
         if (!Enum.IsDefined(Blocks)) throw new ArgumentOutOfRangeException(nameof(Blocks));
         if (IsNaf && (Architecture != NetArchitecture.UNet || InputFrames != 1 || IsConditioned))
             throw new ArgumentException("NAF blocks are for single-frame, unconditioned U-Nets.", nameof(Blocks));
+        if (AlongZ)
+        {
+            if (InputFrames != 3 || SkipsCentre)
+                throw new ArgumentException("A z-context network takes 3 slices, each with its neighbours z ± 1 (skip-centre is for time-lapses).", nameof(AlongZ));
+            if (IsConditioned || PredictsSignal || !TopSkip || IsNaf)
+                throw new ArgumentException("A z-context network is the dilated network or the residual U-Net, plain: FiLM conditioning, " +
+                    "N2V2's options and NAF blocks are for single planes.", nameof(AlongZ));
+        }
         if (Architecture == NetArchitecture.UNet)
         {
             if (Depth is < 1 or > 4) throw new ArgumentOutOfRangeException(nameof(Depth), "U-Net depth must be 1 to 4.");
@@ -243,11 +280,13 @@ public sealed record NetConfig(int Features, int[] Dilations)
           $"{LayerCount} conv layers, receptive field up to {2 * ReceptiveRadius + 1}px"
         : $"{LayerCount} conv layers × {Features} features, dilations [{string.Join(",", Dilations)}], receptive field {2 * ReceptiveRadius + 1}px")
         + (IsConditioned ? ", noise-conditioned (FiLM)" : "")
-        + (SkipsCentre ? ", skip-centre (input t−1, t+1; base: their mean)" : InputFrames > 1 ? $", {InputFrames} input frames" : "")
+        + (SkipsCentre ? ", skip-centre (input t−1, t+1; base: their mean)" : AlongZ ? $", {InputFrames} input slices along Z"
+            : InputFrames > 1 ? $", {InputFrames} input frames" : "")
         + (PredictsSignal ? ", no residual (predicts the signal)" : "")
         + (TopSkip ? "" : ", no top skip");
 
-    /// <summary>Equal when the architecture, feature count, depth, conditioning, input frames, residual base, top skip and every dilation match.</summary>
+    /// <summary>Equal when the architecture, feature count, depth, conditioning, input frames, context axis, residual base, top
+    /// skip, blocks and every dilation match.</summary>
     /// <remarks>
     /// Records compare array members by reference, which would make two identical configs unequal.
     /// Weight loading and <see cref="DenoisingNet.CopyParametersFrom"/> rely on content equality.
@@ -255,7 +294,7 @@ public sealed record NetConfig(int Features, int[] Dilations)
     public bool Equals(NetConfig? other) =>
         other is not null && Architecture == other.Architecture && Features == other.Features && Depth == other.Depth
         && Conditioning == other.Conditioning && InputFrames == other.InputFrames && ResidualBase == other.ResidualBase
-        && TopSkip == other.TopSkip && Blocks == other.Blocks && Dilations.AsSpan().SequenceEqual(other.Dilations);
+        && TopSkip == other.TopSkip && Blocks == other.Blocks && AlongZ == other.AlongZ && Dilations.AsSpan().SequenceEqual(other.Dilations);
 
     /// <summary>Content-based hash, consistent with <see cref="Equals(NetConfig?)"/>.</summary>
     public override int GetHashCode()
@@ -269,6 +308,7 @@ public sealed record NetConfig(int Features, int[] Dilations)
         hash.Add(ResidualBase);
         hash.Add(TopSkip);
         hash.Add(Blocks);
+        hash.Add(AlongZ);
         foreach (int d in Dilations) hash.Add(d);
         return hash.ToHashCode();
     }

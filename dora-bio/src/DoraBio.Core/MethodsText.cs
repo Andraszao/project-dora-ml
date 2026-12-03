@@ -69,6 +69,9 @@ public sealed record MethodsFacts
     /// <summary>Whether the networks were applied to variance-stabilized intensities.</summary>
     public bool Vst { get; init; }
 
+    /// <summary>A z-context network's blind z check on the input (brick 55), or null when it couldn't judge or the network isn't one.</summary>
+    public AxialEstimate? Axial { get; init; }
+
     /// <summary>The facts of a report's run; the two hashes are the ones the report itself states.</summary>
     /// <param name="d">The report's data.</param>
     /// <param name="inputSha256">The input file's SHA-256.</param>
@@ -83,7 +86,7 @@ public sealed record MethodsFacts
             OutputName = Path.GetFileName(d.Output), OutputSha256 = outputSha256,
             Planes = d.Planes, Width = d.Size.Width, Height = d.Size.Height, Layout = d.Layout.ToString(),
             WindowAxis = d.WindowAxis, Networks = networks, Routing = d.CorrelatedModel is null ? null : d.Routing,
-            TileCore = d.TileCore, Vst = d.Vst,
+            TileCore = d.TileCore, Vst = d.Vst, Axial = d.Axial,
         };
     }
 }
@@ -148,6 +151,21 @@ public static class MethodsText
         }
 
         var used = f.Networks[f.Routing?.Correlated == true ? 1 : 0].Config;
+        if (used.ContextAxis == NetContextAxis.Z)
+        {
+            // Brick 55: the input's blind z check, flagged above its threshold (the output is still the chosen network's).
+            if (f.Axial is { } a)
+            {
+                s.Append(string.Create(ci, $" DORA's blind z check measured a correlation of {a.Rho:0.00} between the input's noise in neighbouring slices " +
+                                           $"at the same pixel, on {a.SlicePairs} pairs of neighbouring slices"));
+                string threshold = AxialNoise.Threshold.ToString("0.00", ci);
+                s.Append(a.Flagged
+                    ? $", above its {threshold} threshold: a z-context network sees part of the noise its blind spot hides in the " +
+                      "neighbouring slices, so Noise2Void may keep it. The output is still this network's."
+                    : $" (at or below its {threshold} threshold).");
+            }
+            else s.Append(" DORA's blind z check could not judge the input's noise between slices.");
+        }
         int align = used.TileAlignment, core = RoundUp(f.TileCore, align), margin = RoundUp(used.ReceptiveRadius, align);
         string why = align == 1 ? "the receptive radius of the network used"
             : string.Create(ci, $"the receptive radius of the network used, rounded up to a multiple of {align}");
@@ -161,6 +179,10 @@ public static class MethodsText
     private static string ModePhrase(MethodsFacts f)
     {
         var used = f.Networks[f.Routing?.Correlated == true ? 1 : 0].Config;
+        // A z-context network (brick 55): the axis is read from its stored configuration, never from the run.
+        if (used.ContextAxis == NetContextAxis.Z)
+            return string.Create(CultureInfo.InvariantCulture, $"with a {used.WindowFrames}-slice window along Z (each slice with its neighbours)") +
+                   (f.WindowAxis == 'I' ? ", the input's unlabelled planes taken as slices along Z" : "");
         if (f.WindowAxis is not { } axis || used.WindowFrames == 1) return "one plane at a time";
         return used.SkipsCentre
             ? $"from each plane's two neighbours along {axis} (skip-centre: the plane itself is not a network input)"

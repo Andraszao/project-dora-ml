@@ -111,8 +111,14 @@ public sealed record TrainRequest
     /// <summary>n2v, supervised, n2n or skip-centre; null decides from the data (supervised when every image has a clean target).</summary>
     public string? Mode { get; init; }
 
-    /// <summary>Input frames (3: the spatiotemporal blind spot).</summary>
+    /// <summary>Input frames (3: the spatiotemporal blind spot, or with <see cref="Along"/> "z" a slice and its neighbours).</summary>
     public int? Frames { get; init; }
+
+    /// <summary>
+    /// The axis <see cref="Frames"/> = 3 steps along (brick 55): "t" (a time-lapse, the default) or "z" (a volume: each slice
+    /// with its neighbours z ± 1, a z-context network stored as weights format 8).
+    /// </summary>
+    public string? Along { get; init; }
 
     /// <summary>Train on these frames of a time-lapse only.</summary>
     public FrameRange? FrameRange { get; init; }

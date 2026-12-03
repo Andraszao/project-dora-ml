@@ -63,6 +63,12 @@ public sealed record DenoiseReportData
     /// <summary>The axis a multi-frame model took its neighbours along (brick 53), or null for single-frame denoising.</summary>
     public char? WindowAxis { get; init; }
 
+    /// <summary>
+    /// A z-context model's blind z check on the input (brick 55: <see cref="AxialNoise.Blind(ImageStack, char)"/>), or null
+    /// (another model, or the check couldn't judge the volume, which the notices then say).
+    /// </summary>
+    public AxialEstimate? Axial { get; init; }
+
     /// <summary>Planes denoised.</summary>
     public required int Planes { get; init; }
 
@@ -181,6 +187,11 @@ public static class DenoiseReport
         Row("Planes and axes", E(d.Layout.ToString()) + $" ({E(SourceName(d.Layout.Source))}" +
                                (d.DeclaredAxes is { } a ? $"; declared --axes {E(a)}" : "") + ")");
         Row("Pixel size", d.PixelSize is { } size ? E(size) : "not recorded");
+        if (d.Model.Net.Config.AlongZ)
+            Row("Noise one slice apart", d.Axial is { } ax
+                ? string.Create(ci, $"correlation {ax.Rho:0.00} at the same pixel (blind z check on {ax.SlicePairs} pairs of neighbouring slices; " +
+                                    $"above {AxialNoise.Threshold:0.00} flags the volume)") + (ax.Flagged ? ": <strong>flagged</strong>, see the warning above" : "")
+                : "the blind z check could not judge this volume");
         html.Append("</table>\n<h2>Output</h2>\n<table>\n");
         Row("Denoised", $"<code>{E(Path.GetFullPath(d.Output))}</code>, float32 in the input's intensity units");
         Row("SHA-256", $"<code>{outputSha}</code>");
