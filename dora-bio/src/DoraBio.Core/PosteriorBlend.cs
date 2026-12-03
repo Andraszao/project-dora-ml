@@ -3,7 +3,7 @@ using DoraBio.Core.Data;
 
 namespace DoraBio.Core;
 
-/// <summary>Where the posterior blend takes the noise variance from (Q3, pre-registered in PATHWAY.md).</summary>
+/// <summary>Where the posterior blend takes the noise variance from (Q3 and Q3b, pre-registered in PATHWAY.md).</summary>
 public enum BlendNoise
 {
     /// <summary>N1: <see cref="NoiseCalibration"/>'s model of the input frame, evaluated at the output, per pixel.</summary>
@@ -11,6 +11,12 @@ public enum BlendNoise
 
     /// <summary>N2: the frame's global Immerkær σ² (<see cref="Metrics.EstimateNoiseSigma"/>) on the normalized frame.</summary>
     Immerkaer,
+
+    /// <summary>N3 (Q3b): N2 divided by the share of correlated noise Immerkær sees (<see cref="CorrelatedNoise"/>), one value per frame.</summary>
+    CorrelatedImmerkaer,
+
+    /// <summary>N4 (Q3b): N1's per-pixel shape, rescaled so its mean over the frame equals N3.</summary>
+    CalibrationAtN3,
 }
 
 /// <summary>One of Q3's pre-registered arms: a noise source, the residual window and the optional 3 × 3 smoothing.</summary>
@@ -28,16 +34,36 @@ public sealed record BlendArm(BlendNoise Noise, int Window, bool Smooth)
         new(BlendNoise.Immerkaer, 9, false), new(BlendNoise.Immerkaer, 9, true),
     ];
 
-    /// <summary>"N1,k5,plain", "N2,k9,smooth": the name the logs print and <see cref="Parse"/> reads back.</summary>
-    public override string ToString() =>
-        string.Create(CultureInfo.InvariantCulture, $"{(Noise == BlendNoise.Calibration ? "N1" : "N2")},k{Window},{(Smooth ? "smooth" : "plain")}");
+    /// <summary>
+    /// Q3b's two arms (row 54): Q3's validation choice (k = 9, one edge-aware pass) with N3 or N4 in place of its noise
+    /// source, so a difference between them and Q3's choice is the estimator's.
+    /// </summary>
+    public static IReadOnlyList<BlendArm> Q3b { get; } =
+    [
+        new(BlendNoise.CorrelatedImmerkaer, 9, true), new(BlendNoise.CalibrationAtN3, 9, true),
+    ];
 
-    /// <summary>Reads an arm's name (<see cref="ToString"/>).</summary>
+    /// <summary>"N1,k5,plain", "N2,k9,smooth", "N3,k9,smooth": the name the logs print and <see cref="Parse"/> reads back.</summary>
+    public override string ToString() =>
+        string.Create(CultureInfo.InvariantCulture, $"{Label(Noise)},k{Window},{(Smooth ? "smooth" : "plain")}");
+
+    /// <summary>The noise source's short name: N1, N2, N3 or N4.</summary>
+    /// <param name="noise">The source.</param>
+    public static string Label(BlendNoise noise) => noise switch
+    {
+        BlendNoise.Calibration => "N1",
+        BlendNoise.Immerkaer => "N2",
+        BlendNoise.CorrelatedImmerkaer => "N3",
+        BlendNoise.CalibrationAtN3 => "N4",
+        _ => throw new ArgumentOutOfRangeException(nameof(noise)),
+    };
+
+    /// <summary>Reads an arm's name (<see cref="ToString"/>): one of Q3's eight or Q3b's two.</summary>
     /// <param name="name">For example "N2,k9,smooth".</param>
-    /// <exception cref="ArgumentException">Not one of the eight arms.</exception>
+    /// <exception cref="ArgumentException">Not one of the pre-registered arms.</exception>
     public static BlendArm Parse(string name) =>
-        All.FirstOrDefault(a => a.ToString() == name.Trim()) ?? throw new ArgumentException(
-            $"'{name}' is not one of Q3's arms: {string.Join(", ", All)}.", nameof(name));
+        All.Concat(Q3b).FirstOrDefault(a => a.ToString() == name.Trim()) ?? throw new ArgumentException(
+            $"'{name}' is not one of Q3's or Q3b's arms: {string.Join(", ", All.Concat(Q3b))}.", nameof(name));
 }
 
 /// <summary>A blended frame.</summary>
@@ -71,17 +97,36 @@ public static class PosteriorBlend
     /// <summary>
     /// σ²_n per pixel in normalized units. N1: NoiseCalibration fits variance = gain · intensity + intercept on the input in
     /// its original units, which is evaluated at the output in those units, ŷ_orig = ŷ · Scale + Low, and divided by Scale²;
-    /// N2: the global σ̂² of the normalized input. Both are floored at <see cref="NoiseFloor"/>.
+    /// N2: the global σ̂² of the normalized input; N3 (Q3b): <see cref="CorrelatedVariance"/>, N2 divided by the share of
+    /// correlated noise Immerkær sees; N4 (Q3b): N1's field times one factor, so its mean over the frame is N3's value.
+    /// N1, N2 and N3 are floored at <see cref="NoiseFloor"/>; N4 is N1's floored field times a positive factor, so it stays
+    /// positive, and its frame mean equals N3 to float rounding.
     /// </summary>
     /// <param name="raw">The input frame in its original units.</param>
     /// <param name="map">Its normalization (the one the network saw).</param>
     /// <param name="xNorm">The input, normalized by <paramref name="map"/>.</param>
     /// <param name="yNorm">The network's output, in the same normalized units.</param>
-    /// <param name="source">N1 or N2.</param>
-    /// <exception cref="ArgumentException">N1 and the calibration can't fit this frame (too few usable tiles).</exception>
+    /// <param name="source">N1, N2, N3 or N4.</param>
+    /// <exception cref="ArgumentException">N1 or N4, and the calibration can't fit this frame (too few usable tiles).</exception>
     public static float[] NoiseVariance(GrayImage raw, IntensityMap map, GrayImage xNorm, GrayImage yNorm, BlendNoise source)
     {
         var v = new float[xNorm.Length];
+        if (source == BlendNoise.CorrelatedImmerkaer)
+        {
+            Array.Fill(v, (float)CorrelatedVariance(xNorm));
+            return v;
+        }
+        if (source == BlendNoise.CalibrationAtN3)
+        {
+            // N1's shape at N3's level: one factor for the whole frame, so brightness still sets the relative noise.
+            var shape = NoiseVariance(raw, map, xNorm, yNorm, BlendNoise.Calibration);
+            double mean = 0;
+            foreach (float s in shape) mean += s;
+            mean /= shape.Length;
+            double factor = CorrelatedVariance(xNorm) / mean;
+            for (int i = 0; i < v.Length; i++) v[i] = (float)(shape[i] * factor);
+            return v;
+        }
         if (source == BlendNoise.Calibration)
         {
             var model = NoiseCalibration.Estimate(raw);
@@ -99,6 +144,13 @@ public static class PosteriorBlend
         }
         return v;
     }
+
+    /// <summary>
+    /// N3's σ²_n for a normalized frame (<see cref="CorrelatedNoise.Estimate"/>), floored at <see cref="NoiseFloor"/>: the
+    /// frame-level value N3 blends with, N4 is scaled to and Q3b's guard compares with the measured variance.
+    /// </summary>
+    /// <param name="xNorm">The input, normalized by its own percentiles.</param>
+    public static double CorrelatedVariance(GrayImage xNorm) => Math.Max(NoiseFloor, CorrelatedNoise.Estimate(xNorm).Variance);
 
     /// <summary>Blends one frame: normalizes the input by its own percentiles, measures σ²_n and applies the arm.</summary>
     /// <param name="raw">The input frame in its original units.</param>

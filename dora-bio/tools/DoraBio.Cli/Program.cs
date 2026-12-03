@@ -166,9 +166,16 @@ public static class Program
                    trust map's threshold. ({level} becomes avg2..avg16; a .correlated.bin beside it joins as the pair.)
                    With --noise-readout instead (post hoc, the Q3b note): the noise variance against FMD's truth and
                    N1's and N2's estimates of it, per level, modality and the network the routed default picks.
+          blend-eval --root data/fmd --validation-seed 2026 --noise-guard
+                   Q3b's estimator guard (gate 54, pre-registered; no model): N3's noise SD against FMD's truth per level,
+                   modality and the noise check's network; the band at raw and avg2, the per-modality means, the verdict.
           blend-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own-pattern P]
                    --arm N2,k9,smooth --tau T
                    The chosen arm on one test_mix level: bars 1 and 2 per path, networks and modalities, the trust map.
+          blend-eval --q3b ... (as above, --default and --own-pattern naming A2' and A4', today's default retrained)
+                   Q3b (gate 54, pre-registered): its two arms (N3,k9,smooth and N4,k9,smooth). With --validation-seed: the
+                   selection, tau and the diagnostic warning's tau'; with --level --arm --tau --warning-tau: one test_mix
+                   level, plus brightness, the warning's counts and N3's noise SD against the measured, all reported only.
           seed-bootstrap --set NAME --dora S1.tsv,S2.tsv,S3.tsv --n2v ... --n2v2 ...
                    The three-seed scoreboard's reading for one set (brick 44, pre-registered): per-image scores from
                    fmd-eval/ext-eval --scores, one file per seed; DORA against the better CAREamics variant, the two-level
@@ -901,23 +908,42 @@ public static class Program
     /// <c>blend-eval</c> (Q3, gate 45): <see cref="BlendBenchmark"/> on part A's four paths, built exactly as
     /// <c>harm-eval</c> builds them. With <c>--validation-seed</c>, every level of FMD's validation plan and the selection;
     /// with <c>--level</c>, <c>--arm</c> and <c>--tau</c>, one test_mix level with the chosen arm. The output is recorded
-    /// verbatim in docs/RESULTS.md and re-checked by gate 45.
+    /// verbatim in docs/RESULTS.md and re-checked by gate 45. With <c>--q3b</c> (row 54, gate 54) the same with Q3b's two arms
+    /// and A2′/A4′; <c>--noise-guard</c> is Q3b's model-free estimator guard.
     /// </summary>
     private static int BlendEvalCommand(Options o)
     {
         string root = o.Required("root");
+        if (o.Has("noise-guard"))
+        {
+            // Q3b's estimator guard: model-free (N3 reads the input alone, N4's frame mean is N3's), so it runs before any
+            // path is trained. Validation only; never test_mix.
+            if (!o.Has("validation-seed")) throw new ArgumentException("--noise-guard reads FMD's validation plan: give --validation-seed.");
+            int guardSeed = o.Int("validation-seed", 0);
+            var frames = new List<GuardFrame>();
+            foreach (string l in FmdDataset.Levels)
+                foreach (var pair in FmdBenchmark.ValidationPlan(root, guardSeed, [l]))
+                    frames.Add(NoiseEstimatorGuard.Measure(l, FmdBenchmark.ModalityOf(pair.GroupId.Split('/')[0]),
+                        ImageLoader.Load(pair.NoisyPath), ImageLoader.Load(pair.CleanPath)));
+            foreach (string line in NoiseEstimatorGuard.Describe(guardSeed, frames, out _)) Console.WriteLine(line);
+            return 0;
+        }
         var routed = LoadPair(o.Required("default"));
         byte[] bundledBytes = File.ReadAllBytes(o.Required("bundled"));
         var bundled = new FrameDenoiser(WeightsFile.Load(bundledBytes).Net);
         int adaptSteps = o.Int("adapt-steps", 20);
         if (adaptSteps < 1) throw new ArgumentException("--adapt-steps must be at least 1.");
         string? ownPattern = o.StringOrNull("own-pattern");
+        // Q3b (row 54): its two arms, and A2 and A4 retrained on today's default (A2′, A4′: --default and --own-pattern name them).
+        bool q3b = o.Has("q3b");
+        var armSet = q3b ? BlendArm.Q3b : BlendArm.All;
+        string prime = q3b ? "′" : "";
         List<BlendPath> PathsFor(string level)
         {
             var paths = new List<BlendPath>
             {
                 new("A1 bundled", raw => bundled.Denoise(raw), Routed: false),
-                new("A2 default (raw)", raw => routed.Denoise(raw), Routed: true),
+                new($"A2{prime} default (raw)", raw => routed.Denoise(raw), Routed: true),
                 new("A3 adapt (app)", raw =>
                 {
                     // As harm-eval's A3: one click of the app's Adapt to sample on this image, from a fresh bundled model.
@@ -934,12 +960,13 @@ public static class Program
                 string own = ownPattern.Replace("{level}", level, StringComparison.Ordinal);
                 string correlated = Path.ChangeExtension(own, null) + ".correlated.bin";
                 var ownPair = LoadPair(File.Exists(correlated) ? own + "+" + correlated : own);
-                paths.Add(new BlendPath($"A4 default ({level})", raw => ownPair.Denoise(raw), Routed: true));
+                paths.Add(new BlendPath($"A4{prime} default ({level})", raw => ownPair.Denoise(raw), Routed: true));
             }
             return paths;
         }
         if (o.Has("validation-seed") && o.Has("noise-readout"))
         {
+            if (q3b) throw new ArgumentException("--noise-readout is Q3's post-hoc readout; Q3b's is --noise-guard.");
             // Post hoc, after Q3's verdict (the Q3b note): the noise variance against FMD's truth and N1's and N2's estimates.
             int seed = o.Int("validation-seed", 0);
             var rows = new List<(string, string, double, double, double, string)>();
@@ -956,16 +983,30 @@ public static class Program
         if (o.Has("validation-seed"))
         {
             int seed = o.Int("validation-seed", 0);
-            var perLevel = FmdDataset.Levels.Select(l => (l, BlendBenchmark.Evaluate(FmdBenchmark.ValidationPlan(root, seed, [l]), PathsFor(l)))).ToList();
-            foreach (string line in BlendBenchmark.DescribeValidation(seed, perLevel, out _, out _)) Console.WriteLine(line);
+            var perLevel = FmdDataset.Levels.Select(l => (l, BlendBenchmark.Evaluate(FmdBenchmark.ValidationPlan(root, seed, [l]), PathsFor(l), armSet))).ToList();
+            var described = q3b ? BlendBenchmark.DescribeValidationQ3b(seed, perLevel, out _, out _, out _) : BlendBenchmark.DescribeValidation(seed, perLevel, out _, out _);
+            foreach (string line in described) Console.WriteLine(line);
             return 0;
         }
         string level = o.Required("level");
-        int arm = BlendArm.All.ToList().IndexOf(BlendArm.Parse(o.Required("arm")));
+        var parsed = BlendArm.Parse(o.Required("arm"));
+        int arm = armSet.ToList().IndexOf(parsed);
+        if (arm < 0) throw new ArgumentException($"--arm {parsed} isn't one of this pass's arms ({string.Join(", ", armSet)}).");
         double tau = o.Double("tau", double.NaN);
         if (double.IsNaN(tau)) throw new ArgumentException("--tau is the threshold validation chose.");
-        var entries = BlendBenchmark.Evaluate(FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level), PathsFor(level));
-        foreach (string line in BlendBenchmark.DescribeTest(level, entries, arm, tau)) Console.WriteLine(line);
+        double warningTau = o.Double("warning-tau", double.NaN);
+        if (q3b && double.IsNaN(warningTau)) throw new ArgumentException("--warning-tau is the diagnostic's threshold validation chose (tau').");
+        if (!q3b && o.Has("warning-tau")) throw new ArgumentException("--warning-tau is Q3b's diagnostic: give --q3b.");
+        var plan = FmdDataset.PlanTestMix(Path.Combine(root, "test_mix"), level);
+        var entries = BlendBenchmark.Evaluate(plan, PathsFor(level), armSet);
+        if (!q3b)
+        {
+            foreach (string line in BlendBenchmark.DescribeTest(level, entries, arm, tau)) Console.WriteLine(line);
+            return 0;
+        }
+        var noise = plan.Select(p => NoiseEstimatorGuard.Measure(level, FmdBenchmark.ModalityOf(p.GroupId.Split('/')[0]),
+            ImageLoader.Load(p.NoisyPath), ImageLoader.Load(p.CleanPath))).ToList();
+        foreach (string line in BlendBenchmark.DescribeTestQ3b(level, entries, arm, tau, warningTau, noise)) Console.WriteLine(line);
         return 0;
     }
 
@@ -1705,11 +1746,11 @@ public static class Program
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-readout", "noise-threshold",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-readout", "noise-threshold",
         "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
-        "precise", "precision-target", "predictions", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "precise", "precision-target", "predictions", "q3b", "quick", "reference", "replacement", "report", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
-        "validation-range", "validation-seed", "vst", "weights", "weights-clean", "weights-correlated", "width",
+        "validation-range", "validation-seed", "vst", "warning-tau", "weights", "weights-clean", "weights-correlated", "width",
         };
 
         /// <summary>Throws if an option isn't one any command reads, naming the closest known one.</summary>
