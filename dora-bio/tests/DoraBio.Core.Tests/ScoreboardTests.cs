@@ -17,7 +17,7 @@ public class ScoreboardTests
     public void DerivedSetsComeFromDownloadableStackSetsAndAreFoundByName()
     {
         // The scoreboard's two, then brick 44's sealed exam set.
-        Assert.Equal(["mdc25-tribolium-2d", "biosr-ccps-2d", "biosr-microtubules-2d"], ExtDatasets.Derived.Select(d => d.Name));
+        Assert.Equal(["mdc25-tribolium-2d", "mdc25-planaria-2d", "biosr-ccps-2d", "biosr-microtubules-2d"], ExtDatasets.Derived.Select(d => d.Name));
         foreach (var d in ExtDatasets.Derived)
         {
             Assert.Contains(d.Source, ExtStacks.All.Select(s => s.Name));
@@ -71,6 +71,22 @@ public class ScoreboardTests
         Assert.Equal(Enumerable.Range(1, 2000), train.Select(p => int.Parse(Path.GetFileNameWithoutExtension(p.Noisy))));
         Assert.Equal(Enumerable.Range(15251, 250), test.Select(p => int.Parse(Path.GetFileNameWithoutExtension(p.Noisy))));
         Assert.Equal("00042__", ExtDerived.StemOf("mdc25-tribolium-2d", patches[41]));
+
+        // Planaria (brick 55): the kept subset, numbered without zero padding and planned in ordinal path order, split by
+        // the numbers read as integers.
+        var planaria = ExtStacks.Get("mdc25-planaria");
+        var kept = Enumerable.Range(1, 2000).Concat(Enumerable.Range(17651, 250))
+            .Select(i => new StackPair($"/d/mdc25-planaria/small_crops/noisy/{i}.tif", $"/d/mdc25-planaria/small_crops/gt/{i}.tif", planaria.Groups[0]))
+            .OrderBy(p => p.Noisy, StringComparer.Ordinal).ToList();
+        Assert.Equal("/d/mdc25-planaria/small_crops/noisy/1.tif", kept[0].Noisy);
+        Assert.Equal("/d/mdc25-planaria/small_crops/noisy/10.tif", kept[1].Noisy);   // ordinal order interleaves them
+        (train, test) = ExtDerived.Select("mdc25-planaria-2d", kept);
+        Assert.Equal(Enumerable.Range(1, 2000), train.Select(ExtDerived.PatchOf));
+        Assert.Equal(Enumerable.Range(17651, 250), test.Select(ExtDerived.PatchOf));
+        Assert.Equal("1234__", ExtDerived.StemOf("mdc25-planaria-2d", train[1233]));
+        Assert.Equal((2250, 2250L * 16), (planaria.Groups.Single().Files, planaria.Groups.Single().Planes));
+        Assert.Equal((32000, 4000), (ExtDatasets.Get("mdc25-planaria-2d").TrainCount, ExtDatasets.Get("mdc25-planaria-2d").TestCount));
+        Assert.Throws<FormatException>(() => ExtDerived.PatchOf(new StackPair("/d/small_crops/noisy/+12.tif", null, planaria.Groups[0])));
 
         var biosr = ExtStacks.Get("biosr-ccps");
         var cells = (from c in Enumerable.Range(1, 48) from l in Enumerable.Range(1, 8)

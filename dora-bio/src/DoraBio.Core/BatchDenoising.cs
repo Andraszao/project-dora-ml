@@ -34,8 +34,9 @@ public sealed class FrameDenoiser
     {
         (Net, CorrelatedNet, Stabilize, TileCore) = (net, correlatedNet, stabilize, tileCore);
         if (correlatedNet is not null && (correlatedNet.Config.InputFrames != net.Config.InputFrames
-            || correlatedNet.Config.SkipsCentre != net.Config.SkipsCentre))   // whether either predicts the signal doesn't matter (brick 46)
-            throw new ArgumentException("Both models of a routed pair must take the same frames.");
+            || correlatedNet.Config.SkipsCentre != net.Config.SkipsCentre
+            || correlatedNet.Config.ContextAxis != net.Config.ContextAxis))   // whether either predicts the signal doesn't matter (brick 46)
+            throw new ArgumentException("Both models of a routed pair must take the same frames along the same axis.");
         if (stabilize && net.Config.WindowFrames > 1)
             throw new ArgumentException("Variance stabilization works with single-frame models only.");
         _pool = new WorkspacePool(net);
@@ -101,7 +102,9 @@ public sealed class FrameDenoiser
                 ? "This model denoises single frames; it takes no neighbouring frames."
                 : Net.Config.SkipsCentre
                     ? "This skip-centre model denoises a frame from its two neighbours: denoise a time-lapse stack, so each frame comes with them."
-                    : $"This model takes {Net.Config.InputFrames} frames: denoise a time-lapse stack, so each frame comes with its neighbours.");
+                    : Net.Config.AlongZ
+                        ? $"This model takes {Net.Config.InputFrames} slices along Z: denoise a volume, so each slice comes with its neighbours."
+                        : $"This model takes {Net.Config.InputFrames} frames: denoise a time-lapse stack, so each frame comes with its neighbours.");
         var map = Normalization.FromPercentiles(raw.Pixels);
         var input = Normalization.Apply(raw, map);
         bool routeCorrelated = CorrelatedNet is not null && (correlated ?? LooksCorrelated(raw));
@@ -201,21 +204,40 @@ public static class BatchDenoising
     /// <param name="Correlated">The routing decision (null without a second model).</param>
     /// <param name="Flagged">Sampled planes whose noise check said correlated.</param>
     /// <param name="Sampled">Planes the noise check sampled (0 without a second model).</param>
-    /// <param name="Time">The time axis, for a multi-frame model; null for a single-frame one.</param>
-    internal sealed record StackPlan(bool? Correlated, int Flagged, int Sampled, TimeAxisChoice? Time);
+    /// <param name="Time">The axis a multi-plane model steps along (T, Z, or I for unlabelled planes); null for a single-frame one.</param>
+    /// <param name="Axial">A z-context model's blind z noise check on this stack (brick 55); null otherwise, or when the
+    /// slices are too small to judge.</param>
+    internal sealed record StackPlan(bool? Correlated, int Flagged, int Sampled, TimeAxisChoice? Time, AxialEstimate? Axial = null);
 
     /// <summary>Makes <paramref name="input"/>'s <see cref="StackPlan"/>, raising its notices.</summary>
-    /// <exception cref="ArgumentException">A multi-frame model on a stack without a time axis.</exception>
+    /// <remarks>
+    /// A z-context model (brick 55) steps along Z, and its stack gets the blind z noise check once: a volume whose
+    /// |ρ̂_z| exceeds <see cref="AxialNoise.Threshold"/> is flagged in plain words (a notice, the report and the Methods
+    /// paragraph), never switched to another model: the file holds no per-slice network, and swapping models silently
+    /// would change an output nobody asked to change.
+    /// </remarks>
+    /// <exception cref="ArgumentException">A multi-frame model on a stack without its axis (or a single plane).</exception>
     internal static StackPlan Plan(FrameDenoiser denoiser, ImageStack input, Action<string>? onNotice)
     {
         TimeAxisChoice? time = null;
-        if (denoiser.Net.Config.WindowFrames > 1)
+        AxialEstimate? axial = null;
+        var config = denoiser.Net.Config;
+        if (config.WindowFrames > 1)
         {
-            time = TimeAxis.Resolve(input.Layout);
+            time = TimeAxis.Resolve(input.Layout, config.ContextAxis);
             if (time.Notice is { } notice) onNotice?.Invoke(notice);
+            if (config.AlongZ)
+            {
+                try
+                {
+                    axial = AxialNoise.Blind(input, time.Axis);
+                    if (axial.Flagged) onNotice?.Invoke($"warning: {AxialNoise.Warning(axial)}");
+                }
+                catch (ArgumentException e) { onNotice?.Invoke($"the z noise check could not judge this volume ({e.Message.TrimEnd('.')})"); }
+            }
         }
         var (correlated, flagged, sampled) = StackVerdict(denoiser, input, onNotice);
-        return new StackPlan(correlated, flagged, sampled, time);
+        return new StackPlan(correlated, flagged, sampled, time, axial);
     }
 
     private static int DenoisePlanned(FrameDenoiser denoiser, ImageStack input, TiffStackWriter output, TiffStackWriter? baseline,
@@ -248,16 +270,29 @@ public static class BatchDenoising
     /// </summary>
     private static (bool? Correlated, int Flagged, int Sampled) StackVerdict(FrameDenoiser denoiser, ImageStack input, Action<string>? onNotice)
     {
+        var verdict = Verdict(denoiser, input.PlaneCount, input.ReadPlane);
+        if (verdict.Correlated is { } correlated && input.PlaneCount > 1)
+            onNotice?.Invoke($"noise check on {verdict.Sampled} of {input.PlaneCount} planes: {verdict.Flagged} look correlated, so every plane uses the " +
+                             (correlated ? "correlated-noise model" : "main model"));
+        return verdict;
+    }
+
+    /// <summary>
+    /// The routing decision for a stack of <paramref name="planeCount"/> planes (brick 41's rule, used by every stack run and
+    /// by brick 56's scoring of 3D patches): the noise check on up to <see cref="RoutingSamples"/> evenly spread planes, the
+    /// majority wins, a tie stays with the main model. Null without a second model.
+    /// </summary>
+    /// <param name="denoiser">The model or routed pair.</param>
+    /// <param name="planeCount">The number of planes.</param>
+    /// <param name="readPlane">Reads plane i in raw units.</param>
+    public static (bool? Correlated, int Flagged, int Sampled) Verdict(FrameDenoiser denoiser, int planeCount, Func<int, GrayImage> readPlane)
+    {
         if (denoiser.CorrelatedNet is null) return (null, 0, 0);
-        int n = input.PlaneCount, samples = Math.Min(RoutingSamples, n);
+        int n = planeCount, samples = Math.Min(RoutingSamples, n);
         int flagged = 0;
         for (int k = 0; k < samples; k++)
-            if (FrameDenoiser.LooksCorrelated(input.ReadPlane(samples == 1 ? 0 : (int)((long)k * (n - 1) / (samples - 1))))) flagged++;
-        bool correlated = 2 * flagged > samples;
-        if (n > 1)
-            onNotice?.Invoke($"noise check on {samples} of {n} planes: {flagged} look correlated, so every plane uses the " +
-                             (correlated ? "correlated-noise model" : "main model"));
-        return (correlated, flagged, samples);
+            if (FrameDenoiser.LooksCorrelated(readPlane(samples == 1 ? 0 : (int)((long)k * (n - 1) / (samples - 1))))) flagged++;
+        return (2 * flagged > samples, flagged, samples);
     }
 
     /// <summary>Page garbage allowed to build up between the full collections <c>DenoiseStack</c> requests.</summary>
@@ -283,16 +318,25 @@ public static class BatchDenoising
     /// (planes are random access), so nothing beyond the plane and its two neighbours is held, whatever the number of
     /// channels or slices between consecutive frames (rule 14). A skip-centre model (brick 40) uses the same neighbours; only
     /// its input leaves the plane itself out.
+    /// <para>A z-context model (brick 55) reads through a <see cref="PlaneWindow"/> of 3 planes instead: in a plain volume
+    /// each slice is read once, slices z − 1, z and z + 1 are resident while slice z is denoised, z is written once z + 1
+    /// is read, and z − 2 is dropped (collectable) when z + 1 comes in, so memory stays flat in the number of slices. In a
+    /// hyperstack, where a slice's neighbours are further apart in storage order, a neighbour that has left the window is
+    /// read again, as time-lapses do; the result is the same either way. The T path is unchanged.</para>
     /// </summary>
     private static int DenoiseWindowed(FrameDenoiser denoiser, ImageStack input, TiffStackWriter output, TiffStackWriter? baseline,
         PageDone? onPage, TimeAxisChoice time, CancellationToken cancellation, bool? correlated)
     {
         long allocatedAtLastCollection = GC.GetTotalAllocatedBytes();
+        var window = denoiser.Net.Config.AlongZ ? new PlaneWindow(input, 3) : null;
+        Func<int, GrayImage> read = window is null ? input.ReadPlane : window.Get;
         for (int p = 0; p < input.PlaneCount; p++)
         {
             cancellation.ThrowIfCancellationRequested();
-            var raw = input.ReadPlane(p);
-            var context = TimeAxis.NeighbourPages(input.Layout, time.Axis, p).Select(input.ReadPlane).ToArray();
+            var raw = read(p);
+            var neighbours = TimeAxis.NeighbourPages(input.Layout, time.Axis, p);
+            var context = neighbours.Select(read).ToArray();
+            window?.Retain([p, .. neighbours]);   // only this slice's planes stay: z − 2 is collectable, even at the last slice
             var result = denoiser.Denoise(raw, context, baseline is not null, cancellation, correlated);
             output.Append(result.Output);
             baseline?.Append(result.Baseline!);
@@ -300,6 +344,42 @@ public static class BatchDenoising
             CollectIfDue(ref allocatedAtLastCollection);
         }
         return input.PlaneCount;
+    }
+
+    /// <summary>
+    /// The planes a z-context run holds (brick 55): at most <c>capacity</c>, the least recently used one dropped when a new
+    /// plane is read. Planes are only read, never written, so a held plane can be handed out again.
+    /// </summary>
+    internal sealed class PlaneWindow(ImageStack stack, int capacity)
+    {
+        private readonly List<(int Page, GrayImage Plane)> _held = new(capacity);
+
+        /// <summary>Planes read from the stack so far (tests: each plane of a plain volume once).</summary>
+        public int Reads { get; private set; }
+
+        /// <summary>The pages held now, least recently used first.</summary>
+        public IReadOnlyList<int> Held => _held.Select(h => h.Page).ToList();
+
+        /// <summary>Drops every held plane but <paramref name="pages"/> (the slice being denoised and its neighbours).</summary>
+        public void Retain(IReadOnlyCollection<int> pages) => _held.RemoveAll(h => !pages.Contains(h.Page));
+
+        /// <summary>Plane <paramref name="page"/>, from the window or read from the stack.</summary>
+        public GrayImage Get(int page)
+        {
+            for (int i = 0; i < _held.Count; i++)
+                if (_held[i].Page == page)
+                {
+                    var hit = _held[i];
+                    _held.RemoveAt(i);
+                    _held.Add(hit);
+                    return hit.Plane;
+                }
+            var plane = stack.ReadPlane(page);
+            Reads++;
+            if (_held.Count == capacity) _held.RemoveAt(0);
+            _held.Add((page, plane));
+            return plane;
+        }
     }
 
     /// <summary>
@@ -351,8 +431,12 @@ public static class BatchDenoising
         var config = denoiser.Net.Config;
         string mode = plan.Time is not { } time ? "single-frame"
             : config.SkipsCentre ? $"skip-centre Noise2Noise, neighbours along {time.Axis}"
+            : config.AlongZ ? $"{config.WindowFrames}-slice window along Z" + (time.Axis == 'I' ? " (unlabelled planes taken as Z)" : "")
             : $"{config.WindowFrames}-frame window along {time.Axis}";
         var parts = new List<string> { $"DORA {Pipeline.Version}", $"denoised {mode}", $"model {WeightsFile.ContentHash(denoiser.Net)}" };
+        if (plan.Axial is { } axial)
+            parts.Add($"z noise check {axial.Rho.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}" +
+                      (axial.Flagged ? $" (above {AxialNoise.Threshold.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)}: flagged)" : ""));
         if (denoiser.CorrelatedNet is { } second)
             parts.Add($"correlated-noise model {WeightsFile.ContentHash(second)} {(plan.Correlated == true ? "used" : "not used")} " +
                       $"(noise check correlated on {plan.Flagged} of {plan.Sampled} sampled planes)");

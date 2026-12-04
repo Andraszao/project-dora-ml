@@ -73,6 +73,11 @@ public static class ExtDatasets
             "10.5281/zenodo.15615943", "Weigert et al., \"Content-aware image restoration: pushing the limits of fluorescence microscopy\", " +
             "Nature Methods 15, 1090-1097 (2018)", "train/low_SNR", "train/high_SNR", "test/low_SNR", "test/high_SNR", 32000, 4000)
         { Source = "mdc25-tribolium" },
+        // Brick 55 (pre-registered): the first 2,000 and the last 250 of Planaria's 17,900 patches, as Tribolium's split.
+        new("mdc25-planaria-2d", "MDC25 Planaria 3D patches as 2D slices (16 × 64² each): patches 1–2000 train, 17651–17900 test",
+            "10.5281/zenodo.15615592", "Weigert et al., \"Content-aware image restoration: pushing the limits of fluorescence microscopy\", " +
+            "Nature Methods 15, 1090-1097 (2018)", "train/low_SNR", "train/high_SNR", "test/low_SNR", "test/high_SNR", 32000, 4000)
+        { Source = "mdc25-planaria" },
         new("biosr-ccps-2d", "BioSR+ clathrin-coated pits, raw SIM frames (512 × 256) at 8 signal levels: cells 001–040 train, 041–048 test",
             "10.5281/zenodo.7115540", "Qiao, \"BioSR+: Dataset Extension of biological images for super-resolution microscopy\", Zenodo (2022)",
             "train/low_SNR", "train/high_SNR", "test/low_SNR", "test/high_SNR", 2880, 576)
@@ -148,6 +153,42 @@ public static class ExtDatasets
         var (_, held) = DatasetSplit.Split(pairs.Select(p => new ImagePair(placeholder, null, p.GroupId, p.Name)).ToList(), fraction, seed);
         var heldOut = held.Select(p => p.GroupId).ToHashSet();
         return pairs.Where(p => heldOut.Contains(p.GroupId)).ToList();
+    }
+
+    /// <summary>
+    /// A derived set's split as volumes (brick 55): its <c>group__zNN</c> planes grouped by <see cref="GroupOf"/> (one 3D patch
+    /// each), in ordinal group order, each volume's planes in z order. With ground truth, each plane's clean partner too.
+    /// </summary>
+    /// <exception cref="ArgumentException">A plane carries no slice number, or a volume's slice numbers aren't 0 … N − 1.</exception>
+    public static List<(string Group, List<FmdDataset.PlannedPair> Planes)> PlanVolumes(string root, ExtDataset dataset, ExtSplit split)
+    {
+        var planes = dataset.HasGroundTruth
+            ? PlanPairs(root, dataset, split)
+            : PlanNoisy(root, dataset, split).Select(path => new FmdDataset.PlannedPair(path, "", GroupOf(dataset, Path.GetFileName(path)),
+                $"{dataset.Name}/{Path.GetFileName(path)}")).ToList();
+        return GroupVolumes(planes);
+    }
+
+    /// <summary>
+    /// The patches the trainer held out at <paramref name="seed"/> (<see cref="ValidationPlan"/>) as volumes, in the same form
+    /// as <see cref="PlanVolumes"/> (brick 56 scores validation on them).
+    /// </summary>
+    /// <exception cref="ArgumentException">A plane carries no slice number, or a volume's slice numbers aren't 0 … N − 1.</exception>
+    public static List<(string Group, List<FmdDataset.PlannedPair> Planes)> ValidationVolumes(string root, ExtDataset dataset, int seed) =>
+        GroupVolumes(ValidationPlan(root, dataset, seed));
+
+    /// <summary>Planes grouped into volumes by group, in ordinal group order, each volume's planes in z order.</summary>
+    private static List<(string Group, List<FmdDataset.PlannedPair> Planes)> GroupVolumes(IEnumerable<FmdDataset.PlannedPair> planes)
+    {
+        var volumes = new List<(string, List<FmdDataset.PlannedPair>)>();
+        foreach (var group in planes.GroupBy(p => p.GroupId).OrderBy(g => g.Key, StringComparer.Ordinal))
+        {
+            var ordered = group.OrderBy(p => Sequences.PlaneOf(p.Name)).ToList();
+            if (ordered.Select(p => Sequences.PlaneOf(p.Name)).Where((z, i) => z != i).Any())
+                throw new ArgumentException($"Volume '{group.Key}' has planes {string.Join(",", ordered.Select(p => Sequences.PlaneOf(p.Name)))}, not 0 … N − 1.");
+            volumes.Add((group.Key, ordered));
+        }
+        return volumes;
     }
 
     /// <summary>Loads and normalizes a split's pairs (each by its noisy image's percentiles, as at inference).</summary>

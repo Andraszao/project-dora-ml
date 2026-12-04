@@ -11,6 +11,15 @@ namespace DoraBio.Core;
 /// <param name="Down2">Correlation with the pixel two below.</param>
 public sealed record ResidualCorrelation(string Region, long Pixels, double Right1, double Down1, double Right2, double Down2);
 
+/// <summary>Reference-based ρ_z of a set of volumes in one region (brick 55; <see cref="NoiseResidual.MeasureAxial"/>).</summary>
+/// <param name="Region">"background", "interior", "edges" or "all".</param>
+/// <param name="Pixels">Pixels of the region in the earlier slice of each neighbouring pair, over all pairs.</param>
+/// <param name="RhoZ">ρ_z: the largest |correlation| between a pixel's residual and the next slice's at the 13 offsets.</param>
+/// <param name="Dx">The offset where it is reached, along x.</param>
+/// <param name="Dy">… and along y.</param>
+/// <param name="Correlations">The signed correlation at each of <see cref="NoiseResidual.AxialOffsets"/>, in that order.</param>
+public sealed record AxialCorrelation(string Region, long Pixels, double RhoZ, int Dx, int Dy, IReadOnlyList<double> Correlations);
+
 /// <summary>
 /// Measures a set's real noise correlation from its high-SNR references (added after brick 38, for its Tribolium
 /// question; a diagnostic, not part of any pre-registered reading). Per pair the reference is matched to the noisy image
@@ -65,6 +74,70 @@ public static class NoiseResidual
         {
             double C(int o) => sums[r, o, 1] > 0 && sums[r, o, 2] > 0 ? sums[r, o, 0] / Math.Sqrt(sums[r, o, 1] * sums[r, o, 2]) : double.NaN;
             result.Add(new ResidualCorrelation(Regions[r], pixels[r], C(0), C(1), C(2), C(3)));
+        }
+        return result;
+    }
+
+    /// <summary>The 13 in-plane offsets |dx| + |dy| ≤ 2 (diamond-2, what the structured blind spot hides in a slice), (0, 0) first.</summary>
+    public static readonly (int Dx, int Dy)[] AxialOffsets =
+        [(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1), (2, 0), (-2, 0), (0, 2), (0, -2)];
+
+    /// <summary>
+    /// Reference-based ρ_z (brick 55; brick 56's guard): the correlation between the residual r(x, y, z) and
+    /// r(x + dx, y + dy, z + 1) at each of the 13 <see cref="AxialOffsets"/>, pooled over every pair of neighbouring slices of
+    /// every volume, per region (a pixel pair counts in a region when both pixels lie in it). ρ_z is the largest |correlation|
+    /// over the offsets. The residual and regions are <see cref="Measure"/>'s, per slice. An input-noise validity check, not a
+    /// metric of any output: the noise in a neighbour slice that a z-context network sees unmasked, against the noise at the
+    /// pixels its blind spot hides.
+    /// </summary>
+    /// <param name="volumes">Each volume's noisy slices and their references, in z order.</param>
+    /// <exception cref="ArgumentException">A volume with fewer than 2 slices, or slices of different sizes.</exception>
+    public static List<AxialCorrelation> MeasureAxial(IEnumerable<(IReadOnlyList<GrayImage> Noisy, IReadOnlyList<GrayImage> Reference)> volumes)
+    {
+        var sums = new double[Regions.Length, AxialOffsets.Length, 3];
+        var pixels = new long[Regions.Length];
+        foreach (var (noisy, reference) in volumes)
+        {
+            if (noisy.Count < 2 || noisy.Count != reference.Count)
+                throw new ArgumentException("A volume needs at least 2 slices, each with its reference.");
+            (double[] Residual, int[] Region)? previous = null;
+            for (int z = 0; z < noisy.Count; z++)
+            {
+                if (noisy[z].Width != reference[z].Width || noisy[z].Height != reference[z].Height || noisy[z].Width != noisy[0].Width || noisy[z].Height != noisy[0].Height)
+                    throw new ArgumentException("A volume's slices and references must all have one size.");
+                var current = Prepare(noisy[z], reference[z]);
+                if (previous is { } p)
+                {
+                    int w = noisy[z].Width, h = noisy[z].Height;
+                    for (int i = 0; i < w * h; i++)
+                    {
+                        if (p.Region[i] < Regions.Length - 1) pixels[p.Region[i]]++;
+                        pixels[Regions.Length - 1]++;
+                    }
+                    for (int o = 0; o < AxialOffsets.Length; o++)
+                    {
+                        var (dx, dy) = AxialOffsets[o];
+                        for (int y = Math.Max(0, -dy); y < h - Math.Max(0, dy); y++)
+                            for (int x = Math.Max(0, -dx); x < w - Math.Max(0, dx); x++)
+                            {
+                                int i = y * w + x, j = (y + dy) * w + x + dx;
+                                double a = p.Residual[i], b = current.Residual[j];
+                                Add(sums, Regions.Length - 1, o, a, b);
+                                if (p.Region[i] == current.Region[j] && p.Region[i] < Regions.Length - 1) Add(sums, p.Region[i], o, a, b);
+                            }
+                    }
+                }
+                previous = current;
+            }
+        }
+        var result = new List<AxialCorrelation>();
+        for (int r = 0; r < Regions.Length; r++)
+        {
+            var c = Enumerable.Range(0, AxialOffsets.Length)
+                .Select(o => sums[r, o, 1] > 0 && sums[r, o, 2] > 0 ? sums[r, o, 0] / Math.Sqrt(sums[r, o, 1] * sums[r, o, 2]) : double.NaN).ToArray();
+            int best = 0;
+            for (int o = 1; o < c.Length; o++) if (Math.Abs(c[o]) > Math.Abs(c[best]) || double.IsNaN(c[best])) best = o;
+            result.Add(new AxialCorrelation(Regions[r], pixels[r], Math.Abs(c[best]), AxialOffsets[best].Dx, AxialOffsets[best].Dy, c));
         }
         return result;
     }

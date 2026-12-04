@@ -63,9 +63,10 @@ public static class ExtStacks
             [new("noisy.tiff", null, null, "SYX", 1, 79)]),
         new("mdc25-tribolium", "Tribolium: 15,500 paired 3D patches of 16 × 64² (float32)",
             [new("noisy/*.tif", "noisy/", "gt/", "ZYX", 15500, 15500L * 16)]),
-        new("mdc25-planaria", "Planaria: 17,900 paired 3D patches of 16 × 64² and 45 paired volumes",
-            [new("small_crops/noisy/*.tif", "/noisy/", "/gt/", "ZYX", 17900, 17900L * 16),
-             new("large_crops/noisy/*.tif", "/noisy/", "/gt/", "ZYX", 45, null)]),
+        // Brick 55: the archive (16.3 GB) is streamed and only this pinned subset kept (tools/ext_manifest.json): patches
+        // 1–2000 and 17651–17900 of 17,900, by number; its 45 paired volumes aren't kept.
+        new("mdc25-planaria", "Planaria: 2,250 of 17,900 paired 3D patches of 16 × 64² (float32; patches 1–2000 and 17651–17900)",
+            [new("small_crops/noisy/*.tif", "/noisy/", "/gt/", "ZYX", 2250, 2250L * 16)]),
         new("biosr-ccps", "BioSR+ clathrin-coated pits: 48 cells × 8 signal levels, 9 raw SIM patterns each (uint16 MRC)",
             [new("*/Cell_*/Level_*/RawSIMData.mrc", "RawSIMData.mrc", "RawSIMData_gt.mrc", "PYX", 384, 384L * 9)]),
         new("biosr-er", "BioSR+ endoplasmic reticulum: 72 cells, 6–8 signal levels, 9 raw SIM patterns each (uint16 MRC)",

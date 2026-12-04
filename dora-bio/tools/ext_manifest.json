@@ -81,9 +81,11 @@
       "name": "mdc25-planaria", "tier": "full", "licence": "CC-BY-4.0", "use": "train",
       "doi": "10.5281/zenodo.15615592", "creators": "Martin Weigert, Uwe Schmidt, Tobias Boothe, et al.",
       "title": "AI4Life-MDC25 challenge data: Planaria (supervised training set)",
-      "citation": "Weigert et al., \"Content-aware image restoration: pushing the limits of fluorescence microscopy\", Nature Methods 15, 1090-1097 (2018); AI4Life Microscopy Supervised Denoising Challenge 2025",
-      "content": "17,900 paired 3D patches (16x64x64) and 45 paired volumes (up to 1024x1024 in-plane); noisy/ and gt/ by file name",
-      "files": [{"file": "Archive.zip", "size": 16313314280, "md5": "943cf6fcd0cdcc274d95e671945aa37b", "sha256": null, "unpack": "zip"}]
+      "citation": "Weigert et al., \"Content-aware image restoration: pushing the limits of fluorescence microscopy\", Nature Methods 15, 1090-1097 (2018); the original data: Weigert et al., \"Content Aware Image Restoration: Pushing the Limits of Fluorescence Microscopy Data\", Edmond (2025), doi:10.17617/3.FDFZOF; AI4Life Microscopy Supervised Denoising Challenge 2025",
+      "content": "a pinned subset, streamed (brick 55): of the archive's 17,900 paired 3D patches (16x64x64, float32), small_crops/noisy/N.tif and small_crops/gt/N.tif (five-digit names, 00001-17900) for N = 1-2000 (training) and 17651-17900 (test), 4,500 files; its 45 paired volumes are not kept",
+      "files": [{"file": "Archive.zip", "size": 16313314280, "md5": "943cf6fcd0cdcc274d95e671945aa37b", "sha256": "2d0fe0ffac9e766f90c403ebe4022f68bb7306ceeb14a859b7543be7373794d2", "unpack": "subset",
+                 "subset": {"entries": "small_crops/(noisy|gt)/([0-9]+)\\.tif", "numbers": [[1, 2000], [17651, 17900]], "count": 4500,
+                            "pins": "tools/ext_pins/mdc25-planaria.sha256", "pins_sha256": "d2488d29e4dc7bc86f4c4e3258d3aa6ba566d07d563df8c495e8bb0980a1a05c"}}]
     },
     {
       "name": "biosr-ccps", "tier": "full", "licence": "CC-BY-4.0", "use": "train",

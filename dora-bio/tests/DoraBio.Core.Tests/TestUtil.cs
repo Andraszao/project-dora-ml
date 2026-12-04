@@ -76,10 +76,36 @@ internal static class TestUtil
         File.WriteAllBytes(path, png.ToArray());
     }
 
+    /// <summary>
+    /// A new, empty directory under the system temp folder, deleted (recursively) when the test process exits.
+    /// Most callers never delete theirs, and the self-test runs the suite once per planted bug, so without this
+    /// sweep a full <c>./bricks.sh</c> left about 1.5 GB of them in /tmp (and filled the disk on 2026-12-04).
+    /// A test that deletes its own directory first is fine: the sweep skips what is gone. A crashed or killed
+    /// test process still leaves its directories behind.
+    /// </summary>
     public static string TempDirectory()
     {
         string dir = Path.Combine(Path.GetTempPath(), "dorabio-tests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
+        TempDirectories.Add(dir);
         return dir;
+    }
+
+    /// <summary>Every directory <see cref="TempDirectory"/> made in this process, swept once at process exit.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentBag<string> TempDirectories = SweptAtExit();
+
+    private static System.Collections.Concurrent.ConcurrentBag<string> SweptAtExit()
+    {
+        var directories = new System.Collections.Concurrent.ConcurrentBag<string>();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            foreach (string dir in directories)
+            {
+                try { if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true); }
+                catch (IOException) { }                  // still open elsewhere: leave it rather than fail the run
+                catch (UnauthorizedAccessException) { }
+            }
+        };
+        return directories;
     }
 }

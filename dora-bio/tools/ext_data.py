@@ -10,15 +10,24 @@ Each file's size and MD5 must equal Zenodo's, and its SHA-256 the pinned value w
 yet is accepted on its MD5, and its SHA-256 is printed so it can be pinned. Zips are checked entry by entry before
 extraction (tools/extract_zip.py). Downloaded data is untrusted: it is only hashed, unpacked and read as images, never
 executed. A finished dataset is marked data/ext/NAME/.complete (one SHA-256 per file, in manifest order).
+
+A file with "unpack": "subset" (brick 55: Planaria's archive is larger than the disk) is never stored. Its central
+directory is read by HTTP range requests, then the whole archive is streamed once through MD5 and SHA-256 and only the
+entries the "subset" block names are kept, each inflated in memory and checked against the central directory's size and
+CRC-32 (and the central directory's bytes in the stream against the copy the selection used). Nothing is kept unless the
+archive's size, MD5 (and pinned SHA-256) match. Each kept file's SHA-256 is pinned in the file "pins" names (sha256sum
+format), and that list's own SHA-256 in the manifest; verify-local re-hashes every kept file against it.
 """
 import hashlib
 import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import urllib.parse
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MANIFEST = os.path.join(ROOT, "tools", "ext_manifest.json")
@@ -84,11 +93,67 @@ def problems(manifest):
                 out.append(f"{label}: needs Zenodo's MD5 (32 hex digits)")
             if f.get("sha256") is not None and not re.fullmatch(r"[0-9a-f]{64}", f["sha256"]):
                 out.append(f"{label}: sha256 is 64 hex digits or null")
-            if f.get("unpack") not in ("zip", "file"):
-                out.append(f"{label}: unpack must be 'zip' or 'file'")
+            if f.get("unpack") not in ("zip", "file", "subset"):
+                out.append(f"{label}: unpack must be 'zip', 'file' or 'subset'")
             if f.get("unpack") == "file" and not f.get("file", "").lower().endswith((".tif", ".tiff", ".mrc")):
                 out.append(f"{label}: only images are placed unpacked")
+            if (f.get("unpack") == "subset") != ("subset" in f):
+                out.append(f"{label}: a 'subset' block goes with unpack 'subset', and only with it")
+            if "subset" in f:
+                out += [f"{label}: {msg}" for msg in subset_problems(f["subset"], d.get("name", "?"))]
     return out
+
+
+def subset_problems(s, name):
+    """How a "subset" block breaks its rules: kept entries are images named by one number, in a pinned count."""
+    out = []
+    try:
+        rx = re.compile(s.get("entries", ""))
+        if rx.groups < 1 or not s["entries"].endswith(r"\.tif"):
+            out.append("entries is a regular expression for .tif files whose last group is the number")
+    except re.error:
+        out.append("entries is not a regular expression")
+    ranges = s.get("numbers")
+    if not ranges or not all(isinstance(r, list) and len(r) == 2 and all(isinstance(x, int) for x in r) and 0 < r[0] <= r[1]
+                             for r in ranges) or any(a[1] >= b[0] for a, b in zip(ranges, ranges[1:])):
+        out.append("numbers are increasing, disjoint [first, last] ranges of positive integers")
+    if not isinstance(s.get("count"), int) or s["count"] <= 0:
+        out.append("count is the number of kept files")
+    if s.get("pins") != f"tools/ext_pins/{name}.sha256":
+        out.append(f"pins is tools/ext_pins/{name}.sha256")
+    if s.get("pins_sha256") is not None and not re.fullmatch(r"[0-9a-f]{64}", s["pins_sha256"]):
+        out.append("pins_sha256 is 64 hex digits or null")
+    if s.get("pins_sha256") is not None:
+        path = os.path.join(ROOT, s.get("pins", ""))
+        if not os.path.isfile(path):
+            out.append(f"{s.get('pins')} is missing")
+        else:
+            with open(path, "rb") as fh:
+                blob = fh.read()
+            if hashlib.sha256(blob).hexdigest() != s["pins_sha256"]:
+                out.append(f"{s['pins']} does not match pins_sha256")
+            elif len(read_pins(path)) != s.get("count"):
+                out.append(f"{s['pins']} does not list exactly count files")
+    return out
+
+
+def read_pins(path):
+    """A pin list in sha256sum format: {relative path: SHA-256}."""
+    pins = {}
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            sha, rel = line.rstrip("\n").split("  ", 1)
+            pins[rel] = sha
+    return pins
+
+
+def subset_number(s, name):
+    """The entry's number if the subset keeps it, else None."""
+    m = re.fullmatch(s["entries"], name)
+    if not m:
+        return None
+    n = int(m.group(m.re.groups))
+    return n if any(lo <= n <= hi for lo, hi in s["numbers"]) else None
 
 
 def record_of(d):
@@ -114,8 +179,193 @@ def hashes(path):
     return md5.hexdigest(), sha.hexdigest()
 
 
+def url_of(d, f):
+    return f"https://zenodo.org/records/{record_of(d)}/files/{urllib.parse.quote(f['file'])}?download=1"
+
+
+def range_get(url, first, last):
+    """Bytes first..last (inclusive) of url, by an HTTP range request that must be answered with exactly them."""
+    for attempt in range(1, 5):
+        r = subprocess.run(["curl", "-fsSL", "--retry", "3", "--retry-delay", "5", "-r", f"{first}-{last}", url],
+                           stdout=subprocess.PIPE)
+        if r.returncode == 0 and len(r.stdout) == last - first + 1:
+            return r.stdout
+        print(f"  … range {first}-{last}: attempt {attempt} got {len(r.stdout)} bytes; retrying")
+    sys.exit(f"  ✗ could not read bytes {first}-{last} of {url}")
+
+
+def central_directory(url, size):
+    """(offset, raw bytes, entries) of a zip's central directory, read from its end by range requests (zip64 aware).
+    Each entry: (name, method, flags, crc32, compressed size, size, local header offset)."""
+    tail_len = min(size, 65536 + 22)
+    tail = range_get(url, size - tail_len, size - 1)
+    at = tail.rfind(b"PK\x05\x06")
+    if at < 0:
+        sys.exit("  ✗ no end-of-central-directory record: not a zip")
+    _, _, _, total, cd_size, cd_off, _ = struct.unpack("<HHHHIIH", tail[at + 4:at + 22])
+    if cd_off == 0xFFFFFFFF or cd_size == 0xFFFFFFFF or total == 0xFFFF:
+        loc = tail.rfind(b"PK\x06\x07", 0, at)
+        if loc < 0:
+            sys.exit("  ✗ zip64 sizes without a zip64 locator")
+        z64_off = struct.unpack("<Q", tail[loc + 8:loc + 16])[0]
+        z64 = range_get(url, z64_off, z64_off + 55)
+        if z64[:4] != b"PK\x06\x06":
+            sys.exit("  ✗ the zip64 locator points at no zip64 record")
+        total, cd_size, cd_off = struct.unpack("<QQQ", z64[32:56])
+    cd = range_get(url, cd_off, cd_off + cd_size - 1)
+    entries, p = [], 0
+    while p < len(cd):
+        if cd[p:p + 4] != b"PK\x01\x02":
+            sys.exit(f"  ✗ central directory record {len(entries)} is malformed")
+        (_, _, flag, meth, _, _, crc, csz, usz, nl, el, cl, _, _, _, off) = struct.unpack("<HHHHHHIIIHHHHHII", cd[p + 4:p + 46])
+        name = cd[p + 46:p + 46 + nl].decode("utf-8")
+        extra, q = cd[p + 46 + nl:p + 46 + nl + el], 0
+        while q + 4 <= len(extra):
+            hid, hl = struct.unpack("<HH", extra[q:q + 4])
+            if hid == 1:   # zip64: the 32-bit fields that overflowed, in this order
+                data, r = extra[q + 4:q + 4 + hl], 0
+                if usz == 0xFFFFFFFF:
+                    usz, r = struct.unpack("<Q", data[r:r + 8])[0], r + 8
+                if csz == 0xFFFFFFFF:
+                    csz, r = struct.unpack("<Q", data[r:r + 8])[0], r + 8
+                if off == 0xFFFFFFFF:
+                    off, r = struct.unpack("<Q", data[r:r + 8])[0], r + 8
+            q += 4 + hl
+        entries.append((name, meth, flag, crc, csz, usz, off))
+        p += 46 + nl + el + cl
+    if len(entries) != total:
+        sys.exit(f"  ✗ central directory lists {len(entries)} entries, its end record {total}")
+    return cd_off, cd, entries
+
+
+def stream_subset(url, size, s, staging):
+    """Streams the archive once (resuming by range on a dropped connection), returns (MD5, SHA-256, {path: SHA-256}).
+    Kept entries are inflated in memory, checked against the central directory, written under staging."""
+    cd_off, cd, entries = central_directory(url, size)
+    wanted = sorted((e for e in entries if subset_number(s, e[0]) is not None), key=lambda e: e[6])
+    if len(wanted) != s["count"]:
+        sys.exit(f"  ✗ the archive has {len(wanted)} entries in the subset, the manifest pins {s['count']}")
+    for e in wanted:
+        if e[1] not in (0, 8):
+            sys.exit(f"  ✗ {e[0]}: compression method {e[1]} (only stored and deflate are read)")
+    spans = [(e[6], e) for e in wanted] + [(cd_off, None)]   # None: the central directory's own bytes
+    md5, sha = hashlib.md5(), hashlib.sha256()
+    kept, pos, k, cur, buf, need, attempt = {}, 0, 0, None, bytearray(), 0, 0
+
+    def finish(e, blob):
+        if blob[:4] != b"PK\x03\x04":
+            sys.exit(f"  ✗ {e[0]}: no local header at its offset")
+        meth, nl, el = struct.unpack("<H", blob[8:10])[0], *struct.unpack("<HH", blob[26:30])
+        if blob[30:30 + nl].decode("utf-8") != e[0] or meth != e[1]:
+            sys.exit(f"  ✗ {e[0]}: the local header disagrees with the central directory")
+        raw = bytes(blob[30 + nl + el:])
+        try:
+            data = raw if meth == 0 else zlib.decompressobj(-15).decompress(raw)
+        except zlib.error as err:
+            sys.exit(f"  ✗ {e[0]}: does not inflate ({err})")
+        if len(data) != e[5] or zlib.crc32(data) != e[3]:
+            sys.exit(f"  ✗ {e[0]}: size or CRC-32 does not match the central directory")
+        target = os.path.join(staging, *e[0].split("/"))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as out:
+            out.write(data)
+        kept[e[0]] = hashlib.sha256(data).hexdigest()
+
+    while pos < size:
+        attempt += 1
+        if attempt > 12:
+            sys.exit(f"  ✗ the stream stopped at {pos} of {size} bytes too often")
+        headers = os.path.join(staging, ".headers")
+        cmd = ["curl", "-fsSL", "--speed-limit", "20000", "--speed-time", "120", "-D", headers, url]
+        if pos:
+            cmd[1:1] = ["-r", f"{pos}-"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
+        first = True
+        while chunk := proc.stdout.read(1 << 22):
+            if first and pos:   # a resumed request must be answered from exactly where the stream stopped
+                status = [l for l in open(headers, encoding="latin-1") if l.startswith("HTTP/")]
+                ranges = [l for l in open(headers, encoding="latin-1") if l.lower().startswith("content-range:")]
+                if not status or " 206" not in status[-1] or not ranges or not ranges[-1].split()[2].startswith(f"{pos}-"):
+                    proc.kill()
+                    sys.exit("  ✗ the server did not resume where the stream stopped")
+            first = False
+            if pos + len(chunk) > size:
+                proc.kill()
+                sys.exit(f"  ✗ the archive is longer than {size} bytes")
+            md5.update(chunk)
+            sha.update(chunk)
+            base, i = pos, 0
+            pos += len(chunk)
+            while i < len(chunk):
+                if cur is None:
+                    if k >= len(spans) or spans[k][0] >= pos:
+                        break
+                    if spans[k][0] < base + i:
+                        sys.exit("  ✗ entries overlap in the archive")
+                    i, cur, buf = spans[k][0] - base, spans[k], bytearray()
+                    need = len(cd) if cur[1] is None else 30
+                    k += 1
+                take = min(need - len(buf), len(chunk) - i)
+                buf += chunk[i:i + take]
+                i += take
+                if len(buf) < need:
+                    continue
+                if cur[1] is None:
+                    if bytes(buf) != cd:
+                        sys.exit("  ✗ the streamed central directory differs from the one the subset was chosen from")
+                    cur = None
+                elif need == 30:
+                    nl, el = struct.unpack("<HH", buf[26:30])
+                    need = 30 + nl + el + cur[1][4]
+                else:
+                    finish(cur[1], buf)
+                    cur = None
+        proc.wait()
+        print(f"  … {pos / 2**30:.2f} of {size / 2**30:.2f} GiB streamed, {len(kept)} of {len(wanted)} files kept"
+              + ("" if pos >= size else f" (curl exit {proc.returncode}; resuming)"))
+    if os.path.exists(os.path.join(staging, ".headers")):
+        os.remove(os.path.join(staging, ".headers"))
+    if k != len(spans) or cur is not None:
+        sys.exit("  ✗ the stream ended before every kept entry and the central directory were read")
+    return md5.hexdigest(), sha.hexdigest(), kept
+
+
+def fetch_subset(d, f, target):
+    """The subset of one archive, verified, into target (which ends up holding only the kept files)."""
+    s = f["subset"]
+    staging = os.path.join(DEST, "_downloads", d["name"] + ".subset")
+    shutil.rmtree(staging, ignore_errors=True)
+    os.makedirs(staging)
+    md5, sha, kept = stream_subset(url_of(d, f), f["size"], s, staging)
+    bad = None
+    if md5 != f["md5"]:
+        bad = f"MD5 {md5} is not Zenodo's {f['md5']}"
+    elif f["sha256"] is not None and sha != f["sha256"]:
+        bad = f"SHA-256 {sha} does not match the pinned {f['sha256']}"
+    pins_path = os.path.join(ROOT, s["pins"])
+    lines = "".join(f"{kept[p]}  {p}\n" for p in sorted(kept, key=lambda p: (p.rsplit("/", 1)[0], subset_number(s, p))))
+    if bad is None and s["pins_sha256"] is not None:
+        if read_pins(pins_path) != kept:
+            bad = f"the kept files don't match {s['pins']}"
+    if bad:
+        shutil.rmtree(staging)
+        sys.exit(f"  ✗ {d['name']}/{f['file']}: {bad}; nothing kept")
+    if f["sha256"] is None:
+        print(f"  ! {f['file']}: MD5 matches Zenodo; pin its SHA-256 in tools/ext_manifest.json: {sha}")
+    if s["pins_sha256"] is None:
+        os.makedirs(os.path.dirname(pins_path), exist_ok=True)
+        with open(pins_path, "w", encoding="utf-8") as out:
+            out.write(lines)
+        print(f"  ! wrote {s['pins']} ({len(kept)} files); pin it in the manifest: pins_sha256 = "
+              f"{hashlib.sha256(lines.encode('utf-8')).hexdigest()}")
+    for top in os.listdir(staging):
+        os.replace(os.path.join(staging, top), os.path.join(target, top))
+    os.rmdir(staging)
+    return sha
+
+
 def download(d, f, part):
-    url = f"https://zenodo.org/records/{record_of(d)}/files/{urllib.parse.quote(f['file'])}?download=1"
+    url = url_of(d, f)
     if os.path.exists(part) and os.path.getsize(part) == f["size"]:
         return
     if os.path.exists(part) and os.path.getsize(part) > f["size"]:
@@ -143,10 +393,23 @@ def fetch(names, full):
         if os.path.exists(os.path.join(target, ".complete")):
             print(f"✓ {name} (already here)")
             continue
-        staging = os.path.join(DEST, "_downloads", name)
-        os.makedirs(staging, exist_ok=True)
         total = sum(f["size"] for f in d["files"])
         print(f"↓ {name} ({total / 2**30:.2f} GiB, Zenodo record {record_of(d)})")
+        if any(f["unpack"] == "subset" for f in d["files"]):
+            if len(d["files"]) != 1:
+                sys.exit(f"  ✗ {name}: a subset dataset has exactly one archive")
+            shutil.rmtree(target, ignore_errors=True)
+            os.makedirs(target)
+            sha = fetch_subset(d, d["files"][0], target)
+            with open(os.path.join(target, ".complete"), "w") as out:
+                out.write(sha + "\n")
+            images = sum(1 for _, _, fs in os.walk(target) for x in fs if x.lower().endswith(".tif"))
+            print(f"  ✓ {name}: {images} image files kept from the streamed archive, verified against Zenodo's MD5 and "
+                  f"the central directory's CRC-32s")
+            fetched += 1
+            continue
+        staging = os.path.join(DEST, "_downloads", name)
+        os.makedirs(staging, exist_ok=True)
         digests = []
         for f in d["files"]:
             part = os.path.join(staging, f["file"])
@@ -226,10 +489,32 @@ def verify_local(names):
             failures.append(f"{d['name']} is downloaded but not fully pinned: add these SHA-256s to the manifest: {' '.join(recorded)}")
         elif recorded != pins:
             failures.append(f"{d['name']} was unpacked from files that don't match its pins (re-run tools/fetch_ext.sh {d['name']})")
+        for f in d["files"]:
+            if "subset" in f:   # a kept subset is re-hashed file by file: nothing missing, nothing extra, nothing changed
+                msg = subset_drift(d, f["subset"])
+                if msg:
+                    failures.append(msg)
     for msg in failures:
         print(f">> {msg}")
     print(f"present {present} missing {missing}")
     return 1 if failures else 0
+
+
+def subset_drift(d, s):
+    """None if the kept files under data/ext/NAME are exactly the pinned ones, byte for byte; else what differs."""
+    if s["pins_sha256"] is None:
+        return f"{d['name']}: its kept files are not pinned yet (pins_sha256 is null)"
+    pins = read_pins(os.path.join(ROOT, s["pins"]))
+    root = os.path.join(DEST, d["name"])
+    found = {os.path.relpath(os.path.join(dp, x), root).replace(os.sep, "/")
+             for dp, _, fs in os.walk(root) for x in fs if not x.startswith(".")}
+    if found != set(pins):
+        return (f"{d['name']}: {len(set(pins) - found)} pinned files missing, {len(found - set(pins))} files not in "
+                f"{s['pins']} (re-run tools/fetch_ext.sh {d['name']})")
+    changed = [p for p, want in pins.items() if hashes(os.path.join(root, *p.split("/")))[1] != want]
+    if changed:
+        return f"{d['name']}: {len(changed)} kept files differ from their pins, first {changed[0]}"
+    return None
 
 
 def attributions(manifest):
