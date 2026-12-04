@@ -270,16 +270,29 @@ public static class BatchDenoising
     /// </summary>
     private static (bool? Correlated, int Flagged, int Sampled) StackVerdict(FrameDenoiser denoiser, ImageStack input, Action<string>? onNotice)
     {
+        var verdict = Verdict(denoiser, input.PlaneCount, input.ReadPlane);
+        if (verdict.Correlated is { } correlated && input.PlaneCount > 1)
+            onNotice?.Invoke($"noise check on {verdict.Sampled} of {input.PlaneCount} planes: {verdict.Flagged} look correlated, so every plane uses the " +
+                             (correlated ? "correlated-noise model" : "main model"));
+        return verdict;
+    }
+
+    /// <summary>
+    /// The routing decision for a stack of <paramref name="planeCount"/> planes (brick 41's rule, used by every stack run and
+    /// by brick 56's scoring of 3D patches): the noise check on up to <see cref="RoutingSamples"/> evenly spread planes, the
+    /// majority wins, a tie stays with the main model. Null without a second model.
+    /// </summary>
+    /// <param name="denoiser">The model or routed pair.</param>
+    /// <param name="planeCount">The number of planes.</param>
+    /// <param name="readPlane">Reads plane i in raw units.</param>
+    public static (bool? Correlated, int Flagged, int Sampled) Verdict(FrameDenoiser denoiser, int planeCount, Func<int, GrayImage> readPlane)
+    {
         if (denoiser.CorrelatedNet is null) return (null, 0, 0);
-        int n = input.PlaneCount, samples = Math.Min(RoutingSamples, n);
+        int n = planeCount, samples = Math.Min(RoutingSamples, n);
         int flagged = 0;
         for (int k = 0; k < samples; k++)
-            if (FrameDenoiser.LooksCorrelated(input.ReadPlane(samples == 1 ? 0 : (int)((long)k * (n - 1) / (samples - 1))))) flagged++;
-        bool correlated = 2 * flagged > samples;
-        if (n > 1)
-            onNotice?.Invoke($"noise check on {samples} of {n} planes: {flagged} look correlated, so every plane uses the " +
-                             (correlated ? "correlated-noise model" : "main model"));
-        return (correlated, flagged, samples);
+            if (FrameDenoiser.LooksCorrelated(readPlane(samples == 1 ? 0 : (int)((long)k * (n - 1) / (samples - 1))))) flagged++;
+        return (2 * flagged > samples, flagged, samples);
     }
 
     /// <summary>Page garbage allowed to build up between the full collections <c>DenoiseStack</c> requests.</summary>

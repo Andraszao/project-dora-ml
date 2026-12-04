@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend z-context)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend z-context z-vs-slice)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -84,6 +84,7 @@ CHECKS=(
   "pilot I/O (spec a6e2cc9), part 1: the report's Methods paragraph states only recorded facts (build, mode, each network's architecture, content hash and quoted training record, the routing decision, the tile core and margin, file names and SHA-256s), the same text in every culture and on every run, one plain paragraph without paths, links or citations; from the CLI it names the real hashes; gate 8 checks the app's paragraph equals the CLI's, gate 42 that a saved report's names the saved file. Part 2, dora-bio watch: a file is ingested once two polls see it unchanged (any-case extensions; hidden, ~ and partial names skipped), outputs are written to a hidden .dora-partial file, flushed and renamed, never overwritten; a reader polling the output folder never sees a partial output while two slow writers deliver stacks; outputs equal denoise's byte for byte; leftovers are removed; a restart skips finished files; --out inside --in exits 2"
   "Q3b (pre-registered, cbd34da): N3 divides Immerkaer by alpha = g_x g_y / 36 from the noise check's own correlations (each g clamped at 0, alpha floored at 0.05), equal to N2 bit for bit without correlation, restoring sigma^2 on synthetic AR(1) noise; N4 is N1's shape at N3's frame mean; both unit-invariant; Q3's arms unchanged; the model-free estimator guard reads its band in noise SD at raw and avg2 on each cell's median and the per-modality means strictly falling; the guard, validation and test blocks are recomputed by the pre-registered rules (the choice, tau and tau', every bar, the verdict over all four paths, the trust map, the diagnostic pooled per path and never gated); nothing of Q3b runs in the pipeline, the report or the app unless adopted (it wasn't); with data, every block reproduces"
   "2.5D context along Z (pre-registered, e8f6e01): format 8 round-trips its axis and formats 2-7 are written as before, a Z network computes exactly what a T network with the same weights computes, end slices mirrored without repeating the edge (Z = 2 allowed, Z = 1 refused), volumes stream 3 slices at a time and equal whole-volume inference bit for bit, the 2D and 2.5D plans hold out the same patches, the blind and reference z checks read a planted axial correlation; from the CLI both arms train along Z, denoise writes the check into the report, Methods and Software, format-1 weights still run per plane, the misuses exit 2; with data the Planaria subset matches its pins and counts and both overlap audits reproduce their RESULTS.md blocks"
+  "z context against per slice (pre-registered, e8f6e01; owner's note of 2026-12-04): a patch is denoised as denoise denoises a volume (bit for bit, routed pairs included), every slice scored with CARE's protocol, z-flicker reads known cases, end slices and left-out patches as registered, validation the held-out patches in z order; the guard, routing, validation and test blocks recompute to their verdicts (both test readings for an adoption) and info --default-volume follows them; with data + runs/b56 the blocks reproduce, the Z0 retrain is bit-identical, every run matches its arm, z-eval equals ext-eval on Z0's slices and Z1's validation rescores to the same bits"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -2105,6 +2106,142 @@ gate_55() {   # z-context (brick 55: 2.5D context along Z, pre-registered in PAT
   fi
 }
 
+gate_56() {   # z-vs-slice (brick 56: z context against per slice, pre-registered in PATHWAY.md, e8f6e01, with the note of 2026-12-04)
+  test_gate 56-z-vs-slice || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/z-vs-slice" short block rho blind want guard=pass routing reach val verdicts d v marker tblock tverdicts have a b
+  mkdir -p "$t"
+  # The guard (before any arm trained): each set's verdict line follows its background row (rho_z <= 0.10), and the blind
+  # rho_z beside it, which Noise2Void's adoption also needs at most 0.10.
+  for short in tribolium planaria; do
+    block="$(recorded_block z-guard-$short)"
+    [[ -n "$block" ]] || { echo ">> docs/RESULTS.md needs the z-guard-$short block"; return 1; }
+    rho="$(awk '$1 == "background" { print $3 }' <<<"$block")"
+    blind="$(sed -n 's/^blind z check (noisy volumes only): median \(-\{0,1\}[0-9.]*\) over .*/\1/p' <<<"$block")"
+    want="guard (background, pre-registered for brick 56): rho_z $rho $(awk -v r="$rho" 'BEGIN { print (r <= 0.10 ? "<= 0.10: passes" : "> 0.10: fails") }')"
+    grep -qxF "$want" <<<"$block" || { echo ">> z-guard-$short: the guard line doesn't follow its background row (rho_z $rho)"; return 1; }
+    [[ -n "$blind" ]] || { echo ">> z-guard-$short: no blind z check"; return 1; }
+    awk -v r="$rho" -v b="$blind" 'BEGIN { exit !(r <= 0.10 && b <= 0.10) }' || guard=fail
+    echo ">> guard on $short: rho_z $rho, blind $blind"
+  done
+  # The overlap audit (brick 55): each block's counts follow its own listed pairs, and the test patches it doesn't list are
+  # the non-overlapping reading's (143 on Tribolium, 242 on Planaria).
+  for short in tribolium planaria; do
+    block="$(recorded_block overlap-$short)"
+    [[ -n "$block" ]] || { echo ">> docs/RESULTS.md needs the overlap-$short block"; return 1; }
+    have="$(awk 'NR == 1 { for (i = 1; i <= NF; i++) { if ($i == "of") { n = $(i - 1); total = $(i + 1) } if ($i == "test–training") p = substr($(i - 1), 2) } next }
+      /^  [^ ]+ ~ / { pairs++; seen[$1] = 1 }
+      END { k = 0; for (x in seen) k++; print (n == k && p == pairs ? total - k : "inconsistent") }' <<<"$block")"
+    want=143; [[ $short == planaria ]] && want=242
+    [[ "$have" == "$want" ]] || { echo ">> overlap-$short: its listed pairs give '$have' non-overlapping test patches, not $want"; return 1; }
+  done
+  echo ">> overlap audits: 143 and 242 non-overlapping test patches, as their listed pairs give"
+  # Routing, recorded before any score was read: a set's Z0r trains where its per-slice runs sent training slices to the
+  # independent-noise network (fewer than all flagged), and the retrained Z0 equals part B's.
+  routing="$(recorded_block z-routing)"
+  [[ -n "$routing" ]] || { echo ">> docs/RESULTS.md needs the z-routing block"; return 1; }
+  reach="$(awk '/noise check: / { s = $1; for (i = 1; i <= NF; i++) if ($i == "of") { if ($(i - 1) + 0 < $(i + 1) + 0) r[s] = 1; seen[s] = 1 } }
+    END { out = ""; split("tribolium planaria", order, " ")
+          for (k = 1; k <= 2; k++) if (order[k] in r) out = out (out == "" ? "" : " ") order[k]
+          print (out == "" ? "no set" : out) }' <<<"$routing")"
+  grep -qxF "Z0r trains on: $reach" <<<"$routing" || { echo ">> z-routing: its noise-check lines say Z0r trains on '$reach'"; return 1; }
+  grep -q "^Z0 retrain (tribolium, seed 2027) equals part B's: content hash " <<<"$routing" || { echo ">> z-routing: the Z0 retrain must equal part B's"; return 1; }
+  echo ">> routing: Z0r trains on $reach; the Z0 retrain equals part B's"
+  # Validation: every mean, difference, bar and verdict recomputed; Z0r rows exactly where it trained.
+  val="$(recorded_block z-validation)"
+  [[ -n "$val" ]] || { echo ">> docs/RESULTS.md needs the z-validation block"; return 1; }
+  verdicts="$(awk -f tools/experiments/z_check.awk <<<"$val" 2>&1)" || { echo ">> z-validation: $verdicts"; return 1; }
+  for short in tribolium planaria; do
+    have=no; grep -q "^$short  *Z0R " <<<"$val" && have=yes
+    want=no; [[ " $reach " == *" $short "* ]] && want=yes
+    [[ $have == "$want" ]] || { echo ">> z-validation: Z0R rows on $short: $have, the routing says $want"; return 1; }
+  done
+  # Test: only for a decision that passed validation, both readings must pass (owner, 2026-12-04); each verdict marker and
+  # info's volume default follow.
+  tblock="$(recorded_block z-test)"
+  tverdicts=""
+  if [[ -n "$tblock" ]]; then tverdicts="$(awk -f tools/experiments/z_check.awk <<<"$tblock" 2>&1)" || { echo ">> z-test: $tverdicts"; return 1; }; fi
+  local -A dflt=()
+  for d in noise2void supervised; do
+    v="$(awk -v d="$d" '$1 == d { print $2 }' <<<"$verdicts")"
+    [[ -n "$v" ]] || { echo ">> z-validation has no verdict for $d"; return 1; }
+    have="$(awk -v d="$d" '$1 == d { print $2 }' <<<"$tverdicts")"
+    if [[ $v == fail ]]; then
+      [[ -z "$have" ]] || { echo ">> $d failed validation, so its test must not have been used"; return 1; }
+      want=not-adopted
+    else
+      [[ -n "$have" ]] || { echo ">> $d passed validation: z-test must hold its verdict"; return 1; }
+      want="$have"
+    fi
+    [[ $d == noise2void && $want == adopted && $guard != pass ]] && { echo ">> Noise2Void can't be adopted without both guards and blind checks"; return 1; }
+    marker="$(sed -n "s/.*<!-- z-verdict-$d: \([a-z-]*\) -->.*/\1/p" docs/RESULTS.md)"
+    [[ "$marker" == "$want" ]] || { echo ">> $d: RESULTS.md says '${marker:-nothing}', its blocks give '$want'"; return 1; }
+    dflt[$d]=per-slice; [[ $want == adopted ]] && dflt[$d]=z-context
+    echo ">> $d: validation $v, ${have:+test $have, }verdict $want"
+  done
+  have="$(dotnet "$CLI_DLL" info --default-volume)" || return 1
+  [[ "$have" == "n2v=${dflt[noise2void]} supervised=${dflt[supervised]}" ]] \
+    || { echo ">> info --default-volume says '$have'; the verdicts give n2v=${dflt[noise2void]} supervised=${dflt[supervised]}"; return 1; }
+  echo ">> train on volumes: $have"
+  # With the data and the runs: the blocks reproduce, Z0's retrain is bit-identical, every run is what its arm says,
+  # z-eval equals ext-eval slice for slice on Z0's Tribolium validation patches (and part B's scores on test, if Z0 ran
+  # there), and Z1's seed-2026 Planaria validation rescores to the same bits.
+  local need s seed arm f info runs=0
+  for need in "$EXT/mdc25-tribolium-2d/.complete" "$EXT/mdc25-planaria-2d/.complete" runs/b56/routing.txt runs/b56/retrain.txt \
+              runs/b56/val/s2026/z1_planaria.slices.tsv; do
+    [[ -f "$need" ]] || { echo "verdicts checked; reproduction skipped (needs data/ext and runs/b56)"; return 77; }
+  done
+  reproduces z-guard-tribolium noise-residual --root "$EXT" --along z --dataset mdc25-tribolium-2d || return 1
+  reproduces z-guard-planaria noise-residual --root "$EXT" --along z --dataset mdc25-planaria-2d || return 1
+  [[ "$routing" == "$(cat runs/b56/routing.txt runs/b56/retrain.txt)" ]] || { echo ">> z-routing differs from runs/b56"; return 1; }
+  a="$(dotnet "$CLI_DLL" info --weights runs/b44/seeds/s2027/dora_mdc25-tribolium-2d.bin | grep '^content hash')"
+  b="$(dotnet "$CLI_DLL" info --weights runs/b56/tribolium/s2027/z0_retrain.bin | grep '^content hash')"
+  [[ -n "$a" && "$a" == "$b" ]] || { echo ">> the Z0 retrain's content hash differs from part B's: $a vs $b"; return 1; }
+  [[ "$val" == "$(python3 -I tools/experiments/z_reading.py validation runs/b56/val)" ]] || { echo ">> z-validation differs from a fresh reading of runs/b56/val"; return 1; }
+  if [[ -n "$tblock" ]]; then
+    [[ "$tblock" == "$(python3 -I tools/experiments/z_reading.py test runs/b56/test docs/RESULTS.md)" ]] || { echo ">> z-test differs from a fresh reading of runs/b56/test"; return 1; }
+  fi
+  for short in tribolium planaria; do
+    for seed in 2026 2027 2028; do
+      for arm in z1 s0 s1 z0r $([[ $short == planaria ]] && echo z0); do
+        f="runs/b56/$short/s$seed/$arm.bin"
+        [[ $arm == z0r && " $reach " != *" $short "* ]] && { [[ ! -e "$f" ]] || { echo ">> $f exists, but Z0r doesn't train on $short"; return 1; }; continue; }
+        info="$(dotnet "$CLI_DLL" info --weights "$f")" || return 1
+        case $arm in
+          z1|s1) [[ "$info" == *"3 input slices along Z"* ]] ;;
+          *) [[ "$info" != *"along Z"* ]] ;;
+        esac || { echo ">> $f: its input doesn't match arm $arm"; return 1; }
+        case $arm in
+          s0|s1) grep -q "^provenance *: Supervised on " <<<"$info" ;;
+          *) grep -q "^provenance *: Noise2Void on " <<<"$info" ;;
+        esac || { echo ">> $f: its training mode doesn't match arm $arm"; return 1; }
+        runs=$((runs + 1))
+      done
+    done
+  done
+  echo ">> $runs runs match their arms"
+  dotnet "$CLI_DLL" z-eval --root "$EXT" --dataset mdc25-tribolium-2d --split validation --seed 2026 --weights runs/scoreboard/dora_mdc25-tribolium-2d.bin \
+    --scores "$t/z0.tsv" >/dev/null || return 1
+  dotnet "$CLI_DLL" ext-eval --root "$EXT" --dataset mdc25-tribolium-2d --split validation --seed 2026 --weights runs/scoreboard/dora_mdc25-tribolium-2d.bin \
+    --scores "$t/ext.tsv" >/dev/null || return 1
+  [[ "$(awk -F'\t' 'NR > 1 { print $1, $4, $5 }' "$t/z0.tsv" | sort)" == "$(awk -F'\t' 'NR > 1 { print $1, $2, $4 }' "$t/ext.tsv" | sort)" ]] \
+    || { echo ">> z-eval and ext-eval differ on Z0's seed-2026 Tribolium validation slices"; return 1; }
+  echo ">> z-eval equals ext-eval on all of Z0's seed-2026 Tribolium validation slices"
+  if [[ -f runs/b56/test/s2026/z0_tribolium.slices.tsv ]]; then
+    for seed in 2026 2027 2028; do
+      [[ "$(awk -F'\t' 'NR > 1 { print $1, $4, $5 }' "runs/b56/test/s$seed/z0_tribolium.slices.tsv" | sort)" \
+         == "$(awk -F'\t' 'NR > 1 { print $1, $2, $4 }' "runs/b44/seeds/scores/s$seed/dora_mdc25-tribolium-2d.tsv" | sort)" ]] \
+        || { echo ">> Z0's seed-$seed Tribolium test scores differ from part B's"; return 1; }
+    done
+    echo ">> Z0's Tribolium test scores equal part B's at all three seeds"
+  fi
+  dotnet "$CLI_DLL" z-eval --root "$EXT" --dataset mdc25-planaria-2d --split validation --seed 2026 --weights runs/b56/planaria/s2026/z1.bin \
+    --scores "$t/z1.tsv" --patches "$t/z1p.tsv" >/dev/null || return 1
+  cmp -s "$t/z1.tsv" runs/b56/val/s2026/z1_planaria.slices.tsv && cmp -s "$t/z1p.tsv" runs/b56/val/s2026/z1_planaria.patches.tsv \
+    || { echo ">> Z1's seed-2026 Planaria validation doesn't rescore to the same bits"; return 1; }
+  echo ">> brick 56's blocks reproduce and Z1's seed-2026 Planaria validation rescores to the same bits"
+}
+
 # methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
 methods_paragraph() {
   python3 -I -c 'import html, re, sys
@@ -2201,7 +2338,7 @@ MUTATIONS=(
   '41|src/DoraBio.Core/Data/TimeAxis.cs|        for (int k = layout.Axes.Length - 1; k > a; k--) stride *= layout.Shape[k];
         int n = layout.Shape[a], t = page / stride % n;|        int n = layout.Shape[a], t = page / stride % n;'
   '41|src/DoraBio.Core/Data/DatasetLoader.cs|        if (!stackFormat) return [ImageLoader.Load(file)];|        return [ImageLoader.Load(file)];'
-  '41|src/DoraBio.Core/BatchDenoising.cs|        bool correlated = 2 * flagged > samples;|        bool correlated = flagged > 0;'
+  '41|src/DoraBio.Core/BatchDenoising.cs|        return (2 * flagged > samples, flagged, samples);|        return (flagged > 0, flagged, samples);'
   '41|src/DoraBio.Core/PipelineRequests.cs|Subset, Init, InitNet, Condition|Subset, Init, Condition'
   '41|src/DoraBio.Core/Pipeline.cs|if (r.InitNet is { } given) net = given.Clone();|if (r.InitNet is { } given) net = given;'
   '41|src/DoraBio.Core/IO/WeightsFile.cs|SHA256.HashData(Serialize(net, "", DateTime.UnixEpoch))|SHA256.HashData(Serialize(net, "", DateTime.UtcNow))'
@@ -2315,6 +2452,16 @@ MUTATIONS=(
   '55|src/DoraBio.Core/MethodsText.cs|s.Append(a.Flagged|s.Append(false'
   '55|src/DoraBio.Core/Data/OverlapAudit.cs|if (n >= MinRuns) found.Add|if (n >= 1) found.Add'
   '55|src/DoraBio.Core/Pipeline.cs|if (net.Config.AlongZ != alongZ)|if (false)'
+  '56|src/DoraBio.Core/VolumeBenchmark.cs|double sd = Math.Sqrt(residual.Sum(d => (d - mean) * (d - mean)) / n);|double sd = Math.Sqrt(residual.Sum(d => (d - mean) * (d - mean)) / (n - 1));'
+  '56|src/DoraBio.Core/VolumeBenchmark.cs|double a = varX > 0 ? cov / varX : 0, b = (sy - a * sx) / count;|double a = 1, b = (sy - a * sx) / count;'
+  '56|src/DoraBio.Core/VolumeBenchmark.cs|var lastZ = keptPatches.ToDictionary(p => p.Patch, p => p.Slices - 1);|var lastZ = keptPatches.ToDictionary(p => p.Patch, p => p.Slices - 2);'
+  '56|src/DoraBio.Core/VolumeBenchmark.cs|Sequences.NeighbourIndices(z, slices.Count).Select(i => slices[i])|Sequences.NeighbourIndices(z, slices.Count).Reverse().Select(i => slices[i])'
+  '56|src/DoraBio.Core/VolumeBenchmark.cs|outputs[z] = denoiser.Denoise(slices[z], context, false, default, correlated).Output;|outputs[z] = denoiser.Denoise(slices[z], context, false, default, null).Output;'
+  '56|src/DoraBio.Core/Data/ExtDatasets.cs|GroupVolumes(ValidationPlan(root, dataset, seed));|GroupVolumes(PlanPairs(root, dataset, ExtSplit.Train));'
+  '56|tools/experiments/z_check.awk|if (!(g >= 0.30 && e >= -0.10 && f <= 0.5)) failed[bars, d] = 1|if (!(g >= -1 && e >= -0.10 && f <= 0.5)) failed[bars, d] = 1'
+  '56|tools/experiments/z_check.awk|(e >= -0.10 ? "ok" : "FAIL")|(e >= -0.60 ? "ok" : "FAIL")'
+  '56|src/DoraBio.Core/Recipes.cs|DefaultVolume = ("per-slice", "per-slice");|DefaultVolume = ("per-slice", "z-context");'
+  '56|docs/RESULTS.md|<!-- z-verdict-supervised: not-adopted -->|<!-- z-verdict-supervised: adopted -->'
 )
 
 self_test() {

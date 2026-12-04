@@ -76,6 +76,14 @@ public static class Recipes
     public static readonly string DefaultTimeLapse = "none";   // readonly, not const: a const would make the other branches unreachable
 
     /// <summary>
+    /// What <c>train</c> does on volumes by default (brick 56; gate 56 checks each follows its recorded verdict), for
+    /// Noise2Void and for supervised training: "per-slice", or "z-context" (each slice with z ± 1, what
+    /// <c>--frames 3 --along z</c> asks for). Brick 56 adopted it for neither (both failed validation on Planaria), so
+    /// z context stays opt-in.
+    /// </summary>
+    public static readonly (string N2v, string Supervised) DefaultVolume = ("per-slice", "per-slice");
+
+    /// <summary>
     /// Options that choose a recipe by hand. When one is given, Noise2Void trains the one network it describes instead of
     /// the routed default (<see cref="DefaultN2vRoute"/>).
     /// </summary>

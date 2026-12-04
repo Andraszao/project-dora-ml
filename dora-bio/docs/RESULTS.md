@@ -3028,6 +3028,147 @@ mdc25-planaria-2d: 8 of 250 test patches share voxels with a training-split patc
 ```
 <!-- /overlap-planaria -->
 
+## Z context against per slice (brick 56)
+
+Pre-registered in PATHWAY.md (bricks 55–56, e8f6e01, with the notes of 2026-12-03 and 2026-12-04). Two decisions, each
+taken on its own: **Noise2Void** (Z1, routed Noise2Void with z ± 1, against Z0, today's per-slice default) and
+**supervised** (S1, supervised with z ± 1, against S0, supervised per slice). Each must pass three bars on each set:
+gain at least +0.30 dB, end slices (z = 0 and z = 15) at least the per-slice arm's − 0.10 dB, z-flicker at most the
+per-slice arm's + 0.5 percentage points. Validation comes first; the test split is used once, only for a decision that
+passed validation, and must pass on all 250 patches per set and on the ones the overlap audit above doesn't list (owner,
+2026-12-04). Three seeds (2026–2028), brick 44 part B's budget (30 × 50 steps, batch 16, 64 px patches) for every arm.
+Z0 on Tribolium is part B's runs. Z0r (per slice with Z1's residual U-Net) is a control for the 2 × 2 reading, trained
+only on a set whose training slices reach the independent-noise network.
+
+### The guard (before any arm trained)
+
+The reference-based ρ_z over each set's 2,000 training-split patches, background region, at most 0.10 (never the test
+patches). Both pass, so Z1 trains on both sets. The blind ρ̂_z, recorded beside it, reads about 0 on these real 64²
+patches, unlike the synthetic still volumes of PATHWAY's note of 2026-12-03 (0.100 at 64²). Noise2Void's adoption also
+needs it at most 0.10 on both sets: it is. Each block is the verbatim output of
+`dora-bio noise-residual --along z --dataset <set>`, and gate 56 re-runs it when the data is present.
+
+<!-- z-guard-tribolium -->
+```text
+mdc25-tribolium-2d train split, 2000 volumes: correlation of the noise residual (noisy − matched reference) / √reference one slice apart, the largest |value| over the 13 in-plane offsets |dx| + |dy| ≤ 2
+region           pixels   rho_z       at  same px
+background     46527901   0.001     -1,1   +0.001
+interior       13885189   0.010     -1,0   +0.008
+edges          24600004   0.002      2,0   +0.002
+all           122880000   0.002     -1,0   +0.001
+guard (background, pre-registered for brick 56): rho_z 0.001 <= 0.10: passes
+blind z check (noisy volumes only): median -0.001 over 2000 volumes (0 too small to judge), threshold 0.10
+```
+<!-- /z-guard-tribolium -->
+
+<!-- z-guard-planaria -->
+```text
+mdc25-planaria-2d train split, 2000 volumes: correlation of the noise residual (noisy − matched reference) / √reference one slice apart, the largest |value| over the 13 in-plane offsets |dx| + |dy| ≤ 2
+region           pixels   rho_z       at  same px
+background     43679256   0.002      0,1   +0.001
+interior       19035310   0.003     0,-1   +0.003
+edges          24600000   0.003      2,0   +0.002
+all           122880000   0.001      0,1   +0.001
+guard (background, pre-registered for brick 56): rho_z 0.002 <= 0.10: passes
+blind z check (noisy volumes only): median 0.000 over 2000 volumes (0 too small to judge), threshold 0.10
+```
+<!-- /z-guard-planaria -->
+
+### Routing and the Z0 retrain (before any score was read)
+
+Each per-slice routed run's noise check, read from its training log before any arm was scored: every Tribolium training
+slice goes to the structured network and every Planaria slice to the independent-noise network, so Z0r trains on
+Planaria only, and Z1's U-Net trains only there. Part B's Tribolium runs are today's default: seed 2027, retrained with
+today's default, has part B's content hash. The block is `runs/b56/routing.txt` and `runs/b56/retrain.txt`, written by
+`tools/experiments/z_context.sh train`.
+
+<!-- z-routing -->
+```text
+tribolium s2026 z0 (part B): 🔎 noise check: 32000 of 32000 training images have noise correlated between pixels
+planaria s2026 z0: 🔎 noise check: 0 of 32000 training images have noise correlated between pixels
+tribolium s2027 z0 (part B): 🔎 noise check: 32000 of 32000 training images have noise correlated between pixels
+planaria s2027 z0: 🔎 noise check: 0 of 32000 training images have noise correlated between pixels
+tribolium s2028 z0 (part B): 🔎 noise check: 32000 of 32000 training images have noise correlated between pixels
+planaria s2028 z0: 🔎 noise check: 0 of 32000 training images have noise correlated between pixels
+Z0r trains on: planaria
+Z0 retrain (tribolium, seed 2027) equals part B's: content hash  : sha256:2d93614e25f3dc00be5285be45fb3e73336f875048db6d967a525436c5df5058
+```
+<!-- /z-routing -->
+
+### Validation
+
+Every arm at every seed on the 400 patches that seed's training runs held out (`ExtDatasets.ValidationPlan`, the same
+patches for every arm at a seed), each patch denoised as `dora-bio denoise` denoises a 16-slice volume and every slice
+scored with CARE's protocol (`dora-bio z-eval --split validation --seed S`). Every run saved one network (the routing
+above), so no patch was routed. The block is the verbatim output of
+`python3 -I tools/experiments/z_reading.py validation runs/b56/val`; gate 56 recomputes every mean, difference, bar
+and verdict from it, and with the runs re-reads it.
+
+<!-- z-validation -->
+```text
+brick 56 validation: three-seed means (seeds 2026-2028), the patches each seed's training runs held out (400 per seed on tribolium, 400 per seed on planaria), CARE's protocol per slice
+set        arm    patches  all (dB)  end (dB) z-flicker (%)   all slices per seed (dB)
+tribolium  noisy      400   17.7244   17.7077             -
+tribolium  Z0         400   18.4913   18.4694        3.5216   18.3304 18.6452 18.4982
+tribolium  Z1         400   18.9031   18.7715        3.6143   18.9139 18.9330 18.8625
+tribolium  S0         400   19.6913   19.6374        3.5237   19.7716 19.7979 19.5044
+tribolium  S1         400   20.4914   20.1028        3.9677   20.5385 20.5741 20.3618
+planaria   noisy      400   16.4772   16.4604             -
+planaria   Z0         400   18.4616   18.3937        3.1565   18.4296 18.3998 18.5554
+planaria   Z1         400   17.9489   17.8460        3.4327   17.8023 17.9726 18.0717
+planaria   Z0R        400   17.8523   17.8020        3.3749   17.8369 17.7797 17.9404
+planaria   S0         400   18.3898   18.3248        6.1440   18.3876 18.3104 18.4714
+planaria   S1         400   18.5844   18.2561        6.2224   18.6233 18.5022 18.6278
+bars (validation): gain >= +0.30 dB, end slices >= -0.10 dB, z-flicker <= +0.5 pp, against the per-slice arm
+  noise2void Z1 - Z0  tribolium  gain +0.4119 dB, end +0.3021 dB, z-flicker +0.0927 pp: gain ok, end ok, flicker ok
+  noise2void Z1 - Z0  planaria   gain -0.5128 dB, end -0.5477 dB, z-flicker +0.2762 pp: gain FAIL, end FAIL, flicker ok
+  supervised S1 - S0  tribolium  gain +0.8002 dB, end +0.4654 dB, z-flicker +0.4440 pp: gain ok, end ok, flicker ok
+  supervised S1 - S0  planaria   gain +0.1946 dB, end -0.0687 dB, z-flicker +0.0783 pp: gain FAIL, end ok, flicker ok
+2 x 2 reading (reported, never a gate; Z0r stands for Z0 where it trained):
+  tribolium  S1 - S0 +0.8002 dB, Z1 - Z0 +0.4119 dB
+  planaria   S1 - S0 +0.1946 dB, Z1 - Z0R +0.0965 dB
+validation noise2void: fail: its test is not used
+validation supervised: fail: its test is not used
+```
+<!-- /z-validation -->
+
+**Neither decision passes validation, so neither test split was used, and nothing changes.** z context stays opt-in
+(`--frames 3 --along z`) for both modes, and `train` on a volume still trains per slice (`info --default-volume`:
+`n2v=per-slice supervised=per-slice`).
+<!-- z-verdict-noise2void: not-adopted -->
+<!-- z-verdict-supervised: not-adopted -->
+
+- **Noise2Void.** On Tribolium, Z1 (the structured network with z ± 1) passes all three bars: +0.41 dB, end slices
+  +0.30 dB, z-flicker +0.09 points. On Planaria it loses 0.51 dB (end slices −0.55 dB). There, today's per-slice
+  default trains N2V2's U-Net (adopted in brick 52), which multi-frame training refuses, so Z1's U-Net is the residual
+  one. Z0r, that same U-Net per slice, is 0.61 dB below Z0, and Z1 is 0.10 dB above Z0r: on its own U-Net, z context
+  gains 0.10 dB on Planaria, short of the bar, and the U-Net it has to use costs 0.61.
+- **Supervised.** +0.80 dB on Tribolium (all three bars pass) and +0.19 dB on Planaria (the gain fails; end slices
+  −0.07 dB and z-flicker +0.08 points pass).
+- **The 2 × 2 reading (reported, never a gate).** On Tribolium, S1 − S0 is +0.80 dB and Z1 − Z0 +0.41 dB: neighbouring
+  slices carry signal a network can use there, and the blind-spot setup gets about half of the supervised gain. On
+  Planaria, S1 − S0 is +0.19 dB and Z1 − Z0r +0.10 dB.
+- **z-flicker reads 3.2–6.2% for every arm here, the per-slice arms included** (S0 on Planaria 6.1%), where brick 40's
+  time-lapse arms read 0.4% or less, except its vetoed one. On these 64² × 16 patches something other than z context
+  dominates the measure (not diagnosed). The bar compares each z arm with its own per-slice arm, so it still reads what
+  z context adds: +0.08 to +0.44 points, all within 0.5.
+- **Seeds.** Each seed scores its own 400 held-out patches, so seed and patch differences mix: Z0 on Tribolium reads
+  18.33–18.65 dB over seeds, wider than part B's seed spread on one fixed test split (sd about 0.09 dB).
+- **Supervised per slice scores below Noise2Void per slice on Planaria** (S0 18.39 dB, Z0 18.46 dB). S0 is supervised
+  training's default network, the dilated one, and Z0's is N2V2's U-Net. Reported, not read further.
+- **What gate 56 checks in place of the test.** The note of 2026-12-04 said gate 56 would check that Z0's Tribolium
+  test scores equal part B's. That needs the test split, which only a passing Noise2Void validation would have opened.
+  Gate 56 checks the same scoring path on validation instead: `z-eval` and `ext-eval` agree bit for bit on all 6,400 of
+  Z0's seed-2026 Tribolium validation slices.
+- **Builds.** The 25 networks were trained by the build of 71a4199, copied aside before training. Their records say
+  `2.0.0-bio+e8f6e01…`: the SDK stamps the commit checked out at build time, and this build was made during 71a4199's
+  full gate run, before that commit existed. Rebuilt from 71a4199 under the same stamp, its two assemblies differ from
+  the copy only in five identity fields (the PE timestamp, the module ID, and the debug directory's timestamp, PDB ID
+  and PDB checksum); every byte of code, metadata and strings is the same. The guard blocks above came from the same
+  copy. Scoring used this brick's build (`z-eval` is new here).
+- **Cost.** Training took 63 minutes (25 runs, 2026-12-04 03:33–04:36 UTC), validation scoring 5 minutes (27 runs),
+  on the shared 4-vCPU container.
+
 ## Systems S1 + S2 (brick 36): where the time goes, and 512-bit kernels
 
 Measured with `dora-bio bench --roofline` (and `dora-bio bench` for whole-model timings) on the 4-vCPU cloud container

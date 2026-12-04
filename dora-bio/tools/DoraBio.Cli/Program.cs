@@ -110,6 +110,7 @@ public static class Program
                     for brick 47's untrained readout: it doesn't denoise)
                    |   info --default-condition   (supervised training's default --condition: none or noise)
                    |   info --default-timelapse   (train --data STACK with no --mode/--frames: none, n2n, frames-3 or skip-centre)
+                   |   info --default-volume   (brick 56: train on volumes, per mode: per-slice, or z-context as --frames 3 --along z)
                    |   info --default-n2v-pieces   (bricks 47-52's defaults: unet=residual|n2v2 (for single-frame training; --frames 3
                                   keeps the residual U-Net) replacement=neighbour|median ema=off|D blocks=conv|naf)
           bench    [--quick] [--json OUT.json]
@@ -170,6 +171,10 @@ public static class Program
                    [--split test|validation --seed S]  (validation: the training images a run with seed S held out)
                    Score a model, or another tool's outputs (DIR/<test file name>), on an external set's test images with
                    CARE's protocol: reference normalized by its 0.1-99.9 percentiles, outputs matched by least squares.
+          z-eval --dataset NAME --weights W.bin [--weights-correlated C.bin] [--root data/ext] [--split test|validation --seed S]
+                   [--scores SLICES.tsv] [--patches PATCHES.tsv]
+                   Brick 56: score a per-slice or z-context model on a derived set's 3D patches, each denoised as denoise
+                   denoises a volume; every slice with CARE's protocol, the end slices (z = 0 and the last) and z-flicker.
           fmd-check --root data/fmd
                    Verify a downloaded FMD dataset: structure, test_mix, and no train/test leakage.
           harm-eval --root data/fmd --level avg8 --bundled B.bin --default W1.bin[+W2.bin] [--own W1.bin[+W2.bin]]
@@ -265,6 +270,7 @@ public static class Program
                 "seq-eval" => SeqEval(options),
                 "seq-diagnose" => SeqDiagnose(options),
                 "ext-eval" => ExtEval(options),
+                "z-eval" => ZEval(options),
                 "fidelity" => FidelityCommand(options),
                 "fmd-eval" => FmdEval(options),
                 "fmd-noise" => FmdNoise(options),
@@ -1405,6 +1411,62 @@ public static class Program
         };
 
     /// <summary>
+    /// <c>z-eval</c> (brick 56): a model on a derived set's 16-slice patches (<see cref="VolumeBenchmark"/>), the test split
+    /// or, with <c>--split validation --seed S</c>, the patches a training run with seed S held out. Each patch is denoised
+    /// as <c>dora-bio denoise</c> denoises that volume; every slice is scored with CARE's protocol. The summary is
+    /// deterministic (to 4 decimals); <c>--scores</c> and <c>--patches</c> write every slice's PSNR and every patch's
+    /// z-flicker unrounded, which brick 56's reading combines over seeds and over the non-overlapping test patches.
+    /// </summary>
+    private static int ZEval(Options o)
+    {
+        string root = o.String("root", "data/ext");
+        var dataset = ExtDatasets.Get(o.Required("dataset"));
+        if (!dataset.HasGroundTruth) throw new ArgumentException($"{dataset.Name} has no ground truth to score against.");
+        var (net, info) = WeightsFile.Load(o.Required("weights"));
+        var correlated = o.StringOrNull("weights-correlated") is { } c ? WeightsFile.Load(c) : default;
+        var denoiser = new FrameDenoiser(net, correlated.Net);
+        var (volumes, scope) = o.String("split", "test") switch
+        {
+            "test" => (ExtDatasets.PlanVolumes(root, dataset, ExtSplit.Test), "test"),
+            "validation" => (ExtDatasets.ValidationVolumes(root, dataset, o.Int("seed", 2026)), $"validation (seed {o.Int("seed", 2026)})"),
+            var other => throw new ArgumentException($"Unknown --split '{other}' (use test or validation)."),
+        };
+        var (slices, patches) = VolumeBenchmark.Evaluate(volumes, denoiser);
+        var s = VolumeBenchmark.Summarize(slices, patches);
+        int routed = patches.Count(p => p.Correlated == true);
+        Console.WriteLine($"{dataset.Name} {scope}, {s.Patches} patches, {s.Slices} slices: PSNR (dB) per slice vs the high-SNR reference, CARE's normalization");
+        Console.WriteLine($"method: {info.Provenance}" + (correlated.Net is null ? "" : $" | correlated patches: {correlated.Info.Provenance}"));
+        Console.WriteLine(correlated.Net is null
+            ? $"input: {(net.Config.AlongZ ? "each slice with z ± 1, mirrored at the ends" : "each slice alone")}; one network, no routing"
+            : $"input: {(net.Config.AlongZ ? "each slice with z ± 1, mirrored at the ends" : "each slice alone")}; routing per patch (brick 41): {routed} of {s.Patches} correlated");
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"noisy: all slices {s.Noisy:0.0000} dB, end slices {s.NoisyEnd:0.0000} dB"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"method: all slices {s.Method:0.0000} dB, end slices {s.End:0.0000} dB, z-flicker {100 * s.Flicker:0.0000}%"));
+        if (o.StringOrNull("scores") is { } tsv)
+            WriteRows(tsv, "image\tpatch\tz\tnoisy\tmethod",
+                slices.Select(x => string.Join('\t', x.Image, x.Patch, x.Z.ToString(CultureInfo.InvariantCulture),
+                    x.NoisyPsnr.ToString("R", CultureInfo.InvariantCulture), x.MethodPsnr.ToString("R", CultureInfo.InvariantCulture))));
+        if (o.StringOrNull("patches") is { } patchTsv)
+            WriteRows(patchTsv, "patch\tslices\tcorrelated\tflicker",
+                patches.Select(p => string.Join('\t', p.Patch, p.Slices.ToString(CultureInfo.InvariantCulture),
+                    p.Correlated switch { null => "-", true => "yes", false => "no" }, p.Flicker.ToString("R", CultureInfo.InvariantCulture))));
+        return 0;
+    }
+
+    /// <summary>Writes a header and rows to <c>FILE.tmp</c>, then renames it over <paramref name="path"/> (as <see cref="WriteScores"/> does).</summary>
+    private static void WriteRows(string path, string header, IEnumerable<string> rows)
+    {
+        string temporary = path + ".tmp";
+        using (var w = new StreamWriter(temporary))
+        {
+            w.WriteLine(header);
+            foreach (var row in rows) w.WriteLine(row);
+        }
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    /// <summary>
     /// <c>seq-eval</c>: scores a block of a time-lapse against its high-SNR movie (<see cref="SequenceBenchmark"/>), for the
     /// noisy input and, with <c>--weights</c>, a model applied as a standalone stack of that block would be: each frame with
     /// its neighbours reflected at the block's ends, never read from outside it. Deterministic, so brick 40's recorded
@@ -1818,6 +1880,11 @@ public static class Program
             Console.WriteLine(Recipes.DefaultTimeLapse);
             return 0;
         }
+        if (o.Has("default-volume"))
+        {
+            Console.WriteLine($"n2v={Recipes.DefaultVolume.N2v} supervised={Recipes.DefaultVolume.Supervised}");
+            return 0;
+        }
         if (o.Has("default-n2v"))
         {
             var n2v = Recipes.DefaultN2v;
@@ -1908,11 +1975,11 @@ public static class Program
         public static readonly IReadOnlySet<string> Known = new HashSet<string>(StringComparer.Ordinal)
         {
         "adapt-steps", "along", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
-        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse",
+        "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse", "default-volume",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
         "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
         "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-readout", "noise-threshold",
-        "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
+        "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patches", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
         "precise", "precision-target", "predictions", "q3b", "quick", "reference", "replacement", "report", "rho-x", "rho-z", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "show", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
         "validation-range", "validation-seed", "volume", "vst", "warning-tau", "weights", "weights-clean", "weights-correlated", "width",

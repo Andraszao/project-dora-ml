@@ -166,6 +166,20 @@ public static class ExtDatasets
             ? PlanPairs(root, dataset, split)
             : PlanNoisy(root, dataset, split).Select(path => new FmdDataset.PlannedPair(path, "", GroupOf(dataset, Path.GetFileName(path)),
                 $"{dataset.Name}/{Path.GetFileName(path)}")).ToList();
+        return GroupVolumes(planes);
+    }
+
+    /// <summary>
+    /// The patches the trainer held out at <paramref name="seed"/> (<see cref="ValidationPlan"/>) as volumes, in the same form
+    /// as <see cref="PlanVolumes"/> (brick 56 scores validation on them).
+    /// </summary>
+    /// <exception cref="ArgumentException">A plane carries no slice number, or a volume's slice numbers aren't 0 … N − 1.</exception>
+    public static List<(string Group, List<FmdDataset.PlannedPair> Planes)> ValidationVolumes(string root, ExtDataset dataset, int seed) =>
+        GroupVolumes(ValidationPlan(root, dataset, seed));
+
+    /// <summary>Planes grouped into volumes by group, in ordinal group order, each volume's planes in z order.</summary>
+    private static List<(string Group, List<FmdDataset.PlannedPair> Planes)> GroupVolumes(IEnumerable<FmdDataset.PlannedPair> planes)
+    {
         var volumes = new List<(string, List<FmdDataset.PlannedPair>)>();
         foreach (var group in planes.GroupBy(p => p.GroupId).OrderBy(g => g.Key, StringComparer.Ordinal))
         {

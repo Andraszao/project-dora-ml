@@ -320,7 +320,7 @@ zstd-compressed, which DORA doesn't decode.
 | 54 ✅ | quality | **Q3b: the posterior blend with a noise estimate that sees correlation** (owner, 2026-12-02, after brick 53; top of the backlog since Q3): Q3's blend unchanged, with σ²_n from N3 (Immerkær's estimate divided by α = g_x g_y / 36, the fraction of correlated noise it sees, from the noise check's own neighbour correlations; α floored at 0.05) or N4 (N1's per-pixel shape at N3's level); A2 and A4 retrained with today's default | [pre-registered](#q3b-pre-registration-the-posterior-blend-with-a-noise-estimate-that-sees-correlation-row-54) 2026-12-02: a validation guard on the estimate before any blend runs (σ̂ / σ_measured within [0.67, 1.5] in noise SD at raw and avg2; per-modality means falling strictly from raw to avg16); then Q3's selection, bars and all-four-paths adoption; the clean-input warning rebuilt on the corrected scalar, reported, never gated. **Part 1 built 2026-12-02** (gate 54): N3 and N4 (`CorrelatedNoise`, `BlendNoise.CorrelatedImmerkaer` / `CalibrationAtN3`), Q3b's two arms, the model-free guard (`NoiseEstimatorGuard`, `blend-eval --noise-guard`, `tools/experiments/q3b_guard.sh`). **Guard passed 2026-12-02** (RESULTS.md, `q3b-guard`: all 6 band cells inside, N3 at 0.82–0.99 of the measured noise SD at raw where N2 read 0.28 on widefield; every modality's mean falling), so both arms go on. **Part 2 built** (gate 54): `blend-eval --q3b` (A2′/A4′, the selection, τ and the diagnostic's τ′ on validation; the test readout), `tools/experiments/q3b_blend.sh`. **Validation recorded 2026-12-02** (RESULTS.md, `q3b-validation`): A2′/A4′ trained; N4 chosen (5 of 19 cells, N3 4), τ 0.6487, τ′ 0.0364; at raw N4 costs 0.40–0.86 dB where Q3's N2 cost A1 2.91, so every raw cell still fails bar 2, and at avg8–avg16 6–21 of 46 images are harmed where Q3 harmed none; pushed before the single test. **Done 2026-12-02** ([results](docs/RESULTS.md#quality-pass-q3b-the-blend-with-a-noise-estimate-that-sees-correlation-gate-54)): **not adopted** (7 of 19 cells). On test_mix the corrected estimate cut the blend's cost at raw to 0.28–0.78 dB (Q3's: 2.36–3.22; on A2′'s widefield images −0.07 dB, where Q3's lost 5.80), still above bar 2's 0.05, and brought back the harm on cleaner frames that Q3's blend had removed: bar 1 fails at avg8 for A1, A2′ and A3 (9–10 of 48 harmed) and at avg16 for every path (1.08–1.50 dB below the input). The trust map isn't shipped (A1's and A3's raw false flags 13.6% and 14.3%, cap 10%; harmed tiles caught 15–46%, bar 80%). The diagnostic, reported only: the warning on N3's σ̂ catches 52–60% of each path's harmed images (brick 44's: 28–35%) but fires on 8 of 48 raw images (16.7%). FiLM's re-test (row 50's note) no longer waits on Q3b. *Owner, 2026-12-03, after the verdict:* FiLM stays parked (Q13's row) and Q3c is parked in the backlog (row Q3c), not put on the path |
 | **Stage 3** | | **Context: 3D and time** | |
 | 55 ✅ | build | **2.5D context along Z** (owner, 2026-12-03: five calls and three pins locked): each slice with its neighbours z − 1 and z + 1 as input channels, stepping along Z with every other axis fixed and mirrored at the ends; the context axis stored in the network (weights format 8, formats 1–7 unchanged); `train --frames 3 --along z` for routed Noise2Void (both networks) and supervised training; the z noise checks (reference-based ρ_z, blind ρ̂_z) and what a volume above 0.10 gets; Planaria's subset streamed from its archive and pinned | [pre-registered](#bricks-5556-pre-registration-25d-context-along-z) 2026-12-03, before any of its code: tiled equals whole volume (a one-slice halo, bit for bit); a single plane and a stack without Z refused, never a plane repeated; the z checks on synthetic volumes with known correlation; Planaria's kept files match their pins. **Built 2026-12-03** (gate 55, with Planaria's subset pinned and checked; both overlap audits in RESULTS.md): `train --frames 3 --along z` for routed Noise2Void and supervised training, weights format 8 (formats 2–7 written byte for byte as before, their hashes pinned in the tests), volumes streamed three slices at a time and equal to whole-volume inference bit for bit, Z = 2 allowed and Z = 1 refused, the blind z check in the training record, the report, the Methods paragraph and the Software tag, `noise-residual --along z` (brick 56's guard), `overlap-audit`, `synth --volume`; on a slowly changing synthetic volume z-context Noise2Void beat per-slice by 0.44 dB (26.16 against 25.72); the blind check reads high on 64² slices (the note after brick 56's pre-registration) |
-| 56 | quality | **2.5D against per slice on Tribolium and Planaria:** Z1 (routed Noise2Void with z ± 1) against Z0 (today's default per slice), S1 against S0 (supervised), three seeds; time-lapses not re-run (brick 40's A3 cited) | [pre-registered](#bricks-5556-pre-registration-25d-context-along-z) 2026-12-03: the guard |ρ_z| ≤ 0.10 first; on validation, then once on test: at least +0.30 dB on both sets, end slices no worse than −0.10 dB, z-flicker within 0.5 points; the Noise2Void and supervised defaults on volumes decided separately |
+| 56 ✅ | quality | **2.5D against per slice on Tribolium and Planaria:** Z1 (routed Noise2Void with z ± 1) against Z0 (today's default per slice), S1 against S0 (supervised), three seeds; time-lapses not re-run (brick 40's A3 cited) | [pre-registered](#bricks-5556-pre-registration-25d-context-along-z) 2026-12-03: the guard |ρ_z| ≤ 0.10 first; on validation, then once on test: at least +0.30 dB on both sets, end slices no worse than −0.10 dB, z-flicker within 0.5 points; the Noise2Void and supervised defaults on volumes decided separately. **Done 2026-12-04, not adopted:** both decisions failed validation on Planaria (Noise2Void −0.51 dB, supervised +0.19 dB) after passing on Tribolium (+0.41, +0.80), so neither test split was used and volumes still train per slice (RESULTS.md, brick 56) |
 | **Stage 4** | | **Stronger base weights (optional offline GPU)** | |
 | 57 | build | **GPU training and export:** a PyTorch training script for DORA's architectures that writes DORA's weight format | the same weights give the same outputs in PyTorch and in DORA's C# inference |
 | 58 | quality | **Supervised scoreboard:** NAFNet-style blocks (with TLC-style local pooling, so tiling stays exact) and wider networks, trained on the GPU, against the 2025 challenge leaderboard and CARE run here | pre-registered |
@@ -1804,6 +1804,58 @@ means here what row 55 always said: each slice with its two neighbours as input 
   Both sets have overlapping test patches, so brick 56 also reads its bars on the non-overlapping ones (143 and 242),
   reported, and its supervised readouts carry the caveat written above. Gate 55 re-runs both audits when the data is
   present and requires the recorded blocks exactly.
+
+**Note, 2026-12-04 (owner decision and the guard, before any of brick 56's arms trained; the text above is unchanged).**
+- **At test, both readings must pass** (owner, 2026-12-04). The text above decides on the full test split and reports
+  the non-overlapping patches. Amended before any arm trained or any score was read: a decision is adopted only if its
+  three bars pass on test on both sets twice, on all 250 patches per set and on the non-overlapping ones (143 on
+  Tribolium, 242 on Planaria). This is stricter than either reading alone: nothing is adopted that the text above would
+  reject, and nothing on overlapping patches alone. Validation is unchanged.
+- **The guard passed on both sets** (2,000 training-split patches each, background region; RESULTS.md, brick 56):
+  reference ρ_z 0.001 on Tribolium and 0.002 on Planaria, at most 0.10, so Z1 runs on both. The blind ρ̂_z reads a
+  median of −0.001 and 0.000 over the same patches: on these real 64² patches the blind check doesn't read high, as it
+  did on the synthetic still volumes of the note of 2026-12-03.
+- **How the arms are scored**, fixed before any score is read (the text above leaves these open):
+  - Each patch is denoised as `dora-bio denoise` denoises a 16-slice volume: a per-slice model slice by slice, a
+    z-context model with z ± 1 mirrored at the ends, and a routed pair with one routing decision per patch (the noise
+    check on 9 evenly spread slices, the majority wins, a tie stays with the main network: brick 41's rule for a stack).
+    Brick 38 routed each Tribolium slice on its own; there every slice goes to the structured network, so Z0's
+    Tribolium test scores must equal part B's, which gate 56 checks.
+  - **z-flicker** is brick 40's computation along z: one least-squares affine match of the output to the reference per
+    patch over its 16 slices (raw units), the matched output's slice mean minus the reference's, the population standard
+    deviation of that over the 16 slices, divided by the 1st-to-99th percentile range of the patch reference's voxels
+    (all 16 slices: the text above says "the patch reference's"; brick 40's time-lapse readout used the time-averaged
+    reference's range).
+  - Validation is `ExtDatasets.ValidationPlan` at each seed (the trainer's 20% held-out patches, 400 per set), the plan
+    bricks 47–52 scored validation on. The non-overlapping test patches are those `overlap-audit` doesn't list.
+
+**Note, 2026-12-04 (brick 56's result; the text above is unchanged).**
+- **Neither decision passed validation, so neither test split was used, and nothing changes** (RESULTS.md, "Z context
+  against per slice (brick 56)"). Three-seed means on each seed's 400 held-out patches:
+  - Noise2Void, Z1 − Z0: Tribolium +0.41 dB, end slices +0.30, z-flicker +0.09 points (all three bars pass); Planaria
+    −0.51 dB, end slices −0.55 (gain and end fail), z-flicker +0.28.
+  - Supervised, S1 − S0: Tribolium +0.80 dB, end +0.47, z-flicker +0.44 (pass); Planaria +0.19 dB (the gain fails),
+    end −0.07, z-flicker +0.08.
+  - `Recipes.DefaultVolume` stays per slice for both modes (`info --default-volume`: `n2v=per-slice
+    supervised=per-slice`); z context stays opt-in (`--frames 3 --along z`).
+- **Why Noise2Void lost on Planaria (the 2 × 2 reading, reported only).** Every Planaria training slice routes to the
+  independent-noise network. Per slice that is N2V2's U-Net (brick 52); multi-frame training refuses it, so Z1 trains the
+  residual U-Net. Z0r (that residual U-Net per slice) reads 0.61 dB below Z0, and Z1 0.10 dB above Z0r: on Planaria the
+  U-Net z context has to use costs more than z context gains. On Tribolium every slice routes to the structured network
+  in both arms. An N2V2 U-Net with z ± 1 is not built (brick 46 made N2V2's U-Net single-frame); it would be a new build
+  and a new pre-registered pass, not a re-reading of this one.
+- **Gate 56's check in place of the test comparison.** The note above promised a check that Z0's Tribolium test scores
+  equal part B's. The test split stays closed, so gate 56 checks the same scoring path on validation: `z-eval` and
+  `ext-eval` agree bit for bit on Z0's seed-2026 Tribolium validation slices. If a later pass ever opens these test
+  splits, the promised check runs there (gate 56 runs it whenever test files exist).
+- **Builds.** The networks were trained by the build of 71a4199 (copied aside before training; its records carry the SDK's
+  stamp `+e8f6e01…`, because it was built before 71a4199 was committed). Rebuilt from 71a4199 under that stamp, the
+  assemblies differ from the copy only in five identity fields; RESULTS.md lists them.
+- **Bookkeeping.** The owner's decision above (both test readings must pass) was written before training but committed
+  with this brick: the training started from the working tree while it was uncommitted. Validation scoring was first run
+  on a stale build that still held one of gate 56's planted bugs (the end-slice rule reading the second-to-last slice:
+  MSBuild skipped a source restored with an older timestamp); it was deleted and rescored on a clean build, and the
+  recorded block was the same byte for byte (only the per-run summaries' end-slice lines had differed).
 
 ## Parking lot (deliberately not on the path)
 
