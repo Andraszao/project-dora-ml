@@ -1705,7 +1705,9 @@ its score exists; the score is added once the leaderboard shows it.
   network, a read-only input and a `/tmp` volume, it wrote `image-stack-denoised/noisy.tif` (IYX, 79 planes of 1024²,
   float32, the input's resolution tags: ResolutionUnit 1, as the challenge's inputs carry), byte-identical to the
   same executable run outside the container. 0.69 s per plane on this CPU, about 300 MB peak memory.
-- **Score:** not yet uploaded.
+- **Score:** none. *Closed 2026-12-06 (owner), not submitted:* late entries go through the organisers
+  (ai4life@fht.org), who had not replied by the parking date, so nothing was uploaded to any board (PATHWAY.md's
+  note). The record above stands as written; the challenge never ran this container.
 
 ## Quality pass Q3: a per-pixel posterior blend (gate 45)
 
