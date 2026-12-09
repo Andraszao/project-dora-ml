@@ -8,7 +8,8 @@ DORYN ("son of DORA") is a **separate project** in this repo: a stateless, offli
    iterated T times → coda) with continuous thought: at `<|bot|>` the core's hidden state is fed back without passing
    through the vocabulary, until a halting head (p_halt = σ(w·h + b)), convergence (‖h_t − h_{t−1}‖₂) or the step cap
    stops it. `--trace-latent` shows the Logit Lens and p_halt per step. **The shipped weights are synthetic and
-   untrained** (there is no training brick); the mechanics are real and gated, the text is noise.
+   untrained**: B-11 (training) is pre-registered in `PATHWAY.md` and only its step T1 exists. The mechanics are real
+   and gated; the text is noise.
 2. **Neuro-symbolic automation.** Tier 1: a deterministic router (commands, raw JSON calls, phrase triggers of active
    workflows, exact decimal arithmetic), p99 well under 1 ms. Tier 2: the model in plan mode emits a grammar-masked
    JSON ActionPlan. Tier 3: a successful ad-hoc chain becomes a draft workflow. Workflows are JSON DAGs of 20
@@ -22,7 +23,7 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 ## Layout
 
 ```
-SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-13)  bricks.sh  Doryn.sln
+SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-13)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
@@ -37,6 +38,7 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              ExactMath, SpeedBudget), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer), Suggest.cs,
              Orchestrator.cs
   Bench/     Brick 5: BenchmarkRunner (Footprint), MachineProbe (sysfs caches), MemoryProbe
+  Training/  Brick 6 (B-11, T1): OverlapAudit (exact n-gram leakage audit), AdamOptimizer (ported from dora-bio, MIT)
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon)
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
@@ -45,14 +47,14 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 
 ## Rules
 
-- **Brick discipline.** `./bricks.sh` runs every gate, 0–6, in order and stops at the first red. `./bricks.sh N` stops
+- **Brick discipline.** `./bricks.sh` runs every gate, 0–7, in order and stops at the first red. `./bricks.sh N` stops
   after gate N; `./bricks.sh --self-test [N]`
   plants each bug in `MUTATIONS` in a scratch copy and requires that exactly its gate turns red (after an unmutated
   control copy passes). Commit only on green. A new behaviour gets a test in the brick that owns it, and a gate that
   can't fail gets a planted bug. Mutation entries are `gate|file|old|new`: exactly 3 pipes, no `|` or backslash inside
   the texts, `old` found exactly once, and the mutant must **compile** (a build error would be "caught" for the wrong
   reason; gate 0 is the only gate where that is the point). Gate 0's `mutations_check` refuses an entry that breaks
-  these rules, or whose text a refactor removed, so the count the docs state is the count gate 6 plants.
+  these rules, or whose text a refactor removed, so the count the docs state is the count the self-test plants.
 - **Determinism is a contract, not a hope.** Kernels reduce over a fixed 8-lane width in a fixed order, multiply and
   add unfused, and use `DetMath` (never `MathF.Exp/Sin/Cos`). Don't add `System.Numerics.Tensors`, `Parallel.For` over
   a reduction, FMA, or a libm call to a kernel. Golden hashes live in `tests/Doryn.Core.Tests/Golden.cs`; change one
@@ -82,8 +84,13 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 - **Writing files.** Only `Doryn.IO.AtomicFile` writes files in `src/` and `tools/` (gate 0 greps for `File.Write*`,
   `File.Move`, `FileMode.Create` and the like). Tests may write directly.
 - **Honesty about the model.** Weights are untrained, so never report an accuracy, quality or "it understands"
-  claim; the bench reports accuracy as `null` with its reason. If a training brick is ever added, it needs a held-out
-  evaluation set before any number is published.
+  claim; the bench reports accuracy as `null` with its reason. Training (B-11) follows `PATHWAY.md`, the
+  pre-registration: no number is published before its test split is read, once, under §9's rule.
+- **Training (B-11).** Change `PATHWAY.md` only by a dated entry in its §12, never by editing a decision after a run
+  has started. `AdamOptimizer` refuses a higher learning rate, and so a schedule with warmup: keep it that way. Its
+  bias corrections are running products, not `Pow`. The trainer (T3, T4) must sum per-sample gradients in sample
+  order, so that a seed gives one weights hash on any machine and thread count. `OverlapAudit` compares grams as
+  strings, never by hash alone.
 
 ## Mined rules (from `DORYN_MINING_REPORT.md`)
 
@@ -132,7 +139,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   of milliseconds. Learned in Pocket-Sim (`1f71f62`) and dora-bio (`check_bench.py`). **Met (B-7):** gates 4 and 5
   hold the router's p99 to `SpeedBudget`: the 1 ms contract × the machine's measured pace (an in-run reference,
   clamped to 1–20) × `DORYN_SLOW_MACHINE`. `bench` still reports `p99_under_1ms` as measured. `./bricks.sh --variants`
-  reruns gates 1–5 under tiered compilation off, PGO off, server GC and Debug.
+  reruns gates 1–6 under tiered compilation off, PGO off, server GC and Debug.
 - **Suggest, never substitute.** An unknown command, option, action or workflow id gets "did you mean" by edit
   distance; nothing ever runs under the suggested name. Learned in dora-bio's `Program.cs` and Pocket-Sim's
   validator. **Met (B-9).**
@@ -145,7 +152,9 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   - keep the learning rate from rising;
   - report intervals over seeds.
 
-  Learned from dora-bio's PATHWAY and RESULTS, and from v1's mistakes.
+  Learned from dora-bio's PATHWAY and RESULTS, and from v1's mistakes. **Partly met (T1):** `PATHWAY.md` pre-registers
+  all five, `OverlapAudit` and `AdamOptimizer`'s refusal of a rising rate are gated, and nothing has been trained. The
+  rest is met only when T2–T5 follow it.
 - **Copying code.** Port only MIT code from the owner's repositories (project-dora-ml, Image-Preprocessor) or from
   Godot (MIT, keep the notice). Take ideas only from n8n (Sustainable Use License) and from gaonet, Pocket-Sim,
   hex_kitchen and project-sand (no licence).
@@ -154,16 +163,17 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 
 ```
 cd doryn
-./bricks.sh 5               # gates 0-5 (about 1 minute)
-./bricks.sh                 # gates 0-6: adds the self-test, 79 planted bugs (about 18 minutes)
+./bricks.sh 6               # gates 0-6 (about 1 minute)
+./bricks.sh                 # gates 0-7: adds the self-test, 91 planted bugs (about 20 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
-./bricks.sh --variants      # gates 1-5's tests under 5 runtime configurations (about 2 minutes)
+./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 2 minutes)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```
 
 The .NET 8 SDK comes from `apt install dotnet-sdk-8.0` in the cloud container. CI (`.github/workflows/doryn.yml`)
-runs gates 0–5 on x64 and arm64, the self-test and the runtime variants, on PRs into main, pushes to main and manual runs.
+runs gates 0–6 on x64 and arm64, the self-test and the runtime variants, on PRs into main, pushes to main and manual
+runs.
 
 ## Gotchas
 
@@ -186,5 +196,7 @@ runs gates 0–5 on x64 and arm64, the self-test and the runtime variants, on PR
   unrolled graph, but a document that writes one is refused.
 - `SpeedBudget.ReferenceNominalMs` is a dated measurement (2026-12-09, this container). Re-measure it only with a
   reason; the budget is never below the 1 ms contract whatever it says.
+- `OverlapAudit` doesn't use `string.Normalize`: under `InvariantGlobalization` it leaves non-ASCII text as it is. The
+  audit folds full-width forms itself (PATHWAY.md §12), so other compatibility forms are not unified.
 - The zero-allocation step test measures several windows and needs one clean one: the runtime's tier-up can allocate
   once on the test thread when the whole suite runs together.

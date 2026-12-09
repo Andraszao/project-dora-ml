@@ -115,9 +115,10 @@ Each value pool is shuffled with the same seed and split 70 / 15 / 15. A split d
 The audit runs on the generated instances, with the slots filled, because a value can join template words into a
 shared phrase. It reads **zero** on every comparison below, or T2's gate is red.
 
-- **Normalisation.** Unicode NFKC, then invariant lower case. A token is a maximal run of letters, digits and
+- **Normalisation.** Full-width ASCII forms (U+FF01–U+FF5E) and the ideographic space are folded to ASCII, then
+  everything is lower-cased with the runtime's invariant casing. A token is a maximal run of letters, digits and
   combining marks (by `Rune`); everything else separates tokens. So "Upper-case", "upper case" and the full-width
-  "ＵＰＰＥＲ ＣＡＳＥ" are the same two tokens.
+  "ＵＰＰＥＲ ＣＡＳＥ" are the same two tokens. (This replaced NFKC before any data existed; see §12.)
 - **Grams.** A text's grams are its windows of n = 4 consecutive tokens. A text with fewer than 4 tokens has one gram,
   its whole token sequence. Two texts overlap when they share a gram. The comparison is exact: grams are compared
   as strings, never by hash alone. A text with no token is refused; it can't be audited.
@@ -133,7 +134,7 @@ shared phrase. It reads **zero** on every comparison below, or T2's gate is red.
 
 The gate tests in T1 plant the failure modes that matter:
 
-- a missing lower-casing step, and NFC in place of NFKC;
+- a missing lower-casing step, and full-width forms left unfolded;
 - a dropped last window;
 - grams joined without a separator ("ab c" against "a bc");
 - the short-text rule dropped;
@@ -339,5 +340,13 @@ user better.
 
 ## 12. Deviations and addenda
 
-None yet. Entries are dated, say what changed and why, and say whether any score had been seen when the change was
-made.
+Entries are dated, say what changed and why, and say whether any score had been seen when the change was made.
+
+- **2026-12-09, T1: no NFKC in the audit.** No data, run or score existed. §3.5 first said "Unicode NFKC". DORYN
+  builds with invariant globalization (no ICU), where `string.Normalize` leaves non-ASCII text as it is: T1's first
+  test run showed full-width letters passing through, and a probe found NFKC and NFC both returning full-width
+  letters, a superscript, a decomposed accent and a ligature unchanged. Turning ICU on would also break the
+  determinism contract, because ICU's tables differ between machines. The audit now folds full-width ASCII forms and
+  the ideographic space itself, then lower-cases with the runtime's invariant casing. Other compatibility forms
+  (superscripts, ligatures) and decomposed accents are not unified, so T2 adds a rule: **requests and values are
+  printable ASCII**, and T2's gate refuses any that aren't.

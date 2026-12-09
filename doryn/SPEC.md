@@ -21,6 +21,7 @@ doryn/
   CLAUDE.md                     rules for AI sessions (brick discipline, what not to regress)
   README.md                     what works, what doesn't, quickstart
   DORYN_MINING_REPORT.md        audit of the owner's 12 repositories: reusable assets, pitfalls, backlog B-1..B-13
+  PATHWAY.md                    B-11's pre-registration: training and distillation (nothing has been trained)
   Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
   Doryn.sln                     core + tests + CLI
   bricks.sh                     ordered gates; --self-test plants every bug in MUTATIONS, one per scratch copy;
@@ -73,6 +74,7 @@ doryn/
       Orchestrator.cs           one request through Tier 1 → 2 → 3
     Bench/                      Brick 5: BenchmarkRunner (Footprint, scaling runs), MachineProbe (sysfs caches,
                                 MemoryProbe)
+    Training/                   Brick 6 (B-11, step T1): OverlapAudit (n-gram leakage audit), AdamOptimizer
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
     Fixtures/format-1.0.dwt     the pinned weight file of every shipped format minor (§3.5)
@@ -497,7 +499,8 @@ just after a write can still bring back the old file.
 | 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
 | 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | self-test | 79 planted bugs over gates 0–5, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
+| 6 | training | `Brick=6-training`, B-11's step T1 (PATHWAY.md §3.5, §5): the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics |
+| 7 | self-test | 91 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 
@@ -508,7 +511,7 @@ command, workflow subcommand or option gets a "did you mean" when one is within 
 - **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
   `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
   isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.
-- **Variants.** `./bricks.sh --variants` runs gates 1–5's tests under the default runtime, `DOTNET_TieredCompilation=0`,
+- **Variants.** `./bricks.sh --variants` runs gates 1–6's tests under the default runtime, `DOTNET_TieredCompilation=0`,
   `DOTNET_TieredPGO=0`, `DOTNET_gcServer=1` and a Debug build; every pinned hash, allocation check and speed budget must
   hold in each (B-7).
 

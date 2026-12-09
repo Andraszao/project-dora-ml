@@ -8,7 +8,7 @@
 #   ./bricks.sh --list       list the gates
 #   ./bricks.sh --self-test [N]  plant known bugs (gate N's only, with N) in scratch copies; each must turn its gate red
 #   ./bricks.sh --docs       only the MUTATIONS and docs checks (no .NET needed; CI runs them on docs-only changes)
-#   ./bricks.sh --variants   gates 1-5's tests under each runtime configuration in VARIANTS (B-7)
+#   ./bricks.sh --variants   gates 1-6's tests under each runtime configuration in VARIANTS (B-7)
 #
 # Scratch files (logs, self-test copies) live under one directory that an EXIT trap removes; INT and TERM exit through
 # it too, so an interrupted run leaves nothing behind (gate 0 checks this). Only SIGKILL can't be cleaned up after.
@@ -18,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 
-NAMES=(scaffold tensor model weights automation cli self-test)
+NAMES=(scaffold tensor model weights automation cli training self-test)
 CHECKS=(
   "solution builds with warnings as errors; every file write goes through AtomicFile; every planted bug can be planted; docs match the harness and the code; an interrupted self-test cleans up; one brick trait per test class; the core references nothing outside the runtime"
   "kernels vs double references; SIMD = lane-order emulation bit for bit; pinned kernel hash, again with DOTNET_EnableHWIntrinsic=0; arena reset, poison, zero allocation"
@@ -26,7 +26,8 @@ CHECKS=(
   "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model; AtomicFile flushes to disk before the rename"
   "schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal; output contracts; machine-authored policy; Tier 1 router latency"
   "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained"
-  "every planted bug in MUTATIONS (gates 0-5) turns its own gate red; an unmutated control copy stays green"
+  "B-11 step T1 (PATHWAY.md): the leakage audit folds case and full-width forms, checks every window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam vs a double reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, pinned bits, again without intrinsics"
+  "every planted bug in MUTATIONS (gates 0-6) turns its own gate red; an unmutated control copy stays green"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="" NESTED_GROUP=""
@@ -80,7 +81,7 @@ single_writer_check() {
 }
 
 # Every entry in MUTATIONS can be planted: exactly 3 '|', a gate that has tests, a file that exists, and text found
-# exactly once (the self-test's own rule). Otherwise the docs would count a bug that gate 6 can't plant, and gate 6
+# exactly once (the self-test's own rule). Otherwise the docs would count a bug that gate 7 can't plant, and gate 7
 # would only say so ten minutes in. A behaviour-preserving edit to the code can disarm a planted bug; this catches that.
 mutations_check() {
   printf '%s\0' "${MUTATIONS[@]}" | python3 -c '
@@ -191,9 +192,10 @@ gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 gate_3() { test_gate 3-weights; }
 gate_4() { test_gate 4-automation; }
 gate_5() { test_gate 5-cli; }
+gate_6() { test_gate 6-training && no_intrinsics_gate 6-training; }
 
 # ---- runtime variants (B-7) -------------------------------------------------
-# The gates run one configuration; a deployment may run another. Each variant runs gates 1-5's tests brick by brick (as
+# The gates run one configuration; a deployment may run another. Each variant runs gates 1-6's tests brick by brick (as
 # the gates do), so the pinned hashes, the zero-allocation checks and the speed budget must hold in every one of them.
 # Format: name|environment (space-separated NAME=VALUE, or empty)|build configuration.
 VARIANTS=(
@@ -212,7 +214,7 @@ variants() {
   for v in "${VARIANTS[@]}"; do
     IFS='|' read -r name vars config <<<"$v"
     start=$SECONDS passed=0
-    for brick in 1-tensor 2-model 3-weights 4-automation 5-cli; do
+    for brick in 1-tensor 2-model 3-weights 4-automation 5-cli 6-training; do
       code=0
       # shellcheck disable=SC2086  # $vars is a list of NAME=VALUE words
       out="$(env $vars dotnet test Doryn.sln -c "$config" --no-build --filter "Brick=$brick" 2>&1)" || code=$?
@@ -226,7 +228,7 @@ variants() {
     done
     printf "variant %-24s %-36s %-7s %4d tests passed  (%ss)\n" "$name" "${vars:-(no environment)}" "$config" "$passed" "$((SECONDS - start))"
   done
-  [[ $failures -eq 0 ]] && echo ">> gates 1-5 green under all ${#VARIANTS[@]} runtime variants"
+  [[ $failures -eq 0 ]] && echo ">> gates 1-6 green under all ${#VARIANTS[@]} runtime variants"
   return $((failures > 0))
 }
 
@@ -238,7 +240,7 @@ MUTATIONS=(
   $'0|tests/Doryn.Core.Tests/TensorTests.cs|[Trait(Bricks.Trait, Bricks.Tensor)]\npublic class ArenaTests|public class ArenaTests'
   '0|src/Doryn.Core/Tensors/Lanes.cs|public const int Width = 8;|public const int Width = 8; private static int _unused;'
   $'0|bricks.sh|n=0\n  root="$LOG_DIR/self-test"|n=0\n  root="$(mktemp -d "${TMPDIR:-/tmp}/doryn-selftest.XXXXXX")"'
-  '0|README.md|Plain `./bricks.sh` adds gate 6|Plain `./bricks.sh` adds gate 5'
+  '0|README.md|Plain `./bricks.sh` adds gate 7|Plain `./bricks.sh` adds gate 6'
   '0|README.md|known bugs, one at a time|known bugs (and 1 planted bugs), one at a time'
   $'0|bricks.sh|\nNAMES=(scaffold tensor model|\nNAMES=(scaffold tensors model'
   '0|README.md|20 registered primitives|21 registered primitives'
@@ -320,6 +322,19 @@ MUTATIONS=(
   '5|src/Doryn.Core/Automation/Workflows/ScheduleBook.cs|.Where(x => x.At <= to)|.Where(x => x.At <= from)'
   '5|tools/Doryn.Cli/Args.cs|throw new UsageException($"unknown option --{name}" + Suggest.DidYouMean(name, options, "--"));|throw new UsageException($"unknown option --{name}");'
   '5|src/Doryn.Core/Bench/BenchmarkRunner.cs|["p99_within_budget"] = p99 < budget.BudgetMs,|["p99_within_budget"] = p99 < 0,'
+  # B-11 (T1): the leakage audit and the optimizer.
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|Rune r = Rune.ToLowerInvariant(Fold(raw));|Rune r = Fold(raw);'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|>= 0xFF01 and <= 0xFF5E => new Rune(r.Value - 0xFEE0),|>= 0xFF01 and <= 0xFF5E => r,'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|for (int i = 0; i + n <= tokens.Count; i++)|for (int i = 0; i + n < tokens.Count; i++)'
+  "6|src/Doryn.Core/Training/OverlapAudit.cs|=> string.Join(' '|=> string.Concat("
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|if (tokens.Count < n) return [Key(tokens)];|if (tokens.Count < n) return [];'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|Compare("validation", validation, "train", train, n)|Compare("validation", validation, "train", [], n)'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|float correction1 = (float)(1 - _beta1Power);|float correction1 = 1f;'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|_m[i] = m;|_m[i] = 0f;'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|if (value > _learningRate)|if (value > float.MaxValue)'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|norm > clip ?|norm < clip ?'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|if (!double.IsFinite(norm))|if (double.IsInfinity(norm))'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|parameters[i] -= lr * mHat / (MathF.Sqrt(vHat) + eps);|parameters[i] -= lr * (mHat / (MathF.Sqrt(vHat) + eps));'
 )
 
 self_test() {
@@ -383,7 +398,7 @@ PY
   return $((failures > 0))
 }
 
-gate_6() { self_test; }
+gate_7() { self_test; }
 
 # ---- argument handling ------------------------------------------------------
 FIRST=0; UPTO=$LAST

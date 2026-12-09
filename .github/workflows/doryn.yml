@@ -74,7 +74,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     # Determinism is the point of running twice: the pinned hashes (kernel probe, generation, weight file) must come out
     # identical on x64 (AVX2) and arm64 (AdvSIMD), with and without hardware intrinsics.
-    name: "Bricks 0-5 on ${{ matrix.os }}"
+    name: "Bricks 0-6 on ${{ matrix.os }}"
     strategy:
       fail-fast: false
       matrix:
@@ -92,8 +92,8 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - name: Gates 0-5
-        run: ./bricks.sh 5
+      - name: Gates 0-6
+        run: ./bricks.sh 6
       - name: Benchmark (tiny preset, informational)
         run: |
           dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll bench --preset tiny --tokens 16 --repeats 3 --out bench-${{ matrix.os }}.json > /dev/null
@@ -103,10 +103,10 @@ jobs:
           path: doryn/bench-${{ matrix.os }}.json
 
   self-test:
-    # Gate 6: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
+    # Gate 7: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: "Gate 6: planted-bug self-test"
+    name: "Gate 7: planted-bug self-test"
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     defaults:
@@ -120,11 +120,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - name: Gate 6
-        run: ./bricks.sh --only 6
+      - name: Gate 7
+        run: ./bricks.sh --only 7
 
   variants:
-    # B-7: gates 1-5's tests under other runtime configurations (tiered compilation off, tiered PGO off, server GC, a
+    # B-7: gates 1-6's tests under other runtime configurations (tiered compilation off, tiered PGO off, server GC, a
     # Debug build). Pinned hashes, allocation checks and the pace-scaled speed budget must hold in each.
     needs: changes
     if: needs.changes.outputs.code == 'true'

@@ -21,10 +21,11 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   runs a small sub-DAG a literal 1–64 times; it is unrolled when the workflow is parsed, so every graph that runs is
   still acyclic. Active workflows run through Tier 1.
 
-> **Read this before anything else: the model's weights are synthetic and untrained.** This project has no training
-> brick. The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight
-> format and grammar masking. Its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the whole workflow
-> engine do not need the model and work fully.
+> **Read this before anything else: the model's weights are synthetic and untrained.** No model has been trained.
+> Training (B-11) is pre-registered in [`PATHWAY.md`](PATHWAY.md), and only its first step, a leakage audit and an
+> optimizer, is built. The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache,
+> the weight format and grammar masking. Its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the
+> whole workflow engine do not need the model and work fully.
 
 `SPEC.md` is the contract. It holds the directory tree, the architecture, the `.dwt` binary weight format (§3), the
 workflow schema (§4) and the gates (§6). `CLAUDE.md` gives the working rules.
@@ -35,7 +36,7 @@ You need the .NET 8 SDK (`apt install dotnet-sdk-8.0` on Ubuntu). Run every comm
 outputs shown are real.
 
 ```sh
-./bricks.sh 5                                  # gates 0–5, about 1 minute; stops at the first red
+./bricks.sh 6                                  # gates 0–6, about 1 minute; stops at the first red
 dotnet build Doryn.sln -c Release
 alias doryn='dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll'
 
@@ -78,12 +79,12 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 
 ## What is tested
 
-`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 18 minutes), which
-plants 79 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
+`./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 20 minutes), which
+plants 91 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
 control copy must stay green. Gate 0 checks that the counts in this table, the gate list and the figures the code
 defines (actions, vocabulary, context, thought steps) match the docs, and that SPEC's action table is the registry's.
-`./bricks.sh --variants` reruns gates 1–5's tests with tiered compilation off, tiered PGO off, server GC and a Debug
-build (2026-12-09: all five configurations green, 296 tests each).
+`./bricks.sh --variants` reruns gates 1–6's tests with tiered compilation off, tiered PGO off, server GC and a Debug
+build (2026-12-09: all five configurations green, 314 tests each).
 
 | gate | brick | proves | planted bugs |
 |---|---|---|---|
@@ -93,8 +94,9 @@ build (2026-12-09: all five configurations green, 296 tests each).
 | 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; the committed format-1.0 fixture matches its pinned SHA-256, reads back as the model it was written from, and the writer reproduces it; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 8 |
 | 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; action versions are exact and recorded at activation; dead outputs are refused at activation; repeat nodes unroll into acyclic graphs within their caps; "did you mean" suggestions; Tier 1 p99 within the pace-scaled budget | 34 |
 | 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes; misspelt commands and options get a suggestion; `registry --json/--markdown/--check` | 11 |
+| 6 | training | B-11's first step (T1, [`PATHWAY.md`](PATHWAY.md)): the leakage audit folds case and full-width forms, checks every 4-token window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam follows a double-precision reference through clipping and a lowered rate, keeps its moments between steps, clips by the global norm, refuses a rising learning rate and a non-finite gradient, and gives pinned bits with intrinsics on or off | 12 |
 
-CI (`.github/workflows/doryn.yml`) runs gates 0–5 on x64 and arm64, plus the self-test and the runtime variants, on
+CI (`.github/workflows/doryn.yml`) runs gates 0–6 on x64 and arm64, plus the self-test and the runtime variants, on
 PRs into `main`, on pushes to `main` and on manual runs.
 
 ## Benchmark (`doryn bench --preset small`)
@@ -128,11 +130,12 @@ Your numbers will differ. `bench.json` records the machine it ran on.
 
 ## Limitations
 
-- **Untrained weights.** There is no training code, so the model can't learn anything here, and Tier 2 can't produce
-  useful plans. With weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees
-  syntactically valid JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json`
-  afterwards. A trained `.dwt` would load unchanged, if one existed (header flag bit 0 marks trained weights). Any
-  accuracy figure would also need a held-out evaluation set, and none exists yet.
+- **Untrained weights.** Nothing has been trained, so Tier 2 can't produce useful plans. B-11's pre-registration
+  ([`PATHWAY.md`](PATHWAY.md)) fixes the data rules, splits, leakage audit, arms and adoption rule before any training
+  code; of the trainer, only the audit and the optimizer exist. With weights loaded, `doryn run` will usually refuse
+  the plan. The grammar mask guarantees syntactically valid JSON, not a valid ActionPlan, and the plan is checked
+  against `action-plan.schema.json` afterwards. A trained `.dwt` would load unchanged, if one existed (header flag
+  bit 0 marks trained weights). Any accuracy figure would also need a held-out evaluation set, and none exists yet.
 - **Small model, byte tokenizer.** The vocabulary is 264 tokens: 256 bytes plus 8 special tokens. Context is 256
   bytes (`tiny`) or 1,024 bytes (`small`). Each request runs on one thread; for determinism there is no parallel
   reduction.
@@ -173,4 +176,5 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   - **B-9:** suggestions are only text in an error message. Nothing ever runs under a suggested name.
   - **B-10:** a repeat's count is a literal. There is no "until" condition and no repeat inside a repeat.
 
-  Still open: B-11 (training).
+  Still open: B-11 (training). It is pre-registered in [`PATHWAY.md`](PATHWAY.md); step T1 (the leakage audit and the
+  optimizer, gate 6) is built, and nothing has been trained.

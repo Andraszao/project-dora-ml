@@ -322,11 +322,12 @@ The code prints "Panel actual size" at startup, so check that line before relyin
 
   Workflows are JSON DAGs of 20 registered primitives, promoted draft → verified → active. No code is generated or
   run at runtime. Nothing from v1 or `dora-bio/` is used. `doryn/.gdignore` keeps v1's Godot project out.
-- **The model's weights are synthetic and untrained.** There is no training brick: the mechanics are gated and the
-  text is noise. The benchmark reports accuracy as `null` on purpose.
-- **Gates:** `cd doryn && ./bricks.sh 5` runs gates 0–5 (scaffold → tensor → model → weights → automation → cli).
-  Plain `./bricks.sh` adds gate 6, the self-test, which plants 79 bugs; each one must turn its own gate red. CI is
-  `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
+- **The model's weights are synthetic and untrained.** Training (B-11) is pre-registered in `doryn/PATHWAY.md`, and only
+  its first step (a leakage audit and an optimizer, gate 6) is built. The mechanics are gated; the text is noise. The
+  benchmark reports accuracy as `null` on purpose.
+- **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 91 bugs; each one must turn its own gate red.
+  CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
   gaps B-1 to B-13. All but B-11 (training) are fixed:
   - every file write is flushed to disk before its rename;
