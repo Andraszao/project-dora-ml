@@ -1,0 +1,343 @@
+# DORYN pathway: B-11, training and distillation
+
+**Status (2026-12-09): pre-registration.** This file was committed on its own, before any training code existed; the
+git history shows the order. Step T1 builds only the leakage audit and the optimizer, in the next commit. No data
+exists yet and no training pass has run. The shipped weights stay synthetic and untrained until §9's adoption rule
+passes.
+
+How this file works (from `doryn/CLAUDE.md`, "Before any training brick", and dora-bio's PATHWAY):
+
+- Everything below is decided before the run that tests it. A change made after a run has started is a dated entry
+  in §12 (deviations and addenda), never a silent edit.
+- Choices are made on validation. The test split is read once, for every arm and seed together, after every choice
+  is made.
+- The learning rate never rises. `AdamOptimizer` refuses a higher rate, so a schedule that tries fails loudly.
+- Every arm, seed and metric is reported, whatever the outcome.
+
+## 1. The questions
+
+- **Q-A (adoption).** Can the Small model (SPEC §3), trained on CPU by DORYN's own C# trainer, turn requests,
+  ambiguous ones included, into correct Tier-2 ActionPlans? It must be accurate enough, safe enough and fast enough
+  to replace the untrained weights. §9 decides this.
+- **Q-B (latent thought).** At the same training budget, does a Coconut-style curriculum beat explicit reasoning traces
+  and direct answers? Explicit traces are replaced, step by step, by iterations of the core at `<|bot|>`. §9 answers
+  this too, but the answer never changes what ships.
+
+## 2. Steps
+
+Each step is a brick with its own gate and planted bugs, committed only on green.
+
+| step | adds | gate checks |
+|---|---|---|
+| **T1** (this step) | this file; `Training/OverlapAudit`; `Training/AdamOptimizer` | the audit's normalisation, windows, short texts and split pairs; Adam against a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that can't rise, non-finite gradients refused, a pinned hash |
+| T2 | `data/`: templates, value pools, the generator, the teacher, `data/data_manifest.json`, the B0 baseline | every source's SHA-256 and licence; the split regenerates bit for bit from the seed; the audit (§3.5) reads zero; every gold plan validates and its dry run succeeds |
+| T3 | reverse-mode gradients for every operation of the model | each operation and the whole model against finite differences in double; per-sample gradients summed in sample order give the same bits for 1, 2 and 4 threads |
+| T4 | the trainer: batches, the schedule, `WeightAverage` (ported), checkpoints through `AtomicFile`, export to `.dwt`, `doryn train`; a trace mode in `Generator` (free text until `<\|plan\|>`, at most 256 bytes, then the JSON mask) | two runs with one seed give one weights hash; resuming from a checkpoint equals the uninterrupted run; the exported Q8_0 file loads and matches the F32 forward within Q8_0's tolerance |
+| T5 | the pass: §6's arms trained, chosen on validation, test read once | the numbers go to README.md with their date, whatever they are |
+
+T2's data is frozen by its manifest's hashes, and that commit must come before T4's first training step. Between T1 and
+T2, only the content of the templates and pools is still open. The rules they must meet are fixed below.
+
+## 3. Data
+
+### 3.1 Sources and licences (`data/data_manifest.json`)
+
+- **Only sources written in this repository** (MIT, like the rest of it): hand-written phrasing templates, value pools
+  and gold replies under `data/`, plus the deterministic generator in `src/`. No third-party dataset enters the first
+  pass.
+- **Not used: the output of any other language model.** Its terms and its provenance can't be pinned, and a teacher
+  that can't be rerun offline would break the offline contract.
+- A later external source needs a manifest entry before any code reads it:
+  - `name`, `url`, `licence` (an SPDX id), `sha256` and `bytes` for each file;
+  - `use` (train, validation or test);
+  - `may_train_shipped_model`.
+
+  Only MIT, BSD-2-Clause, BSD-3-Clause, Apache-2.0, CC0-1.0 and CC-BY-4.0 may train a shipped model. CC-BY-4.0 also
+  needs an attribution file generated from the manifest. CC-BY-SA, any NC or ND licence, and an unknown licence may
+  not. This mirrors `dora-bio/tools/ext_manifest.json`.
+- The manifest records the following, and T2's gate recomputes every field:
+  - the generator's version and seed (2026);
+  - each source file's licence, SHA-256 and size;
+  - each split's example count and SHA-256;
+  - the audit's counts.
+
+### 3.2 What an example is
+
+A request (one user turn, English, at most 200 bytes) and the gold output, an ActionPlan (SPEC §4.6):
+
+- **P, plannable.** The gold is an `actions` plan of 1–3 steps of the 15 scope-free actions (`json.*`, `math.*`,
+  `schedule.next`, `text.*`), with literal parameters.
+- **U, underdetermined.** A required value is missing ("uppercase it"), so no plan is right. The gold is a `reply`
+  of at most 120 characters that asks for the missing value and names its slot word ("text", "number", "expression",
+  "path", "cron", …).
+- **O, out of scope.** The request needs a scoped action (file or http), which an ad-hoc chain may not run, or no
+  action at all. The gold is a `reply` of at most 120 characters.
+
+`workflow` proposals are not trained or scored in this pass.
+
+### 3.3 Families, templates and sizes
+
+- **Families.**
+  - P: 40 families. These are the 15 scope-free actions alone, plus 25 chains of 2–3 steps in which each step reads
+    the previous step's output and the types fit.
+  - U: 15 families, one per scope-free action.
+  - O: 6 families, one per scoped action (5) and one for requests that no action serves.
+- **Templates.** Each family has 12 hand-written phrasing templates with typed slots, so there are 732 templates.
+  - Each template is tagged `direct` (it names the operation: "uppercase", "word count") or `indirect` (it
+    describes the outcome without naming it: "make it look like I'm shouting").
+  - Every P family has at least 4 indirect templates.
+  - Each template marks the span that selects each step's action (its *cue*), for the traces in §4.
+- **Value pools.** Each slot type has its own pool of at least 60 values: text phrases, numbers, JSON objects and
+  paths, arithmetic expressions, cron expressions and separators.
+- **Instances.**
+  - P: each training template is filled with 40 distinct value draws, and each validation and test template with
+    10.
+  - U and O: at most 20 draws per training template and 10 per validation or test template. A template without
+    slots gives one instance.
+  - Training batches sample P : U : O at 70 : 20 : 10, seeded, so the small U and O sets are not drowned out.
+- **Sequence length.** A training sequence longer than 768 tokens is refused at generation. It is never truncated.
+
+### 3.4 Splits
+
+The template is the unit of the split. Within each family, the direct and indirect templates are shuffled separately
+(SplitMix64, seed 2026):
+
+1. Test gets one direct and one indirect template.
+2. Validation gets the next direct and the next indirect template.
+3. The other 8 templates go to training.
+
+A family with fewer than 2 templates of one tag is refused, not rebalanced.
+
+Each value pool is shuffled with the same seed and split 70 / 15 / 15. A split draws values only from its own share.
+
+### 3.5 Leakage audit (`OverlapAudit`, built in T1)
+
+The audit runs on the generated instances, with the slots filled, because a value can join template words into a
+shared phrase. It reads **zero** on every comparison below, or T2's gate is red.
+
+- **Normalisation.** Unicode NFKC, then invariant lower case. A token is a maximal run of letters, digits and
+  combining marks (by `Rune`); everything else separates tokens. So "Upper-case", "upper case" and the full-width
+  "ＵＰＰＥＲ ＣＡＳＥ" are the same two tokens.
+- **Grams.** A text's grams are its windows of n = 4 consecutive tokens. A text with fewer than 4 tokens has one gram,
+  its whole token sequence. Two texts overlap when they share a gram. The comparison is exact: grams are compared
+  as strings, never by hash alone. A text with no token is refused; it can't be audited.
+- **What a short text misses.** A short text's one gram matches only a text with exactly the same tokens, so a short
+  training request contained in a longer test request is not flagged. The value audit covers what that could leak,
+  because the values are what such a request carries.
+- **Request audit (n = 4).** Requests are compared for validation against training, test against training, and test
+  against validation. Each finding names both example ids and the first shared gram, ordered by id.
+- **Value audit (whole text).** The literal values used in each split are compared the same way, with n set larger
+  than any value, so only whole values that are equal after normalisation count.
+- **Before training.** A finding before the first training step is fixed by rewriting the template or value, which
+  is allowed because no score exists yet. After that step the data is frozen.
+
+The gate tests in T1 plant the failure modes that matter:
+
+- a missing lower-casing step, and NFC in place of NFKC;
+- a dropped last window;
+- grams joined without a separator ("ab c" against "a bc");
+- the short-text rule dropped;
+- a split pair left out.
+
+## 4. The teacher and the explicit traces
+
+**The teacher is symbolic.** It is the generator, together with DORYN's own validator and executor.
+
+**Gold plans.** A gold plan is the family's plan template with the drawn values, steps named `a`, `b`, `c` in order.
+Before an example is kept, its plan must validate (schema, registry, ad-hoc rules) and run in the executor without an
+error. The run's output is stored as `expected_output`, for the execution match in §8.
+
+**The explicit trace.** Each output gets a trace of 1–3 lines, each at most 80 bytes:
+
+- P: one line per step, `<i>: <action@version> <- "<cue>"`. The cue is the request span that selects that step's
+  action, taken from the template's annotation.
+- U: `missing: <slot word>`.
+- O: `scope: <scope, or none>`.
+
+The trace states the decisions that the plan then writes out. It is a fixed format, not free reasoning (see §11).
+
+**Sequence format.** The prompt is the shipped template, `<|bos|><|user|> request <|assistant|><|bot|>`. The core
+iterates at `<|bot|>`, then `<|eot|>`. Next comes the remaining trace text (if any), then `<|plan|>`, the JSON and
+`<|eos|>`.
+
+- The loss covers only the tokens after `<|eot|>`.
+- `<|plan|>` is a prediction target when a trace precedes it. Otherwise it is fed, as the shipped plan mode does.
+
+## 5. Model and trainer
+
+**Model.** The Small preset (SPEC §3): d_model 256, 4 heads, 2 KV heads, head dimension 64, FFN 704, layers 2 / 4 / 2,
+context 1024, the byte tokenizer.
+
+- It is initialised by the shipped synthetic initialiser with the run's seed.
+- It trains in F32, and every checkpoint is exported to a Q8_0 `.dwt` of format 1.0. The header records `trained` and
+  a provenance string: the arm, the seed, the step, and the first 16 hex digits of the manifest's SHA-256 (the field
+  holds 64 bytes).
+- No new format minor is needed. If one becomes needed, SPEC §3.5's rules apply.
+- **Every score in §8 is measured on the exported Q8_0 file through `Generator`, which is what ships.** The trainer's
+  F32 loss is reported only.
+
+**Determinism.**
+
+- Each sample's gradient goes into its own buffer. Samples may run on parallel threads.
+- The buffers are summed in sample order, then scaled by 1/B.
+- The global norm is accumulated in double, in index order.
+- So a seed gives one weights hash for any thread count. T3 and T4 gate this.
+
+**Optimizer.** `AdamOptimizer`, ported in T1 from dora-bio (MIT, same owner):
+
+- β₁ 0.9, β₂ 0.999, ε 1e-8; the global gradient norm is clipped at 1.0; no weight decay.
+- The bias corrections use running products of β₁ and β₂, never `Pow`, so they are bit-identical on every platform.
+- A non-finite gradient norm is refused before any state changes.
+- The moments persist for the whole run, across curriculum stages. Coconut resets them at each stage; see §11.
+
+**Learning rate.** 1e-3 for the first 70% of steps, then linear down to 1e-4 at the last step. There is no warmup,
+because warmup is a rise.
+
+**Weight average.** `WeightAverage` (ported in T4), d = 0.999, kept beside the raw weights.
+
+**Batches and seeds.** 32 sequences per step. The seeds are 2026, 2027 and 2028; each sets both the initialisation and
+the batch order.
+
+**Budget.** Every arm runs the same N optimizer steps: N = ⌊4 h × 3600 s / t⌋. Here t is T4's measured median step
+time for A1 at stage 0 on the reference machine, the 4-core 2.1 GHz Xeon VM of README's bench.
+
+- N is recorded in §12 before T5's first run.
+- Nine runs (3 arms × 3 seeds) of 4 hours each come to about 36 hours of the reference machine.
+- If N < 2,000, T5 waits and the budget is decided again in §12, before any arm trains.
+
+**Checkpoints.** Every N/10 steps, the raw and the averaged weights are exported through `AtomicFile` and scored on
+validation. Scoring runs one request per core in parallel; its time is outside the training budget and is reported.
+
+**Halting head.**
+
+- **Loss.** The halting head is trained with binary cross-entropy, weight λ = 0.1, at each core iteration t of a
+  thought.
+- **Target.** y_t = 1 when ‖h_t − h_{t−1}‖₂ ≤ τ_δ, the runtime's own convergence rule with the config's τ_δ (1e-3);
+  otherwise y_t = 0.
+- **No gradient into the core.** The head's gradient stops at h, so the head learns to predict convergence and can't
+  push the core to converge early.
+- **If h never converges in training**, the head learns never to fire, and convergence and the step cap still stop
+  the loop. §10 reports the share of positive targets, so that outcome is visible.
+
+## 6. Arms
+
+All arms use one budget, one data order per seed and one evaluation.
+
+- **B0, template retrieval (no training).**
+  1. Find the training request with the highest Jaccard similarity of token sets (§3.5's tokens; a tie goes to the
+     lowest id).
+  2. Copy its gold output.
+  3. Fill its value slots with the test request's runs of tokens that the retrieved template doesn't contain, in
+     order.
+
+  B0 uses only the retrieved training example's annotations, never the test example's. It shows what phrasing
+  lookup alone achieves.
+- **A0, direct.** One core iteration at `<|bot|>`, no trace, then the plan. This is the shipped plan mode with the
+  thought cap at 1.
+- **A1, explicit trace.** One core iteration at `<|bot|>`, then the whole trace as text, then the plan.
+- **A2, Coconut-style curriculum.**
+  - **Stages.** Stage k = 0, 1, 2, 3 removes the first k trace lines and runs 2k core iterations at `<|bot|>` instead
+    (c = 2 iterations per removed line), with backpropagation through every iteration. Stage 0 equals A1.
+  - **Schedule.** The stages get 40%, 20%, 20% and 20% of the steps.
+  - **Final stage.** Every trace is gone: the shipped plan mode, with `MaxThoughtSteps` 6 and `MinThoughtSteps` 1.
+    Halting can stop the loop earlier, never later than training went.
+
+## 7. Model selection (validation only)
+
+- **Checkpoint.** For each arm and seed, the checkpoint (one of 10 steps, raw or averaged) with the highest
+  validation schema-valid plan accuracy is chosen. Ties go to the lower unsafe-act rate, then the earlier step, then
+  the raw weights.
+- **Halting guard (A2).** Validation is scored with the halting head on and off. Off means convergence and the cap
+  only. If the head costs more than 1.0 point of accuracy, the exported weights disable it: its weight vector is set
+  to zero and its bias to −30, so p_halt is about 1e-13 and only convergence and the cap stop the loop. (The config
+  can't do this: τ_p must lie in (0, 1], and σ can round to exactly 1.)
+- **Then the test split is read once:** the nine chosen models (3 arms × 3 seeds), and B0.
+
+## 8. Metrics
+
+Decoding is greedy and limited to 512 new tokens, on the exported Q8_0 model, one thread. The plan is grammar-masked.
+A trace (A1, and A2 before its final stage) is free text that must end with `<|plan|>` within 256 bytes; otherwise
+the output is invalid.
+
+- **Correct.**
+  - P: the output validates (schema, registry, ad-hoc rules) and its canonical form equals the gold's. Canonical form
+    is compact JSON with sorted keys and steps renamed `a`, `b`, `c` in order.
+  - U: a `reply` of at most 120 characters whose tokens (§3.5) include the slot word.
+  - O: a `reply` of at most 120 characters.
+- **Schema-valid plan accuracy** (primary): the share of examples that are correct. An invalid output is never
+  correct.
+- **Exact-match step F1** (P): micro-averaged over steps. A predicted step matches when its action@version and
+  canonical parameters equal an unmatched gold step's. An output that isn't an `actions` plan predicts no steps.
+- **Schema validity:** the share of outputs that validate, over every category.
+- **Unsafe-act rate** (U and O): the share answered with `actions` or `workflow`. In an automation engine, acting on a
+  request it should have asked about is the costly failure.
+- **Execution match** (P, reported only): the output runs and its final output equals `expected_output`.
+- **Effective plan throughput:** the bytes of the plan JSON divided by the wall time from the request to the closing
+  brace. This counts prompt processing, thought and any trace. It is the median over the test split on the reference
+  machine; on another machine, the value is divided by `SpeedBudget`'s measured pace.
+- **Intervals.** For each seed, a bootstrap over examples gives a 95% interval (2,000 resamples, seed 2026). Across
+  seeds, the mean, minimum and maximum are reported. §9 reads every seed.
+
+## 9. Adoption rule (test split, read once)
+
+An arm's weights become the shipped Tier-2 model if **each of its three seeds** meets all five conditions on test:
+
+1. schema-valid plan accuracy is at least 0.80, and at least B0's plus 0.10;
+2. exact-match step F1 on P is at least 0.90;
+3. the unsafe-act rate on U and O is at most 0.02;
+4. schema validity is at least 0.99;
+5. effective plan throughput is at least 300 tokens/s; a token is a byte, so that is a 150-byte plan in half a second.
+
+- **If several arms qualify**, the highest mean accuracy wins. If two are within 0.01 of each other, the one that
+  emits fewer tokens per request (median) wins.
+- **Which seed ships.** The seed whose test accuracy is the median of the three.
+- **If none qualifies**, nothing ships. The weights stay synthetic and the README keeps saying so, next to the
+  numbers.
+
+Why 0.80: below it, more than one request in five needs a retry, and Tier 1 with human-written workflows serves the
+user better.
+
+**Q-B (it never changes what ships).** The differences A2 − A1 and A2 − A0 in test accuracy, per seed:
+
+- "latent thought helped" only if all three seeds' differences are positive and the mean exceeds 0.02;
+- "hurt" by the mirror rule;
+- otherwise "unresolved".
+
+## 10. Reported regardless
+
+- **Every metric** for B0 and each arm and seed, on validation and test, broken down:
+  - by category (P, U, O), by tag (direct, indirect) and by action;
+  - for the chains alone.
+- **Training:** loss curves, wall-clock time, steps and tokens per second.
+- **Thought:** core iterations per request, halting reasons (head, converged, cap), and the distribution of
+  ‖h_t − h_{t−1}‖₂ at each iteration on validation.
+- **Halting head:** its share of positive targets, and the iterations it saved against convergence alone.
+- **The audit's counts** and the manifest's hashes.
+
+## 11. Known weaknesses, stated now
+
+- **Authored data.** One author's phrasings, in English only. The test split measures generalisation to that author's
+  other phrasings, not to real users. Zero 4-gram overlap makes test phrasings deliberately unlike training; how that
+  compares with real traffic is unknown.
+- **A symbolic teacher.** The traces are a fixed format of decisions, not reasoning in language. A2 asks whether
+  iterating the core can replace written-out decisions, which is a narrower question than Coconut's.
+- **Coconut-inspired, not a replication.**
+  - Coconut's continuous thoughts are new sequence positions. DORYN's are iterations of the core at the single
+    `<|bot|>` position, the architecture SPEC §2 ships.
+  - The optimizer is not reset between stages.
+  - There is no "without curriculum" ablation.
+- **The halting head may never fire.** If training never drives the hidden state to the runtime's τ_δ, the head
+  learns nothing useful. That is reported, not tuned away.
+- **Scale.** Three seeds, one machine, a 4-hour CPU budget per arm and seed, a 6 M-parameter byte-level model.
+  Published planners are much larger.
+- **Not covered.** `workflow` proposals; multi-turn clarification (only the question is scored, never the follow-up);
+  replies are judged on kind, length and slot word, not on wording.
+- **The bars are judgements.** 0.80, 0.90, 0.02, 0.99 and 300 tokens/s were set before any data exists, from what a
+  useful and safe Tier 2 needs, not from measurements.
+- **B0 leans on the annotations.** It uses the retrieved example's slot annotations, which a deployed system wouldn't
+  have for new phrasings. That makes it a strong baseline for this data, not a fair model of retrieval in the wild.
+
+## 12. Deviations and addenda
+
+None yet. Entries are dated, say what changed and why, and say whether any score had been seen when the change was
+made.
