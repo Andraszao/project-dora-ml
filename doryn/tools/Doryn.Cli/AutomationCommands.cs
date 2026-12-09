@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Doryn.Automation;
+using Doryn.Automation.Actions;
 using Doryn.Automation.Json;
 using Doryn.Automation.Routing;
 using Doryn.Automation.Workflows;
@@ -41,8 +42,32 @@ public static class AutomationCommands
             "verify" => Verify(args.Expect(2, 2, "store"), o),
             "activate" => Activate(args.Expect(2, 2, "store", "approve"), o),
             "run" => RunWorkflow(args.Expect(2, 2, [.. Runtime.Options, "inputs"]), o),
-            var s => throw new UsageException($"unknown workflow subcommand '{s}'"),
+            var s => throw new UsageException($"unknown workflow subcommand '{s}'" + Suggest.DidYouMean(s, Subcommands)),
         };
+    }
+
+    private static readonly string[] Subcommands = ["list", "validate", "verify", "activate", "run"];
+
+    /// <summary>B-9: the live registry as a table, as JSON, or checked against a document's generated table.</summary>
+    public static int Registry(Args args, TextWriter o)
+    {
+        args.Expect(0, 0, "json", "markdown", "check");
+        var registry = ActionRegistry.Default();
+        if ((args.Has("json") ? 1 : 0) + (args.Has("markdown") ? 1 : 0) + (args.Has("check") ? 1 : 0) > 1)
+            throw new UsageException("registry takes one of --json, --markdown, --check FILE");
+        if (args.Option("check") is { } file)
+        {
+            if (RegistryDocs.Check(File.ReadAllText(file), registry) is { } problem)
+            {
+                o.WriteLine($"{file}: {problem}");
+                return 1;
+            }
+            o.WriteLine($"{file}: the action table matches the {registry.All.Count()} registered actions");
+            return 0;
+        }
+        if (args.Has("json")) Cli.WriteJson(o, RegistryDocs.Json(registry));
+        else o.Write(RegistryDocs.Markdown(registry));
+        return 0;
     }
 
     private static int List(Args args, TextWriter o)
@@ -125,6 +150,7 @@ public static class AutomationCommands
     {
         ["id"] = r.Id, ["ok"] = r.Ok, ["sha256"] = r.Sha256,
         ["findings"] = new JsonArray(r.Findings.Select(f => (JsonNode?)f.ToString()).ToArray()),
+        ["warnings"] = new JsonArray(r.Warnings.Select(f => (JsonNode?)f.ToString()).ToArray()),
         ["tests"] = new JsonArray(r.Tests.Select(t => (JsonNode?)new JsonObject
         {
             ["name"] = t.Name, ["passed"] = t.Passed, ["problem"] = t.Problem,

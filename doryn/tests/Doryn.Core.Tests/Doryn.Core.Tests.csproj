@@ -18,5 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../workflows/**/*.json" Link="workflows/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/*.dwt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

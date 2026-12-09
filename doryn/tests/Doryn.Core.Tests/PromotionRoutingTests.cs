@@ -359,8 +359,10 @@ public class PromotionRoutingTests
     }
 
     [Fact]
-    public void TierOneRoutesInUnderAMillisecondAtP99()
+    public void TierOneRoutesWithinTheSpeedBudgetAtP99()
     {
+        // B-7: the contract is 1 ms at p99; the gate allows the machine's measured pace (and DORYN_SLOW_MACHINE) on top.
+        var budget = SpeedBudget.Measure();
         var router = RouterWith(Flows.Examples);
         string[] requests =
         [
@@ -378,7 +380,29 @@ public class PromotionRoutingTests
         }
         Array.Sort(samples);
         double p99 = samples[(int)(samples.Length * 0.99)];
-        Assert.True(p99 < 1.0, $"p99 {p99:F3} ms (p50 {samples[samples.Length / 2]:F4} ms)");
+        Assert.True(p99 < budget.BudgetMs,
+                    $"p99 {p99:F3} ms (p50 {samples[samples.Length / 2]:F4} ms) over the budget {budget.BudgetMs:F2} ms "
+                    + $"(reference {budget.ReferenceMs:F3} ms, pace {budget.Pace:F2}, {SpeedBudget.SlowMachineVariable} {budget.SlowFactor})");
+    }
+
+    [Fact]
+    public void TheSpeedBudgetIsTheContractScaledByPaceNeverTighter()
+    {
+        Assert.Equal(1.0, SpeedBudget.ContractMs);
+        Assert.Equal(1.0, SpeedBudget.Pace(SpeedBudget.ReferenceNominalMs / 3));     // a faster machine is held to the contract
+        Assert.Equal(1.0, SpeedBudget.Pace(SpeedBudget.ReferenceNominalMs));
+        Assert.Equal(2.5, SpeedBudget.Pace(SpeedBudget.ReferenceNominalMs * 2.5), 9);
+        Assert.Equal(SpeedBudget.MaxPace, SpeedBudget.Pace(SpeedBudget.ReferenceNominalMs * 1e6));
+        Assert.Equal(1.0, SpeedBudget.SlowFactor(null));
+        Assert.Equal(1.0, SpeedBudget.SlowFactor(" "));
+        Assert.Equal(3.0, SpeedBudget.SlowFactor("3"));
+        Assert.Equal(1.5, SpeedBudget.SlowFactor("1.5"));
+        foreach (var bad in new[] { "0.5", "0", "-2", "101", "fast", "NaN", "Infinity", "2,5" })
+            Assert.Contains("DORYN_SLOW_MACHINE must be a number from 1 to 100", Assert.Throws<ArgumentException>(() => SpeedBudget.SlowFactor(bad)).Message);
+        Assert.Equal(6.0, SpeedBudget.BudgetMs(2, 3), 9);
+        Assert.Equal(SpeedBudget.ContractMs, SpeedBudget.BudgetMs(1, 1));
+        var (reference, pace, _, budget) = SpeedBudget.Measure();
+        Assert.True(reference > 0 && pace >= 1 && budget >= SpeedBudget.ContractMs);
     }
 
     // ---- orchestrator --------------------------------------------------------------------------------------------------

@@ -20,27 +20,36 @@ public sealed record RunResult(JsonNode? Output, string? Error, string? FailedNo
 /// re-checks scopes and parameter types at run time, stops at the first failing node, and fails a run whose output
 /// breaks the workflow's output_schema (live runs and dry runs alike).
 /// </summary>
-public sealed class WorkflowExecutor(ActionRegistry registry)
+public sealed class WorkflowExecutor(ActionRegistry registry, long maxRunChars = WorkflowExecutor.MaxRunChars)
 {
     /// <summary>Largest value (compact JSON characters) a node may produce.</summary>
     public const int MaxValueChars = 8 * 1024 * 1024;
+
+    /// <summary>Largest total of every node's output in one run (B-10: up to 1024 unrolled nodes, each up to MaxValueChars).</summary>
+    public const long MaxRunChars = 32L * 1024 * 1024;
 
     public ActionRegistry Registry => registry;
 
     public RunResult Run(WorkflowDefinition wf, JsonObject inputs, ActionEnvironment environment)
     {
         var trace = new List<NodeRun>();
+        if (wf.ExecutionOrder != WorkflowGraph.ExecutionOrder)
+            return RunResult.Failed($"execution_order {wf.ExecutionOrder} is not supported (this build runs {WorkflowGraph.ExecutionOrder})", trace);
         if (BindInputs(wf, inputs, out var bound) is { } bindError) return RunResult.Failed(bindError, trace);
         var order = WorkflowGraph.Order(wf);
         if (order is null) return RunResult.Failed("the graph has a cycle", trace);
         var context = new ActionContext(environment, wf.Permissions);
         var outputs = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
         var scope = new TemplateScope(bound, outputs);
+        long held = 0;
         foreach (var node in order)
         {
-            var (output, error) = RunNode(wf, node, scope, context);
+            var (output, error, chars) = RunNode(wf, node, scope, context);
             trace.Add(new NodeRun(node.Id, node.Action, JsonValues.Clone(output), error));
             if (error is not null) return RunResult.Failed($"node '{node.Id}' ({node.Action}): {error}", trace, node.Id);
+            held += chars;
+            if (held > maxRunChars)
+                return RunResult.Failed($"node '{node.Id}' ({node.Action}): the run's outputs total more than {maxRunChars} characters", trace, node.Id);
             outputs[node.Id] = output;
         }
         JsonNode? result;
@@ -54,23 +63,24 @@ public sealed class WorkflowExecutor(ActionRegistry registry)
         return new RunResult(result, null, null, trace);
     }
 
-    private (JsonNode? Output, string? Error) RunNode(WorkflowDefinition wf, WorkflowNode node, TemplateScope scope, ActionContext context)
+    private (JsonNode? Output, string? Error, long Chars) RunNode(WorkflowDefinition wf, WorkflowNode node, TemplateScope scope, ActionContext context)
     {
         var action = registry.Find(node.Action);
-        if (action is null) return (null, "no such registered action");
+        if (action is null) return (null, registry.Problem(node.Action), 0);
         var missing = action.Scope & ~wf.Permissions.Scopes;
-        if (missing != ActionScope.None) return (null, $"needs {Scopes.Describe(missing)}, which this workflow wasn't granted");
+        if (missing != ActionScope.None) return (null, $"needs {Scopes.Describe(missing)}, which this workflow wasn't granted", 0);
         JsonObject parameters;
         try { parameters = (JsonObject)Templates.Resolve(node.Params, scope)!; }
-        catch (Exception e) when (e is ActionException or TemplateException) { return (null, e.Message); }
-        if (CheckParameters(action, parameters) is { } paramError) return (null, paramError);
+        catch (Exception e) when (e is ActionException or TemplateException) { return (null, e.Message, 0); }
+        if (CheckParameters(action, parameters) is { } paramError) return (null, paramError, 0);
         try
         {
             var output = action.Execute(parameters, context);
-            return JsonValues.ToCompact(output).Length > MaxValueChars ? (null, $"output is larger than {MaxValueChars} characters") : (output, null);
+            int chars = JsonValues.ToCompact(output).Length;
+            return chars > MaxValueChars ? (null, $"output is larger than {MaxValueChars} characters", 0) : (output, null, chars);
         }
-        catch (ActionException e) { return (null, e.Message); }
-        catch (Exception e) when (e is not OutOfMemoryException) { return (null, $"internal error ({e.GetType().Name}): {e.Message}"); }
+        catch (ActionException e) { return (null, e.Message, 0); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return (null, $"internal error ({e.GetType().Name}): {e.Message}", 0); }
     }
 
     /// <summary>Resolved parameters against the action's declaration: required present, nothing unknown, types right.</summary>

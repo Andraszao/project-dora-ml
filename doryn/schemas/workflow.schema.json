@@ -9,6 +9,7 @@
   "properties": {
     "$schema": { "type": "string" },
     "schema_version": { "const": 1 },
+    "execution_order": { "const": 1 },
     "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
     "name": { "type": "string", "minLength": 1, "maxLength": 120 },
     "description": { "type": "string", "maxLength": 2000 },
@@ -60,13 +61,36 @@
         "file_roots": { "type": "array", "maxItems": 16, "items": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$" } }
       }
     },
-    "node": {
+    "node": { "oneOf": [ { "$ref": "#/$defs/action_node" }, { "$ref": "#/$defs/repeat_node" } ] },
+    "action_node": {
       "type": "object", "required": ["id", "action"], "additionalProperties": false,
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
-        "action": { "type": "string", "pattern": "^(http|file|json|math|text|schedule)\\.[a-z_]+$" },
+        "action": { "type": "string", "pattern": "^(http|file|json|math|text|schedule)\\.[a-z_]+(@[1-9][0-9]{0,2})?$" },
         "params": { "type": "object" },
         "description": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "repeat_node": {
+      "type": "object", "required": ["id", "repeat"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "description": { "type": "string", "maxLength": 500 },
+        "repeat": {
+          "type": "object", "required": ["count", "sub_dag"], "additionalProperties": false,
+          "properties": {
+            "count": { "type": "integer", "minimum": 1, "maximum": 64 },
+            "initial": { "type": "string", "minLength": 1, "maxLength": 200 },
+            "sub_dag": {
+              "type": "object", "required": ["nodes", "edges", "result"], "additionalProperties": false,
+              "properties": {
+                "nodes": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/action_node" } },
+                "edges": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/edge" } },
+                "result": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" }
+              }
+            }
+          }
+        }
       }
     },
     "edge": {

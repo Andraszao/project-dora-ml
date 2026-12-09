@@ -129,7 +129,7 @@ public sealed class Orchestrator(
     private JsonNode Help() => new JsonObject
     {
         ["commands"] = new JsonArray("/math <expr>", "/action <name> {params}", "/run <workflow> {inputs}", "/help"),
-        ["ad_hoc_actions"] = new JsonArray(executor.Registry.All.Where(a => a.Scope == ActionScope.None).Select(a => (JsonNode?)a.Name).ToArray()),
+        ["ad_hoc_actions"] = new JsonArray(executor.Registry.All.Where(a => a.Scope == ActionScope.None).Select(a => (JsonNode?)$"{a.Name}@{a.Version}").ToArray()),
         ["active_workflows"] = new JsonArray(router.Active.Keys.Select(k => (JsonNode?)k).ToArray()),
     };
 

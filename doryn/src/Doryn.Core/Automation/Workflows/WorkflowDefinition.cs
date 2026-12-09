@@ -115,6 +115,12 @@ public sealed class WorkflowDefinition
     /// <summary>"human", "doryn", or null when the document doesn't say.</summary>
     public string? Author { get; init; }
 
+    /// <summary>
+    /// The node-ordering semantics the workflow was written for (<c>execution_order</c>, B-4; absent means 1). Only
+    /// <see cref="WorkflowGraph.ExecutionOrder"/> runs; a changed ordering would get a new number, never replace 1.
+    /// </summary>
+    public int ExecutionOrder { get; init; } = WorkflowGraph.ExecutionOrder;
+
     public InputSpec? FindInput(string name) => Inputs.FirstOrDefault(i => i.Name == name);
     public WorkflowNode? FindNode(string id) => Nodes.FirstOrDefault(n => n.Id == id);
 
@@ -122,6 +128,7 @@ public sealed class WorkflowDefinition
     public static WorkflowDefinition FromSchemaValid(JsonObject doc)
     {
         var permissions = (JsonObject)doc["permissions"]!;
+        var (nodes, edges, output) = RepeatExpansion.Expand((JsonArray)doc["nodes"]!, (JsonArray)doc["edges"]!, doc["output"]);
         return new WorkflowDefinition
         {
             Id = doc["id"]!.GetValue<string>(),
@@ -131,14 +138,13 @@ public sealed class WorkflowDefinition
             Permissions = new Permissions(
                 Strings(permissions["scopes"]).Aggregate(ActionScope.None, (acc, s) => acc | Scopes.Parse(s)),
                 Strings(permissions["http_hosts"]), Strings(permissions["file_roots"])),
-            Nodes = ((JsonArray)doc["nodes"]!).Select((n, i) => new WorkflowNode(
-                n!["id"]!.GetValue<string>(), n["action"]!.GetValue<string>(),
-                n["params"] is JsonObject p ? (JsonObject)p.DeepClone() : new JsonObject(), i)).ToList(),
-            Edges = ((JsonArray)doc["edges"]!).Select(e => new WorkflowEdge(e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())).ToList(),
-            Output = JsonValues.Clone(doc["output"]),
+            Nodes = nodes,   // repeat nodes arrive unrolled (B-10): every node here is one registered action
+            Edges = edges,
+            Output = output,
             Tests = ((JsonArray)doc["tests"]!).Select(t => ParseTest((JsonObject)t!)).ToList(),
             OutputSchema = doc["output_schema"] is JsonObject contract ? ParseContract(contract) : null,
             Author = doc["provenance"]?["author"]?.GetValue<string>(),
+            ExecutionOrder = doc["execution_order"]?.GetValue<int>() ?? WorkflowGraph.ExecutionOrder,
         };
     }
 

@@ -66,6 +66,9 @@ public sealed partial class WorkflowStore(string root)
 
 public sealed record PromotionReport(string Id, bool Ok, IReadOnlyList<Finding> Findings, string? Sha256, IReadOnlyList<TestOutcome> Tests)
 {
+    /// <summary>Problems that don't stop verification but do stop activation (dead outputs, B-6).</summary>
+    public IReadOnlyList<Finding> Warnings { get; init; } = [];
+
     public static PromotionReport Refused(string id, CheckStage stage, string message) => new(id, false, [new Finding(stage, message)], null, []);
 }
 
@@ -132,7 +135,8 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
             findings.Add(new Finding(CheckStage.DryRun,
                 "every test was recorded from the run it checks (\"origin\": \"observed\"), which proves reproducibility, not " +
                 "correctness; add at least one authored test"));
-        return new PromotionReport(id, findings.Count == 0, findings, sha, tests);
+        var warnings = validator.DeadOutputs(report.Workflow).Select(n => new Finding(CheckStage.Graph, WorkflowValidator.DeadOutputMessage(n))).ToList();
+        return new PromotionReport(id, findings.Count == 0, findings, sha, tests) { Warnings = warnings };
     }
 
     /// <summary>draft/&lt;id&gt;.json → verified/, with a verification record. On failure nothing moves.</summary>
@@ -151,6 +155,7 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
             ["verified_at"] = Timestamp(clock.Now),
             ["checks"] = new JsonArray(Checks.Select(c => (JsonNode?)c).ToArray()),
             ["tests"] = new JsonArray(report.Tests.Select(t => (JsonNode?)t.Name).ToArray()),
+            ["warnings"] = new JsonArray(report.Warnings.Select(w => (JsonNode?)w.ToString()).ToArray()),
         });
         return report;
     }
@@ -169,6 +174,7 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
         if (approvedBy is not null && !IsApprovalName(approvedBy))
             return PromotionReport.Refused(id, CheckStage.Policy, "an approval must be a name of 1–100 printable characters");
         var policy = MachinePolicyProblems(wf, approvedBy).Select(p => new Finding(CheckStage.Policy, p)).ToList();
+        policy.AddRange(report.Warnings.Select(w => new Finding(CheckStage.Policy, w.Message)));
         var others = LoadActive().Loaded.Where(w => w.Id != id).ToList();
         policy.AddRange(TriggerOverlap.Find([.. others, wf]).Where(o => o.Owner == id || o.Other == id)
                                       .Select(o => new Finding(CheckStage.Policy, o.ToString())));
@@ -182,6 +188,8 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
             ["approved_by"] = approvedBy,
             ["author"] = wf.Author,
             ["scopes"] = new JsonArray(Scopes.ToNames(wf.Permissions.Scopes).Select(s => (JsonNode?)s).ToArray()),
+            ["execution_order"] = wf.ExecutionOrder,
+            ["actions"] = new JsonArray(ResolvedActions(wf).Select(a => (JsonNode?)a).ToArray()),
         });
         return report;
     }
@@ -208,6 +216,7 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
             if (!report.Ok) refused.Add((id, string.Join("; ", report.Findings)));
             else if (report.Workflow!.Id != id) refused.Add((id, "document id doesn't match its file name"));
             else if (MachinePolicyProblems(report.Workflow, ApprovedBy(record!)) is { Count: > 0 } policy) refused.Add((id, string.Join("; ", policy)));
+            else if (validator.DeadOutputs(report.Workflow) is { Count: > 0 } dead) refused.Add((id, string.Join("; ", dead.Select(WorkflowValidator.DeadOutputMessage))));
             else loaded.Add(report.Workflow);
         }
         var overlaps = TriggerOverlap.Find(loaded);
@@ -218,6 +227,10 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
         }
         return new ActiveSet(loaded, refused.OrderBy(r => r.Id, StringComparer.Ordinal).ToList());
     }
+
+    /// <summary>The exact versions a workflow runs (<c>name@N</c>, bare names resolved to @1), distinct and sorted.</summary>
+    public static IReadOnlyList<string> ResolvedActions(WorkflowDefinition wf) =>
+        wf.Nodes.Select(n => ActionRef.Parse(n.Action)?.ToString() ?? n.Action).Distinct().Order(StringComparer.Ordinal).ToList();
 
     /// <summary>The record's approval, if it is one Activate would have accepted.</summary>
     private static string? ApprovedBy(byte[] record) =>

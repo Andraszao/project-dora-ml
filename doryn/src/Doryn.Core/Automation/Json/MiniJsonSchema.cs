@@ -204,8 +204,10 @@ public sealed class MiniJsonSchema
             int matches = results.Count(e => e.Count == 0);
             if (matches == 0)
             {
-                var closest = results.OrderBy(e => e.Count).First();
-                errors.Add($"{at}: matches none of the {branches.Count} allowed shapes; closest: {string.Join("; ", closest)}");
+                var ranked = results.OrderBy(e => e.Count).ToList();
+                // One branch clearly closest (fewer errors than any other): the document meant that shape, so say what is wrong with it.
+                if (ranked.Count == 1 || ranked[0].Count < ranked[1].Count) errors.AddRange(ranked[0]);
+                else errors.Add($"{at}: matches none of the {branches.Count} allowed shapes; closest: {string.Join("; ", ranked[0])}");
             }
             else if (matches > 1) errors.Add($"{at}: matches {matches} of the allowed shapes; it must match exactly one");
         }

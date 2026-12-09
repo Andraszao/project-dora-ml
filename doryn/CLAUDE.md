@@ -31,13 +31,15 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              LatentLoop (HaltingPolicy, traces), ByteTokenizer, JsonGrammar, Sampler, Generator
   Weights/   Brick 3: Crc32C, WeightFileFormat, WeightFileWriter, WeightFileReader (mapped, zero-copy)
   IO/        Brick 3: AtomicFile, the only code that writes files (temp, flush to disk, rename; gate 0 enforces it)
-  Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives),
-             Workflows/ (definition, templates, validator, executor + dry runner, promotion, TriggerOverlap, ScheduleBook),
-             Routing/ (DeterministicRouter, ExactMath), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer),
+  Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives, registry
+             keyed by name@version, RegistryDocs), Workflows/ (definition, templates, Repeat unrolling, validator with
+             dead outputs, executor + dry runner, promotion, TriggerOverlap, ScheduleBook), Routing/ (DeterministicRouter,
+             ExactMath, SpeedBudget), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer), Suggest.cs,
              Orchestrator.cs
   Bench/     Brick 5: BenchmarkRunner (Footprint), MachineProbe (sysfs caches), MemoryProbe
-tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands, BenchCommand, Daemon)
+tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon)
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
+  Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
 workflows/draft/         six example workflows (the tests load them; keep their dry runs green and their examples apart)
 ```
 
@@ -65,10 +67,18 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   triggers use the non-backtracking regex engine and match the whole request. Live runs are offline unless
   `--allow-network`. Don't add an action that runs a process, evaluates code or reads outside the sandbox.
 - **Promotion policy.** A phrase trigger lists `examples`; each must reach its own workflow, and no other active
-  pattern may accept one (Activate and LoadActive refuse overlaps). A workflow whose tests are all
-  `"origin": "observed"` doesn't verify. Every author but `"human"` needs an `output_schema`, an authored test that
-  expects an error, and `--approve <name>`. Don't weaken any of these to make a crystallized draft pass; edit the
-  draft instead.
+  pattern may accept one (Activate and LoadActive refuse overlaps). A node whose output nothing reads and whose action
+  changes nothing outside the run is a dead output: a warning at verify, refused at activate and load. A workflow
+  whose tests are all `"origin": "observed"` doesn't verify. Every author but `"human"` needs an `output_schema`, an
+  authored test that expects an error, and `--approve <name>`. Don't weaken any of these to make a crystallized draft
+  pass; edit the draft instead.
+- **Actions and the registry.** A behaviour change a stored workflow could notice is a new action version registered
+  beside the old one (`public override int Version => 2`), never an edit of version 1. Lookups are exact: never fall
+  back to another version. SPEC §4.2a's table is generated (`doryn registry --markdown`); gate 0 fails when it drifts,
+  so regenerate it after changing an action's name, version, scope, parameters or description.
+- **Repeat nodes are unrolled, not looped.** `RepeatExpansion.Expand` rewrites templates at parse time; the executor
+  never sees a repeat. Keep the count literal (1–64), the sub-DAG flat (no nested repeats) and the caps (1,024 nodes,
+  8,192 edges, 32 MiB of outputs per run). Never add an "until" condition: that needs evaluation.
 - **Writing files.** Only `Doryn.IO.AtomicFile` writes files in `src/` and `tools/` (gate 0 greps for `File.Write*`,
   `File.Move`, `FileMode.Create` and the like). Tests may write directly.
 - **Honesty about the model.** Weights are untrained, so never report an accuracy, quality or "it understands"
@@ -106,7 +116,9 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 - **Version what persists.** Every persisted format and every behaviour a stored file depends on carries a version:
   the weight format, action versions and the execution order. Changes are additive, and one fixture per version is
   pinned by hash. Learned in dora-bio formats 2→8, gaonet's pipelines, Pocket-Sim's saves and n8n's `typeVersion`.
-  **Partly open: B-4, B-5.**
+  **Met (B-4, B-5):** actions carry `@version` and lookups are exact; the activation record stores `execution_order`
+  and the resolved `name@version` list; SPEC §3.5 states the weight format's evolution rules, and gate 3 pins
+  `Fixtures/format-1.0.dwt` by SHA-256. A new minor adds a fixture and a hash; it never edits an old one.
 - **Docs are code.** Numbers in README.md and SPEC.md must be recomputed by a gate. Every audited repository's docs
   drifted. **Met (B-8)** for the planted-bug counts, the gate list and ranges, and the figures the code defines
   (`mutations_check` and `docs_check` in bricks.sh, `ScaffoldTests.DocumentedFiguresMatchTheCode`). A new number in a
@@ -117,8 +129,13 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   exit through it, and nested runs `exec` so each level waits for the one below. Found when a stopped self-test left
   a copy in `/tmp`. **Met (B-13)**, except after SIGKILL.
 - **Speed gates are relative.** Gate speed against an in-run reference or a measured machine pace, not a fixed number
-  of milliseconds. Learned in Pocket-Sim (`1f71f62`) and dora-bio (`check_bench.py`). **Open: B-7**; gates 4 and 5
-  still assert p99 < 1 ms, with about 30× headroom.
+  of milliseconds. Learned in Pocket-Sim (`1f71f62`) and dora-bio (`check_bench.py`). **Met (B-7):** gates 4 and 5
+  hold the router's p99 to `SpeedBudget`: the 1 ms contract × the machine's measured pace (an in-run reference,
+  clamped to 1–20) × `DORYN_SLOW_MACHINE`. `bench` still reports `p99_under_1ms` as measured. `./bricks.sh --variants`
+  reruns gates 1–5 under tiered compilation off, PGO off, server GC and Debug.
+- **Suggest, never substitute.** An unknown command, option, action or workflow id gets "did you mean" by edit
+  distance; nothing ever runs under the suggested name. Learned in dora-bio's `Program.cs` and Pocket-Sim's
+  validator. **Met (B-9).**
 - **Measure what the name says.** A metric that can't be measured is reported as absent (`null` plus a reason), never
   as a proxy. Learned in Image-Preprocessor, whose "CPU usage" is really FPS. Met today.
 - **Before any training brick (B-11):**
@@ -138,14 +155,15 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 5               # gates 0-5 (about 1 minute)
-./bricks.sh                 # gates 0-6: adds the self-test, 64 planted bugs (about 15 minutes)
+./bricks.sh                 # gates 0-6: adds the self-test, 79 planted bugs (about 18 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
+./bricks.sh --variants      # gates 1-5's tests under 5 runtime configurations (about 2 minutes)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```
 
 The .NET 8 SDK comes from `apt install dotnet-sdk-8.0` in the cloud container. CI (`.github/workflows/doryn.yml`)
-runs gates 0–5 on x64 and arm64 and the self-test, on PRs into main, pushes to main and manual runs.
+runs gates 0–5 on x64 and arm64, the self-test and the runtime variants, on PRs into main, pushes to main and manual runs.
 
 ## Gotchas
 
@@ -162,3 +180,11 @@ runs gates 0–5 on x64 and arm64 and the self-test, on PRs into main, pushes to
   run from doing the same; don't set it yourself.
 - A crystallized chain is constant (literal parameters, no inputs), so it can't fail. To give it a negative test,
   turn a literal into an input with the observed value as its default.
+- `MiniJsonSchema`'s `oneOf` reports the errors of the one branch that is clearly closest (fewest errors), so a node
+  with a bad `action` still says `$.nodes[0].action: …`, not "matches none of 2 shapes".
+- Unrolled repeat ids contain `#` (`total#3#acc`). The template grammar accepts them so the graph stage can check the
+  unrolled graph, but a document that writes one is refused.
+- `SpeedBudget.ReferenceNominalMs` is a dated measurement (2026-12-09, this container). Re-measure it only with a
+  reason; the budget is never below the 1 ms contract whatever it says.
+- The zero-allocation step test measures several windows and needs one clean one: the runtime's tier-up can allocate
+  once on the test thread when the whole suite runs together.

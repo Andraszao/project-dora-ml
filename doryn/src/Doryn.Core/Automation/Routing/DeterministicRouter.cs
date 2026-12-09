@@ -88,7 +88,8 @@ public sealed partial class DeterministicRouter
                 if (args is null) return RouteDecision.Invalid("command", problem!);
                 return m.Groups["cmd"].Value == "run" ? WorkflowCall("command", parts.Groups["name"].Value, args) : ActionCall("command", parts.Groups["name"].Value, args);
             default:
-                return RouteDecision.Invalid("command", $"unknown command /{m.Groups["cmd"].Value} (try /help)");
+                return RouteDecision.Invalid("command", $"unknown command /{m.Groups["cmd"].Value}"
+                                                        + Suggest.DidYouMean(m.Groups["cmd"].Value, SlashCommands, "/") + " (try /help)");
         }
     }
 
@@ -155,14 +156,17 @@ public sealed partial class DeterministicRouter
     private RouteDecision ActionCall(string rule, string name, JsonObject parameters)
     {
         var action = _registry.Find(name);
-        if (action is null) return RouteDecision.Invalid(rule, $"no registered action '{name}'");
+        if (action is null) return RouteDecision.Invalid(rule, _registry.Problem(name)!);
         if (action.Scope != ActionScope.None)
             return RouteDecision.Invalid(rule, $"{name} needs {Scopes.Describe(action.Scope)}; only scope-free actions run ad hoc (put it in a workflow)");
         return new RouteDecision(RouteKind.Action, rule, name, parameters);
     }
 
     private RouteDecision WorkflowCall(string rule, string id, JsonObject inputs) =>
-        _active.ContainsKey(id) ? new RouteDecision(RouteKind.Workflow, rule, id, inputs) : RouteDecision.Invalid(rule, $"no active workflow '{id}'");
+        _active.ContainsKey(id) ? new RouteDecision(RouteKind.Workflow, rule, id, inputs)
+                                : RouteDecision.Invalid(rule, $"no active workflow '{id}'" + Suggest.DidYouMean(id, _active.Keys));
+
+    private static readonly string[] SlashCommands = ["help", "list", "math", "action", "run"];
 
     private static JsonObject? ParseObject(string json, out string? problem)
     {

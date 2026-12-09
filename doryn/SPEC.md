@@ -23,7 +23,8 @@ doryn/
   DORYN_MINING_REPORT.md        audit of the owner's 12 repositories: reusable assets, pitfalls, backlog B-1..B-13
   Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
   Doryn.sln                     core + tests + CLI
-  bricks.sh                     ordered gates; --self-test plants every bug in MUTATIONS, one per scratch copy
+  bricks.sh                     ordered gates; --self-test plants every bug in MUTATIONS, one per scratch copy;
+                                --variants reruns the tests under other runtime configurations
   .gdignore                     keeps the v1 Godot project at the repo root from importing this folder
   schemas/
     workflow.schema.json        §4: declarative workflow DAG (the promotion gate validates against THIS file)
@@ -59,18 +60,22 @@ doryn/
     Automation/                 Brick 4
       Json/MiniJsonSchema.cs    the JSON Schema subset the schemas use; unknown keywords are refused
       Json/JsonValues.cs        deterministic JSON helpers (value equality, exact decimals)
-      Actions/                  IAtomicAction, ActionRegistry, permission-guarded ActionContext (sandboxed files,
-                                host-allowlisted HTTP, clock; fixture versions for dry runs), Cron, 20 primitives
-      Workflows/                WorkflowDefinition, Templates, WorkflowValidator (schema, graph, scopes),
-                                WorkflowExecutor + DryRunner, Promotion (WorkflowStore, PromotionGate),
-                                TriggerOverlap (phrase examples another pattern accepts)
-      Routing/                  DeterministicRouter (Tier 1), ExactMath
+      Actions/                  IAtomicAction, ActionRegistry (keyed by name and version), permission-guarded
+                                ActionContext (sandboxed files, host-allowlisted HTTP, clock; fixture versions for
+                                dry runs), Cron, 20 primitives, RegistryDocs (the §4.2a table and its check)
+      Workflows/                WorkflowDefinition, Templates, Repeat (unrolls repeat nodes, §4.3a),
+                                WorkflowValidator (schema, graph, scopes, dead outputs), WorkflowExecutor + DryRunner,
+                                Promotion (WorkflowStore, PromotionGate), TriggerOverlap (phrase examples another
+                                pattern accepts)
+      Routing/                  DeterministicRouter (Tier 1), ExactMath, SpeedBudget (the pace-scaled p99 budget)
+      Suggest.cs                "did you mean" by edit distance
       Planning/                 ActionPlan, LatentPlanner (Tier 2), AdHocChain, Crystallizer (Tier 3)
       Orchestrator.cs           one request through Tier 1 → 2 → 3
     Bench/                      Brick 5: BenchmarkRunner (Footprint, scaling runs), MachineProbe (sysfs caches,
                                 MemoryProbe)
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
+    Fixtures/format-1.0.dwt     the pinned weight file of every shipped format minor (§3.5)
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
 ```
 
@@ -217,6 +222,26 @@ final_norm                    F32   [d]
 the file once (`MemoryMappedFile`, read-only) and serves Q8_0 and F32 payloads as zero-copy spans; the mapping
 is shared and immutable across requests.
 
+### 3.5 Evolution: how the format may change (B-5)
+
+The format changes only by addition, and each change is pinned:
+
+1. **A minor version is added only when a reader would need a new field to load the file correctly**, for example a
+   new tensor or a header field that changes the arithmetic. Such a field takes bytes that are reserved and zero in
+   every earlier minor. A field that a reader may ignore doesn't bump the minor.
+2. **Older minors stay readable.** A reader of `1.m` reads every `1.0` … `1.m` file into the same model it was
+   written from. It reads a missing field as the value that reproduces the earlier behaviour. It refuses
+   `1.(m+1)` and any other major (`UnsupportedVersion`), because it can't know what a newer field means.
+3. **Every shipped minor has a committed fixture**, `tests/Doryn.Core.Tests/Fixtures/format-1.<m>.dwt`, written once
+   from a fixed small config and seed. Gate 3 pins its SHA-256 and checks that the current reader loads it into
+   exactly `Synthetic(config, seed)`. For the current minor, it also checks that the writer reproduces it byte for
+   byte. A fixture is never edited or regenerated; a new minor adds a fixture and a hash. The fixture's header
+   values all differ from the defaults, and `min_thought_steps` (2) differs from `tokenizer_kind` (1), so a field
+   that moved can't read back right.
+4. A change that breaks rule 2 is a new major, with its own magic-compatible header and its own fixtures.
+
+Format 1.0 is the only minor shipped today.
+
 ## 4. Declarative workflows (`schemas/workflow.schema.json`)
 
 A workflow is a JSON DAG of registered `IAtomicAction` primitives, shaped after n8n's nodes and connections but
@@ -261,7 +286,8 @@ with explicit edges and no code nodes. DORYN never generates or executes C# at r
 | `trigger` | yes | `{"type":"phrase","pattern":<.NET regex, named groups → inputs>,"examples":[1–32 requests]}`, `{"type":"schedule","cron":<5 fields, UTC>}` or `{"type":"manual"}` |
 | `inputs` | no | name → `{type, required?, default?, description?}` |
 | `permissions` | yes | `scopes` ⊆ `http.read http.write file.read file.write schedule`; `http_hosts` (exact hosts); `file_roots` (relative prefixes) |
-| `nodes` | yes | 1–64 × `{id, action, params?, description?}`; `action` is `<family>.<verb>`, families `http file json math text schedule` |
+| `execution_order` | no | `1`, the only order this build runs (§4.4); recorded at activation, so a stored workflow keeps the order it was verified with (B-4) |
+| `nodes` | yes | 1–64 × `{id, action, params?, description?}` or a repeat node `{id, repeat, description?}` (§4.3a); `action` is `<family>.<verb>[@<version>]` (§4.2a), families `http file json math text schedule` |
 | `edges` | yes | `{from, to}` node ids; the graph must be acyclic |
 | `output` | yes | any JSON; strings may hold templates |
 | `output_schema` | no (yes to activate a workflow not authored by `human`) | the output contract: a schema in MiniJsonSchema's subset with a root `type`, without `$ref`/`$defs`; every run's output, live or dry, must satisfy it or the run fails |
@@ -281,12 +307,71 @@ judged on the examples, not on the patterns' whole languages.
 both day fields are restricted (neither starts with `*`) a day matching either fires, otherwise both must match. A
 schedule that can never fire (`0 0 30 2 *`) is refused.
 
+### 4.2a Registered actions
+
+The only things a node can run. `action` names `<family>.<verb>` with an optional `@<version>` (1–999, no leading
+zeros; a bare name means `@1`). A version is exact: a workflow naming a version this build doesn't register is refused
+at validation and at load, never run as another version, and a version an active workflow names stays registered
+(B-4). This table is generated from the live registry; gate 0 fails when it drifts.
+
+<!-- registry:begin: generated by `doryn registry --markdown`; gate 0 runs `doryn registry --check SPEC.md` -->
+| action | scope | parameters | description |
+|---|---|---|---|
+| `file.list@1` | file.read | `path`: string | List a directory under a declared root |
+| `file.read@1` | file.read | `path`: string | Read a UTF-8 text file under a declared root |
+| `file.write@1` | file.write | `path`: string, `content`: string | Write a UTF-8 text file under a declared root |
+| `http.get@1` | http.read | `url`: string | GET a URL on a declared host |
+| `http.post@1` | http.write | `url`: string, `body`: any | POST a body to a URL on a declared host |
+| `json.get@1` | none | `value`: any, `path`: string | Read a value at a path like a.b[0] |
+| `json.merge@1` | none | `a`: object, `b`: object | Shallow-merge two objects (the second wins) |
+| `json.parse@1` | none | `text`: string | Parse JSON text |
+| `json.stringify@1` | none | `value`: any, `indent?`: boolean | Serialize a value as JSON text |
+| `math.eval@1` | none | `expr`: string, `variables?`: object | Evaluate arithmetic exactly (decimal) |
+| `math.sum@1` | none | `values`: array | Sum an array of numbers exactly |
+| `schedule.next@1` | none | `cron`: string, `after?`: string | Next fire time of a cron schedule (UTC) |
+| `text.concat@1` | none | `parts`: array, `separator?`: string | Join values into one string |
+| `text.length@1` | none | `text`: string | Length in UTF-16 code units |
+| `text.lower@1` | none | `text`: string | Lower-case (invariant culture) |
+| `text.replace@1` | none | `text`: string, `find`: string, `with`: string | Replace every occurrence of a literal string |
+| `text.split@1` | none | `text`: string, `separator`: string | Split on a literal separator |
+| `text.trim@1` | none | `text`: string | Trim surrounding whitespace |
+| `text.upper@1` | none | `text`: string | Upper-case (invariant culture) |
+| `text.word_count@1` | none | `text`: string | Count whitespace-separated words |
+<!-- registry:end -->
+
 ### 4.3 Templates (data, not code)
 
 `{{ inputs.<name><path> }}` and `{{ nodes.<id>.output<path> }}`, path = `.field` and `[index]` segments. A string that is
 exactly one template takes the referenced JSON value with its type; a template inside a longer string is
 interpolated (strings raw, everything else as compact JSON). There are no functions, operators or escapes.
 A node may only reference inputs it declares and nodes that are its **ancestors** along `edges`.
+
+### 4.3a Bounded repetition: the `repeat` node (B-10)
+
+```json
+{ "id": "total", "repeat": { "count": 10, "initial": "{{ nodes.seed.output }}", "sub_dag": {
+    "nodes": [ { "id": "acc", "action": "math.eval",
+                 "params": { "expr": "p + i", "variables": { "p": "{{ repeat.previous.value }}", "i": "{{ repeat.index }}" } } } ],
+    "edges": [], "result": "acc" } } }
+```
+
+`count` is a literal integer from 1 to 64; `sub_dag` holds 1–16 action nodes (not repeats), at most 64 edges among
+them, and `result`, the sub-node whose output an iteration yields. Inside the sub-DAG, `{{ repeat.index }}` is the
+iteration number from 0, and `{{ repeat.previous<path> }}` is the previous iteration's result. On iteration 0, it is
+`initial`, which must be one template naming an input or a node outside the repeat. Everywhere else,
+`{{ nodes.<repeat id>.output<path> }}` is the last iteration's result, and edges into and out of the repeat node work
+as for any node.
+
+The node is **unrolled when the document is parsed**, by rewriting templates. Nothing is evaluated. Iteration `i` of
+sub-node `s` becomes node `<repeat id>#i#s`, an id a document can't write and may not reference. Every sink of
+iteration `i` precedes every root of iteration `i + 1`. Edges into the repeat reach iteration 0's roots, and edges out
+of it leave from the last iteration's sinks. The validator, the executor and the dry runner see only an ordinary
+acyclic graph of registered actions, and the graph stage checks it like any other. Refused at the schema stage: a
+count outside 1–64, a `result` or edge naming no sub-node, `repeat.previous` without `initial`, an `initial` that
+isn't one outer template, a sub-DAG without a root or a sink (a cycle; any other cycle is caught after unrolling), a
+reference to an unrolled id, and more than 1,024 unrolled nodes or 8,192 unrolled edges. At run time the outputs of
+one run may total at most 32 MiB of compact JSON (`WorkflowExecutor.MaxRunChars`), beside the 8 MiB cap on each
+value. A repeat whose earlier iterations nobody reads (no `repeat.previous`) leaves dead outputs, which §4.4 reports.
 
 ### 4.4 Validation (the promotion gate runs all four; the executor re-checks scopes at run time)
 
@@ -298,7 +383,9 @@ A node may only reference inputs it declares and nodes that are its **ancestors*
    unknown refused, literal types checked, an interpolated string only where a string is wanted); every template
    parses and resolves (declared input, ancestor node; the output may read any node); input defaults match their
    type; the trigger compiles and can fill every required input without a default; every phrase example reaches its
-   own workflow and none is listed twice; test inputs are declared; an `output_schema` parses as a contract.
+   own workflow and none is listed twice; test inputs are declared; an `output_schema` parses as a contract;
+   `execution_order` is one this build runs (1: Kahn's algorithm, ties broken by file order; the executor refuses
+   any other); every action reference names a registered (name, version) pair, with "did you mean" for a near miss.
 3. **Static permission scopes:** the union of the actions' scopes ⊆ `permissions.scopes`, and nothing more is declared
    (least privilege: an unused scope, `file_roots` without a file action, or `http_hosts` without an http action is
    refused); literal file paths lie under a `file_roots` prefix with no `.`/`..`/empty segments; literal URLs are
@@ -310,6 +397,10 @@ A node may only reference inputs it declares and nodes that are its **ancestors*
    one test must be authored: a workflow whose every test is `"origin": "observed"` fails this stage, because a
    recorded output proves only that the chain reproduces.
 
+**Dead outputs (B-6).** A node is dead when no other node and not the workflow's `output` reads it, and its action
+changes nothing outside the run (no `file.write` or `http.write` scope). `verify` reports dead nodes as warnings and
+still moves the workflow. `activate` refuses them, and so does loading an active workflow.
+
 **Policy (activation and load).** A workflow whose author is not `human` (DORYN's, or one that doesn't say) needs
 an `output_schema`, at least one authored test that expects an error (a negative or boundary case), and a named
 human approval. These rules make a person look at the workflow and sign for it; a trivial negative test satisfies
@@ -318,15 +409,17 @@ them, so they don't prove the workflow right.
 ### 4.5 Promotion: `draft/ → verified/ → active/`
 
 - `verify <id>`: runs 4.4 on `draft/<id>.json`. On pass, copies it to `verified/<id>.json` with
-  `verified/<id>.verification.json` = `{id, sha256, verified_at, checks, tests}`. On fail, nothing moves; the report
-  names every failing check.
+  `verified/<id>.verification.json` = `{id, sha256, verified_at, checks, tests, warnings}`. On fail, nothing moves; the
+  report names every failing check.
 - `activate <id> [--approve <name>]`: refuses unless the verified file's SHA-256 equals its record (no edit after
   verification), runs 4.4 again (the registry may have changed), and refuses unless the policy above is met and no
   phrase example of this workflow or of any other active one is accepted by the other's pattern. Re-activating an id
   replaces its earlier version, which isn't counted as an overlap. Writes `active/<id>.json` +
-  `active/<id>.activation.json` = `{id, sha256, activated_at, approved_by, author, scopes}`.
+  `active/<id>.activation.json` = `{id, sha256, activated_at, approved_by, author, scopes, execution_order, actions}`,
+  where `actions` lists the resolved `name@version` references the workflow runs. A dead output refuses activation.
 - At start-up and on `/v1/reload` the runtime loads only active workflows whose hash matches their activation record,
-  that still pass stages 1–3 and the policy (with `approved_by` from the record), and whose phrase examples no other
+  that still pass stages 1–3, the policy (with `approved_by` from the record) and the dead-output rule, and whose
+  phrase examples no other
   loaded workflow accepts; both members of an overlapping pair are refused and reported. Active phrase triggers
   become Tier 1 routes. The hashes catch edits and stale copies; they are not a defence against someone who can
   rewrite the records as well.
@@ -346,8 +439,15 @@ Rules, in order; the first that applies decides, and nothing runs until the orch
 
 Ad-hoc action calls (rules 1–2) are limited to scope-free actions; anything that touches files, the network or a
 schedule must be a promoted workflow. A rule that applies to a malformed request (unknown workflow, bad JSON) answers
-with an error instead of falling through to Tier 2. Requests over 4096 characters skip Tier 1. The gate measures
-routing p99 under 1 ms over a mixed set of requests.
+with an error instead of falling through to Tier 2, with "did you mean" for an unknown `/command` or workflow id
+near a real one. Requests over 4096 characters skip Tier 1.
+
+**Speed (B-7).** The contract is a routing p99 under 1 ms, and `bench` reports `p99_under_1ms` as measured. The gates
+hold p99 to a budget instead: 1 ms × the machine's pace × `DORYN_SLOW_MACHINE` (unset means 1; it must be a number
+from 1 to 100). The pace is an in-run reference workload (JSON parse and print and a regex scan, runtime code only),
+timed now against its median where the contract was set, and clamped to 1–20. So a fast machine is held to the
+contract itself, and a slow container gets proportionally more time. A real regression, such as patterns recompiled
+on every request (about 17 ms at p99), still fails.
 
 ### 4.6 Tier 2 output: `schemas/action-plan.schema.json`
 
@@ -391,18 +491,26 @@ just after a write can still bring back the old file.
 
 | # | brick | gate |
 |---|---|---|
-| 0 | scaffold | solution builds with warnings as errors; every file write in `src/` and `tools/` goes through `AtomicFile`; every `MUTATIONS` entry is well formed and its text occurs exactly once, so each planted bug can be planted; the planted-bug counts, gate list and ranges in the docs match bricks.sh, and the figures the code defines match the code; an interrupted self-test leaves no scratch files; every test class has exactly one brick trait; the core references only the runtime |
+| 0 | scaffold | solution builds with warnings as errors; every file write in `src/` and `tools/` goes through `AtomicFile`; SPEC's action table (§4.2a) is the live registry's (`doryn registry --check SPEC.md`); every `MUTATIONS` entry is well formed and its text occurs exactly once, so each planted bug can be planted; the planted-bug counts, gate list and ranges in the docs match bricks.sh, and the figures the code defines match the code; an interrupted self-test leaves no scratch files; every test class has exactly one brick trait; the core references only the runtime |
 | 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison |
 | 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; golden generation hash, also without intrinsics |
-| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
-| 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; Tier 1 under 1 ms p99 |
-| 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason); daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | self-test | 64 planted bugs over gates 0–5, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
+| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
+| 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
+| 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
+| 6 | self-test | 79 planted bugs over gates 0–5, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 
 `doryn help` lists every command. Machine-facing output is JSON; exit codes are 0 (done), 1 (the operation failed:
-a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with the reason on stderr).
+a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with the reason on stderr). A misspelt
+command, workflow subcommand or option gets a "did you mean" when one is within max(2, length / 3) edits (B-9).
+
+- **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
+  `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
+  isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.
+- **Variants.** `./bricks.sh --variants` runs gates 1–5's tests under the default runtime, `DOTNET_TieredCompilation=0`,
+  `DOTNET_TieredPGO=0`, `DOTNET_gcServer=1` and a Debug build; every pinned hash, allocation check and speed budget must
+  hold in each (B-7).
 
 - **Offline first.** Live runs read and write only inside `--sandbox` (default `./sandbox`, created on first write),
   and the network is off unless `--allow-network` is given; even then each workflow reaches only its declared
@@ -418,5 +526,6 @@ a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with t
   Linux sysfs; empty elsewhere, never guessed), the model, the footprint (bytes re-read per latent step, per position,
   KV per position, arena), and for each T in `--steps` (default 1, 4, 8, 16, 24) with exactly T latent steps:
   thought time and marginal cost per step, time to first token, decode tokens/s, and the same with per-token depth T;
-  Tier 1 routing p50/p99/max; peak working set and managed heap. Accuracy is `null` with a reason: the weights are
+  Tier 1 routing p50/p99/max, `p99_under_1ms` (the contract, as measured), and `reference_ms`, `machine_pace`,
+  `slow_machine_factor`, `p99_budget_ms` and `p99_within_budget` (§4.5a); peak working set and managed heap. Accuracy is `null` with a reason: the weights are
   synthetic and untrained, and no evaluation set ships, so any accuracy figure would be invented.

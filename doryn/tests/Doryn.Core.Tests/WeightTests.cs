@@ -304,3 +304,79 @@ public class AtomicFileTests : IDisposable
         Assert.Equal(Path.GetDirectoryName(target), Path.GetDirectoryName(Doryn.IO.AtomicFile.TempPath(target)));
     }
 }
+
+/// <summary>
+/// B-5: every shipped .dwt minor version has a committed fixture whose SHA-256 this gate pins, and the current reader
+/// must still read each one into exactly the model it was written from (SPEC.md §3.5). The fixture's header values are
+/// all distinct from the defaults (and min_thought_steps from tokenizer_kind), so a moved field can't read back right.
+/// </summary>
+[Trait(Bricks.Trait, Bricks.Weights)]
+public class FormatFixtureTests
+{
+    public static readonly ModelConfig Config = new()
+    {
+        DModel = 32, Heads = 1, KvHeads = 1, HeadDim = 32, FfnDim = 64,
+        PreludeLayers = 1, CoreLayers = 1, CodaLayers = 1, MaxSeqLen = 48,
+        MaxThoughtSteps = 7, TokenSteps = 3, MinThoughtSteps = 2,
+        RmsEps = 1e-6f, RopeTheta = 500f, HaltThreshold = 0.75f, ConvergenceEpsilon = 0.01f,
+        WeightType = WeightDType.Q8_0,
+    };
+
+    public const ulong Seed = 7;
+
+    /// <summary>SHA-256 of Fixtures/format-1.N.dwt, indexed by N. A new minor appends one; none is ever edited.</summary>
+    public static readonly string[] Pinned =
+    [
+        "84fc8ee1756d84378d50745ecdc2dc0fdaa1e375dc081c4df0b6139309acbe98",   // format 1.0
+    ];
+
+    private static string FixturePath(int minor) => Path.Combine(AppContext.BaseDirectory, "Fixtures", $"format-{WeightFileFormat.Major}.{minor}.dwt");
+
+    [Fact]
+    public void EveryShippedMinorHasAPinnedFixture()
+    {
+        // Run once with DORYN_WRITE_FIXTURES=1 to create the current minor's fixture in the source tree; never overwrites.
+        if (Environment.GetEnvironmentVariable("DORYN_WRITE_FIXTURES") == "1")
+        {
+            string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures", $"format-{WeightFileFormat.Major}.{WeightFileFormat.Minor}.dwt"));
+            if (!File.Exists(source)) File.WriteAllBytes(source, WeightFileWriter.Serialize(ModelWeights.Synthetic(Config, Seed)));
+        }
+        Assert.True(Pinned.Length == WeightFileFormat.Minor + 1, "one pinned hash per shipped minor");
+        for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+        {
+            Assert.True(File.Exists(FixturePath(minor)), $"format 1.{minor} has no fixture");
+            Assert.Equal(Pinned[minor], Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(FixturePath(minor)))).ToLowerInvariant());
+        }
+        Assert.True(Directory.GetFiles(Path.GetDirectoryName(FixturePath(0))!, "format-*.dwt").Length == WeightFileFormat.Minor + 1,
+                    "a fixture for a minor this build doesn't ship");
+    }
+
+    [Fact]
+    public void TheCurrentReaderReadsEveryFixtureIntoTheModelItWasWrittenFrom()
+    {
+        var expected = ModelWeights.Synthetic(Config, Seed);
+        for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+        {
+            using var file = WeightFile.FromBytes(File.ReadAllBytes(FixturePath(minor)));
+            Assert.Equal(Config, file.Weights.Config);
+            Assert.Equal($"synthetic seed={Seed} (untrained)", file.Weights.Provenance);
+            Assert.False(file.Weights.Trained);
+            foreach (var ((spec, a), (_, b)) in expected.Tensors().Zip(file.Weights.Tensors()))
+            {
+                Assert.True(a.F32.Span.SequenceEqual(b.F32.Span), spec.Name);
+                Assert.True(a.Quants.Span.SequenceEqual(b.Quants.Span), spec.Name);
+                Assert.True(a.Scales.Span.SequenceEqual(b.Scales.Span), spec.Name);
+            }
+        }
+    }
+
+    [Fact]
+    public void TheCurrentWriterReproducesTheCurrentMinorsFixture()
+    {
+        var bytes = WeightFileWriter.Serialize(ModelWeights.Synthetic(Config, Seed));
+        Assert.Equal(File.ReadAllBytes(FixturePath(WeightFileFormat.Minor)), bytes);
+        Assert.Equal(WeightFileFormat.Minor, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(OffMinor)));
+        Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffTokenizer)));
+        Assert.Equal(2u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffMinThought)));
+    }
+}

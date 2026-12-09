@@ -8,7 +8,7 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   fed back without going through the vocabulary. A halting head (p_halt = σ(w·h + b)) or a convergence check decides
   when to stop. `--trace-latent` prints the Logit Lens and p_halt at each step.
 - **A neuro-symbolic automation engine.** Requests go through three tiers:
-  - **Tier 1:** a deterministic router (p99 about 0.03 ms).
+  - **Tier 1:** a deterministic router (p99 about 0.03–0.09 ms; the contract is 1 ms).
   - **Tier 2:** the model writes a typed JSON ActionPlan, with its output masked by a JSON grammar.
   - **Tier 3:** a successful ad-hoc chain is saved ("crystallized") as a draft workflow.
 
@@ -16,7 +16,10 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   is generated or run at runtime.** A draft becomes verified, then active, only after checks on its schema, cycles,
   permission scopes and deterministic dry runs, and the result is pinned by SHA-256. A workflow the machine wrote
   also needs an output contract, an authored negative test and a named human approval. A phrase trigger whose
-  examples another active workflow would also accept is refused. Active workflows run through Tier 1.
+  examples another active workflow would also accept is refused. A node whose output nothing uses is refused at
+  activation. Actions are versioned (`text.upper@1`) and a workflow runs only the versions it names. A `repeat` node
+  runs a small sub-DAG a literal 1–64 times; it is unrolled when the workflow is parsed, so every graph that runs is
+  still acyclic. Active workflows run through Tier 1.
 
 > **Read this before anything else: the model's weights are synthetic and untrained.** This project has no training
 > brick. The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight
@@ -46,6 +49,7 @@ doryn think --weights small.dwt --prompt "hello" --max-thought 4 --max-new 8 --t
 doryn run "what is (2+3)*4.5"                         # Tier 1, exact decimal arithmetic
 doryn run '/action text.upper {"text":"hi"}'          # Tier 1, one scope-free primitive → "HI"
 
+doryn registry                                        # the 20 registered actions (SPEC §4.2a is generated from this)
 doryn workflow validate workflows/draft/next-run.json # schema, graph, scopes, dry-run tests; nothing moves
 doryn workflow verify next-run                        # draft/ → verified/ (records the SHA-256)
 doryn workflow activate next-run                      # verified/ → active/
@@ -74,22 +78,24 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 
 ## What is tested
 
-`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 15 minutes), which
-plants 64 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
+`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 18 minutes), which
+plants 79 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
 control copy must stay green. Gate 0 checks that the counts in this table, the gate list and the figures the code
-defines (actions, vocabulary, context, thought steps) match the docs.
+defines (actions, vocabulary, context, thought steps) match the docs, and that SPEC's action table is the registry's.
+`./bricks.sh --variants` reruns gates 1–5's tests with tiered compilation off, tiered PGO off, server GC and a Debug
+build (2026-12-09: all five configurations green, 296 tests each).
 
 | gate | brick | proves | planted bugs |
 |---|---|---|---|
-| 0 | scaffold | builds with warnings as errors; every file write goes through `AtomicFile`; every planted bug can still be planted; the docs' planted-bug counts, gate list and code-defined figures are right; an interrupted self-test leaves no scratch files; the core references only the .NET runtime; every test belongs to one brick | 9 |
+| 0 | scaffold | builds with warnings as errors; every file write goes through `AtomicFile`; SPEC's action table matches the live registry; every planted bug can still be planted; the docs' planted-bug counts, gate list and code-defined figures are right; an interrupted self-test leaves no scratch files; the core references only the .NET runtime; every test belongs to one brick | 10 |
 | 1 | tensor | MatMul (F32, Q8_0), RMSNorm, RoPE, SwiGLU, softmax and causal attention match double-precision references; the SIMD path equals a scalar emulation of the same lane order bit for bit; golden hashes match with hardware intrinsics on or off; no allocation in the hot path; the arena is zeroed on exit | 7 |
 | 2 | model | the model matches a scalar reference; causality; the KV cache equals recomputation; every halting reason; tracing changes nothing; no state survives a request; the JSON grammar mask; a golden generation hash | 9 |
-| 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 7 |
-| 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; Tier 1 p99 under 1 ms | 23 |
-| 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes | 9 |
+| 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; the committed format-1.0 fixture matches its pinned SHA-256, reads back as the model it was written from, and the writer reproduces it; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 8 |
+| 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; action versions are exact and recorded at activation; dead outputs are refused at activation; repeat nodes unroll into acyclic graphs within their caps; "did you mean" suggestions; Tier 1 p99 within the pace-scaled budget | 34 |
+| 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes; misspelt commands and options get a suggestion; `registry --json/--markdown/--check` | 11 |
 
-CI (`.github/workflows/doryn.yml`) runs gates 0–5 on x64 and arm64, plus the self-test, on PRs into `main`, on
-pushes to `main` and on manual runs.
+CI (`.github/workflows/doryn.yml`) runs gates 0–5 on x64 and arm64, plus the self-test and the runtime variants, on
+PRs into `main`, on pushes to `main` and on manual runs.
 
 ## Benchmark (`doryn bench --preset small`)
 
@@ -113,7 +119,10 @@ the weights are untrained and no evaluation set ships.
   position. The request arena is 1.0 MB, and it is rented once and zeroed on exit.
 - **Memory.** Peak working set is 89 MB for the whole process, including the runtime. The managed heap is 15.7 MB.
   Over all timed runs, 4.6 MB was allocated.
-- **Tier 1 routing:** p50 0.003 ms, p99 0.033 ms and max 0.32 ms over 4,000 requests.
+- **Tier 1 routing:** p50 0.003 ms, p99 0.033 ms and max 0.32 ms over 4,000 requests. The report also gives
+  `p99_budget_ms`: the 1 ms contract scaled by the machine's pace (an in-run reference workload) and by
+  `DORYN_SLOW_MACHINE`. That budget is what gates 4 and 5 hold the router to, so a slow CI machine doesn't fail
+  merely for being slow.
 
 Your numbers will differ. `bench.json` records the machine it ran on.
 
@@ -143,14 +152,25 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   cron. There is no shell, no code evaluation and no way to read files outside `--sandbox`.
 - **The mining audit came after the build.** The brief asked to align with `DORYN_MINING_REPORT.md`, but none existed
   when bricks 0–5 were built. The 12-repository audit was run afterwards: [`DORYN_MINING_REPORT.md`](DORYN_MINING_REPORT.md).
-  It found the core choices sound and lists 13 gaps (B-1 to B-13). B-1, B-2, B-3, B-8, B-12 and B-13 are fixed:
+  It found the core choices sound and lists 13 gaps (B-1 to B-13). All but B-11 are fixed:
   - **B-1:** every write is flushed to the device before its rename. The directory itself is not synced, because
     .NET can't open a directory without native code, so a crash just after a write can still bring back the old file.
   - **B-2:** phrase triggers declare `examples`, and overlaps are refused. Overlap is judged on the examples, not on
     the patterns' whole languages: two patterns that share only requests no example covers are not caught.
   - **B-3:** see "Crystallization" above.
+  - **B-4:** actions are versioned and a workflow's execution order is recorded. Only version 1 of each action and
+    execution order 1 exist so far, so the machinery has guarded no real upgrade yet. Nothing stops a developer from
+    retiring a version an active workflow still names, except that loading that workflow then fails loudly.
+  - **B-5:** SPEC §3.5 gives the format's evolution rules, and gate 3 pins a fixture per shipped minor. Only 1.0
+    exists, so the "older minors stay readable" rule has no second version to test yet.
+  - **B-6:** dead outputs are judged by reference. A node whose output is read only to be thrown away (for example,
+    passed to a parameter that ignores it) still counts as used.
+  - **B-7:** the speed budget is relative to a reference workload, and that reference is noisy: one container read it
+    anywhere from 0.6 to 3.5 ms. Noise can only raise the budget above the 1 ms contract, never lower it, so a fast
+    machine is held to the contract. A slow machine with a noisy reference gets slack, up to 20×.
   - **B-8, B-12, B-13:** the docs' numbers are gated, child-process tests drain both pipes, and an interrupted
     `bricks.sh` cleans up (except after SIGKILL).
+  - **B-9:** suggestions are only text in an error message. Nothing ever runs under a suggested name.
+  - **B-10:** a repeat's count is a literal. There is no "until" condition and no repeat inside a repeat.
 
-  Still open: B-4 and B-5 (versioning stored behaviour), B-6 (unread node outputs), B-7 (gates 4 and 5 assert an
-  absolute time budget), B-9 (did-you-mean suggestions), B-10 (bounded repetition) and B-11 (training).
+  Still open: B-11 (training).

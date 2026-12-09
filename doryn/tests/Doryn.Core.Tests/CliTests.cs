@@ -72,6 +72,36 @@ public class CliTests
     }
 
     [Fact]
+    public void MisspellingsGetASuggestionAndTheRegistryCommandChecksADocument()
+    {
+        using var s = new CliScratch();
+        var (code, _, err) = s.Run("registyr");
+        Assert.Equal(2, code);
+        Assert.Contains("unknown command 'registyr' (did you mean registry?)", err);
+        Assert.DoesNotContain("did you mean", s.Run("frobnicate").Err);
+        Assert.Contains("unknown option --stor (did you mean --store?)", s.Run("workflow", "list", "--stor", s.Store).Err);
+        Assert.Contains("unknown option --jsn (did you mean --json?)", s.Run("registry", "--jsn").Err);
+        Assert.Contains("unknown workflow subcommand 'verfy' (did you mean verify?)", s.Run("workflow", "verfy", "shout").Err);
+        Assert.Contains("--check needs a value", s.Run("registry", "--check").Err);
+        Assert.Equal(2, s.Run("registry", "--json", "--markdown").Code);
+
+        var registry = JsonNode.Parse(s.Run("registry", "--json").Out)!.AsArray();
+        Assert.Equal(20, registry.Count);
+        string table = s.Run("registry").Out;
+        Assert.Equal(table, s.Run("registry", "--markdown").Out);
+        string spec = s.File("spec.md");
+        System.IO.File.WriteAllText(spec, $"intro\n{Doryn.Automation.Actions.RegistryDocs.Begin}\n{table}{Doryn.Automation.Actions.RegistryDocs.End}\n");
+        var ok = s.Run("registry", "--check", spec);
+        Assert.True(ok.Code == 0, ok.Out + ok.Err);
+        Assert.Contains("matches the 20 registered actions", ok.Out);
+        System.IO.File.WriteAllText(spec, System.IO.File.ReadAllText(spec).Replace("Upper-case", "Uppercase"));
+        var drift = s.Run("registry", "--check", spec);
+        Assert.Equal(1, drift.Code);
+        Assert.Contains("registered: | `text.upper@1`", drift.Out);
+        Assert.Contains("did you mean text.upper?", s.Json("route", "/action text.uper {}", "--store", s.Store)["problem"]!.GetValue<string>());
+    }
+
+    [Fact]
     public void InitWeightsInfoVerifyRoundTrip()
     {
         using var s = new CliScratch();
@@ -187,7 +217,12 @@ public class CliTests
         Assert.Contains("untrained", r["accuracy"]!["reason"]!.GetValue<string>());
         Assert.True(r["footprint"]!["per_latent_step_bytes"]!.GetValue<long>() < r["footprint"]!["weight_bytes"]!.GetValue<long>());
         Assert.True(r["memory"]!["peak_working_set_bytes"]!.GetValue<long>() > 0);
-        Assert.True(r["router"]!["p99_under_1ms"]!.GetValue<bool>());
+        // B-7: the report keeps the absolute contract as measured; the gate holds p99 to the pace-scaled budget.
+        var router = r["router"]!;
+        Assert.Equal(router["p99_ms"]!.GetValue<double>() < 1.0, router["p99_under_1ms"]!.GetValue<bool>());
+        Assert.True(router["p99_budget_ms"]!.GetValue<double>() >= 1.0);
+        Assert.True(router["machine_pace"]!.GetValue<double>() >= 1.0);
+        Assert.True(router["p99_within_budget"]!.GetValue<bool>(), router.ToJsonString());
         if (OperatingSystem.IsLinux() && Directory.Exists(Doryn.Bench.MachineProbe.SysfsCacheRoot))
             Assert.NotEmpty(r["machine"]!["caches"]!.AsArray());
     }

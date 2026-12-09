@@ -157,6 +157,7 @@ public static class BenchmarkRunner
         var runs = o.Steps.Select(s => Measure(weights, s, o)).ToList();
         long allocated = MemoryProbe.AllocatedBytes() - allocatedBefore;
         var (p50, p99, max, samples) = RouterLatency(router, RouterRequests);
+        var budget = SpeedBudget.Measure();
         var generator = new Generator(new RecurrentModel(weights));
         var fp = Footprint.Of(weights, generator.PositionsFor(ByteTokenizer.PromptTemplate(o.Prompt).Count, o.Tokens));
         long? l2 = machine.CacheBytes(2), l3 = machine.CacheBytes(3);
@@ -202,7 +203,10 @@ public static class BenchmarkRunner
             ["router"] = new JsonObject
             {
                 ["active_workflows"] = activeWorkflows, ["samples"] = samples, ["p50_ms"] = Round(p50, 5), ["p99_ms"] = Round(p99, 5),
-                ["max_ms"] = Round(max, 5), ["p99_under_1ms"] = p99 < 1.0,
+                ["max_ms"] = Round(max, 5), ["p99_under_1ms"] = p99 < SpeedBudget.ContractMs,
+                ["reference_ms"] = Round(budget.ReferenceMs, 4), ["machine_pace"] = Round(budget.Pace, 3),
+                ["slow_machine_factor"] = budget.SlowFactor, ["p99_budget_ms"] = Round(budget.BudgetMs, 3),
+                ["p99_within_budget"] = p99 < budget.BudgetMs,
             },
             ["memory"] = new JsonObject
             {

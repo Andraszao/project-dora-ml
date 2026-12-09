@@ -1,4 +1,5 @@
 using System.Globalization;
+using Doryn.Automation;
 
 namespace Doryn.Cli;
 
@@ -13,9 +14,12 @@ public sealed class Args
 {
     /// <summary>Options that take no value.</summary>
     public static readonly HashSet<string> Flags =
-        ["trace-latent", "json", "plan", "allow-network", "no-crystallize", "no-schedules", "help"];
+        ["trace-latent", "json", "markdown", "plan", "allow-network", "no-crystallize", "no-schedules", "help"];
 
     private readonly Dictionary<string, string?> _options = new(StringComparer.Ordinal);
+
+    /// <summary>A last option with no value: reported by <see cref="Expect"/>, after it has said whether the name exists.</summary>
+    private string? _valueMissing;
 
     public IReadOnlyList<string> Positional { get; }
 
@@ -44,8 +48,8 @@ public sealed class Args
             if (eq >= 0) (name, value) = (name[..eq], name[(eq + 1)..]);
             else if (!Flags.Contains(name))
             {
-                if (i + 1 >= argv.Count) throw new UsageException($"--{name} needs a value");
-                value = argv[++i];
+                if (i + 1 >= argv.Count) args._valueMissing = name;
+                else value = argv[++i];
             }
             if (Flags.Contains(name) && value is not null) throw new UsageException($"--{name} takes no value");
             if (!args._options.TryAdd(name, value)) throw new UsageException($"--{name} given twice");
@@ -57,7 +61,8 @@ public sealed class Args
     public Args Expect(int minPositional, int maxPositional, params string[] options)
     {
         foreach (var name in _options.Keys)
-            if (!options.Contains(name)) throw new UsageException($"unknown option --{name}");
+            if (!options.Contains(name)) throw new UsageException($"unknown option --{name}" + Suggest.DidYouMean(name, options, "--"));
+        if (_valueMissing is not null) throw new UsageException($"--{_valueMissing} needs a value");
         if (Positional.Count < minPositional) throw new UsageException("missing argument");
         if (Positional.Count > maxPositional) throw new UsageException($"unexpected argument '{Positional[maxPositional]}'");
         return this;

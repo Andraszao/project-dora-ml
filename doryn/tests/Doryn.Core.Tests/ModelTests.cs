@@ -289,13 +289,20 @@ public class StatelessTests
     public void AModelStepAllocatesNothing()
     {
         var model = Models.Tiny();
-        using var s = model.StartSession(64);
+        using var s = model.StartSession(128);
         var policy = HaltingPolicy.Fixed(4);
         for (int i = 0; i < 4; i++) s.Step('a' + i, false, policy);
         s.Step(SpecialTokens.Bot, true, policy);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 20; i++) s.Step(i % 2 == 0 ? 'x' : SpecialTokens.Bot, i % 2 == 1, policy);
-        Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        // The runtime's tier-up (call counting, on-stack replacement) can allocate once on this thread, at a moment the
+        // rest of the test run decides. A step that allocates does so in every window, so one clean window is the test.
+        long fewest = long.MaxValue;
+        for (int window = 0; window < 5 && fewest != 0; window++)
+        {
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++) s.Step(i % 2 == 0 ? 'x' : SpecialTokens.Bot, i % 2 == 1, policy);
+            fewest = Math.Min(fewest, GC.GetAllocatedBytesForCurrentThread() - before);
+        }
+        Assert.Equal(0, fewest);
     }
 
     [Fact]

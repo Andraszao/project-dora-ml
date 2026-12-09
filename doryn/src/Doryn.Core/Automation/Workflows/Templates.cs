@@ -21,7 +21,8 @@ public sealed record TemplateRef(TemplateRoot Root, string Name, IReadOnlyList<o
 /// </summary>
 public static partial class Templates
 {
-    [GeneratedRegex(@"^\s*(?:inputs\.(?<input>[A-Za-z_][A-Za-z0-9_]*)|nodes\.(?<node>[a-z][a-z0-9_]{0,31})\.output)(?<path>\S*?)\s*$")]
+    // A node id is a document's id, or "r#i#s": iteration i of node s in repeat r, which only unrolling writes (B-10).
+    [GeneratedRegex(@"^\s*(?:inputs\.(?<input>[A-Za-z_][A-Za-z0-9_]*)|nodes\.(?<node>[a-z][a-z0-9_]{0,31}(?:#[0-9]{1,2}#[a-z][a-z0-9_]{0,31})?)\.output)(?<path>\S*?)\s*$")]
     private static partial Regex Expression();
 
     /// <summary>The pieces of a string: literal text and references, in order.</summary>
@@ -59,6 +60,8 @@ public static partial class Templates
     public static TemplateRef ParseRef(string expression)
     {
         var m = Expression().Match(expression);
+        if (!m.Success && expression.TrimStart().StartsWith("repeat.", StringComparison.Ordinal))
+            throw new TemplateException($"'{{{{{expression}}}}}': the repeat templates are repeat.previous[path] and repeat.index, and only inside a repeat node's sub_dag");
         if (!m.Success)
             throw new TemplateException($"'{{{{{expression}}}}}' is not inputs.<name> or nodes.<id>.output (templates have no functions or operators)");
         string pathText = m.Groups["path"].Value;
@@ -80,6 +83,72 @@ public static partial class Templates
         JsonValue v when JsonValues.TypeOf(v) == "string" => Split(v.GetValue<string>()).OfType<TemplateRef>(),
         _ => [],
     };
+
+    /// <summary>
+    /// A copy of a JSON value with every template expression passed through <paramref name="map"/>, which returns the
+    /// new expression, or (Expression null) a literal to put in its place: a whole-string template becomes that value,
+    /// one inside a longer string its interpolation. Text only, nothing is evaluated (B-10's unrolling). A malformed
+    /// string is copied unchanged, so validation still reports it.
+    /// </summary>
+    public static JsonNode? Rewrite(JsonNode? node, Func<string, (string? Expression, JsonNode? Literal)> map)
+    {
+        switch (node)
+        {
+            case JsonObject o:
+                var obj = new JsonObject();
+                foreach (var (k, v) in o) obj[k] = Rewrite(v, map);
+                return obj;
+            case JsonArray a:
+                return new JsonArray(a.Select(v => Rewrite(v, map)).ToArray());
+            case JsonValue v when JsonValues.TypeOf(v) == "string":
+                string text = v.GetValue<string>();
+                if (Pieces(text) is not { } pieces) return text;
+                if (pieces is [(true, var only)])
+                {
+                    var (e, literal) = map(only);
+                    return e is not null ? "{{ " + e + " }}" : JsonValues.Clone(literal);
+                }
+                var sb = new StringBuilder();
+                foreach (var (isExpression, piece) in pieces)
+                {
+                    if (!isExpression) { sb.Append(piece); continue; }
+                    var (e, literal) = map(piece);
+                    sb.Append(e is not null ? "{{ " + e + " }}" : JsonValues.Interpolate(literal));
+                }
+                return sb.ToString();
+            default:
+                return JsonValues.Clone(node);
+        }
+    }
+
+    /// <summary>Every template expression (trimmed) in a JSON value's strings; malformed strings contribute nothing.</summary>
+    public static IEnumerable<string> Expressions(JsonNode? node) => node switch
+    {
+        JsonObject o => o.SelectMany(kv => Expressions(kv.Value)),
+        JsonArray a => a.SelectMany(Expressions),
+        JsonValue v when JsonValues.TypeOf(v) == "string" => (Pieces(v.GetValue<string>()) ?? []).Where(p => p.IsExpression).Select(p => p.Text),
+        _ => [],
+    };
+
+    /// <summary>Literal text and trimmed expressions, as <see cref="Split"/> cuts them; null when the braces don't pair.</summary>
+    private static List<(bool IsExpression, string Text)>? Pieces(string text)
+    {
+        var pieces = new List<(bool, string)>();
+        int at = 0;
+        while (at < text.Length)
+        {
+            int open = text.IndexOf("{{", at, StringComparison.Ordinal);
+            string literal = open < 0 ? text[at..] : text[at..open];
+            if (literal.Contains("}}", StringComparison.Ordinal)) return null;
+            if (literal.Length > 0) pieces.Add((false, literal));
+            if (open < 0) break;
+            int close = text.IndexOf("}}", open + 2, StringComparison.Ordinal);
+            if (close < 0) return null;
+            pieces.Add((true, text[(open + 2)..close].Trim()));
+            at = close + 2;
+        }
+        return pieces;
+    }
 
     /// <summary>True when a string is nothing but one template, so it resolves to a typed value.</summary>
     public static bool IsWhole(string text) => Split(text) is [TemplateRef];

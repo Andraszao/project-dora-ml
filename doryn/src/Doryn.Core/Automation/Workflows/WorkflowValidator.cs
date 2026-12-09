@@ -54,6 +54,8 @@ public sealed class WorkflowValidator(ActionRegistry registry)
     public IReadOnlyList<Finding> CheckGraph(WorkflowDefinition wf)
     {
         var findings = new List<string>();
+        if (wf.ExecutionOrder != WorkflowGraph.ExecutionOrder)
+            findings.Add($"execution_order {wf.ExecutionOrder} is not supported (this build runs execution_order {WorkflowGraph.ExecutionOrder})");
         CheckNodeIds(wf, findings);
         CheckEdges(wf, findings);
         if (WorkflowGraph.FindCycle(wf) is { } cycle) findings.Add($"cycle: {string.Join(" → ", cycle)}");
@@ -90,7 +92,7 @@ public sealed class WorkflowValidator(ActionRegistry registry)
         var action = registry.Find(node.Action);
         if (action is null)
         {
-            findings.Add($"{where}: no registered action '{node.Action}'");
+            findings.Add($"{where}: {registry.Problem(node.Action)}");
             return;
         }
         foreach (var (name, value) in node.Params)
@@ -198,6 +200,37 @@ public sealed class WorkflowValidator(ActionRegistry registry)
                 findings.Add($"test '{t.Name}': input '{name}' is not declared");
     }
 
+    // ---- dead outputs (B-6) ----------------------------------------------------------------------------------------------
+
+    /// <summary>Scopes whose actions change something outside the run, so a node with one does work even if nothing reads it.</summary>
+    public const ActionScope EffectScopes = ActionScope.FileWrite | ActionScope.HttpWrite;
+
+    /// <summary>
+    /// Nodes whose output nothing reads (no template in another node's params or in the workflow's output names them)
+    /// and whose action changes nothing outside the run: they cost time and grant nothing (the least-privilege rule,
+    /// applied to work). Verify warns; activate and load refuse. A pure query; malformed templates are CheckGraph's.
+    /// </summary>
+    public IReadOnlyList<string> DeadOutputs(WorkflowDefinition wf)
+    {
+        var read = new HashSet<string>(StringComparer.Ordinal);
+        void Collect(JsonNode? value, string? self)
+        {
+            try
+            {
+                foreach (var r in Templates.References(value))
+                    if (r.Root == TemplateRoot.Node && r.Name != self) read.Add(r.Name);
+            }
+            catch (TemplateException) { /* reported by CheckTemplates */ }
+        }
+        foreach (var node in wf.Nodes) Collect(node.Params, node.Id);
+        Collect(wf.Output, null);
+        return wf.Nodes.Where(n => !read.Contains(n.Id) && registry.Find(n.Action) is { } a && (a.Scope & EffectScopes) == 0)
+                       .Select(n => n.Id).ToList();
+    }
+
+    public static string DeadOutputMessage(string id) =>
+        $"node '{id}': nothing reads its output and its action changes nothing outside the run (a dead output); use it or remove it";
+
     // ---- stage 3: static permission scopes -----------------------------------------------------------------------------
 
     public IReadOnlyList<Finding> CheckScopes(WorkflowDefinition wf)
@@ -252,6 +285,12 @@ public sealed class WorkflowValidator(ActionRegistry registry)
 /// <summary>Order and reachability over a workflow's edges. Unknown node names in edges are ignored here.</summary>
 public static class WorkflowGraph
 {
+    /// <summary>
+    /// execution_order 1: Kahn's algorithm over the edges; among ready nodes the one listed first in the file runs
+    /// first. The only ordering this build runs.
+    /// </summary>
+    public const int ExecutionOrder = 1;
+
     /// <summary>One cycle as a closed walk (first = last), or null when the graph is acyclic.</summary>
     public static IReadOnlyList<string>? FindCycle(WorkflowDefinition wf)
     {

@@ -66,6 +66,8 @@ jobs:
         run: ./bricks.sh --docs
       - name: Figures the code defines
         run: dotnet test Doryn.sln -c Release --filter "FullyQualifiedName~DocumentedFiguresMatchTheCode"
+      - name: SPEC's action table is the registry's (B-9)
+        run: dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll registry --check SPEC.md
 
   gates:
     needs: changes
@@ -120,3 +122,25 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Gate 6
         run: ./bricks.sh --only 6
+
+  variants:
+    # B-7: gates 1-5's tests under other runtime configurations (tiered compilation off, tiered PGO off, server GC, a
+    # Debug build). Pinned hashes, allocation checks and the pace-scaled speed budget must hold in each.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: "Runtime variants"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Variants
+        run: ./bricks.sh --variants
