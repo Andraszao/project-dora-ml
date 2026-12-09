@@ -88,6 +88,7 @@ public class LaneOrderTests
         // intrinsics on or off (bricks.sh reruns this with DOTNET_EnableHWIntrinsic=0; CI runs it on x64 and arm64).
         // Change it only together with a deliberate, documented change to a kernel's arithmetic.
         Assert.Equal(Golden.KernelProbe, KernelProbe.Hash());
+        Assert.Equal(Golden.KernelProbe, KernelProbe.Expected); // what `doryn selfcheck` compares against
     }
 }
 

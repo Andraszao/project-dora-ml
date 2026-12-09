@@ -172,6 +172,13 @@ public sealed class FixtureHttpTransport(IReadOnlyList<(string Method, string Ur
     }
 }
 
+/// <summary>The default live transport: offline-first, so every request is refused until the operator allows the network.</summary>
+public sealed class OfflineHttpTransport : IHttpTransport
+{
+    public HttpReply Send(string method, string url, string? body) =>
+        throw new ActionException($"{method} {url}: the network is off (start with --allow-network to let workflows use their declared hosts)");
+}
+
 /// <summary>The real network, with a timeout, no redirects and a response size limit.</summary>
 public sealed class NetworkHttpTransport : IHttpTransport, IDisposable
 {

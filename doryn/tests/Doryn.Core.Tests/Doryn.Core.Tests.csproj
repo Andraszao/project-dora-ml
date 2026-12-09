@@ -14,6 +14,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Doryn.Core/Doryn.Core.csproj" />
+    <ProjectReference Include="../../tools/Doryn.Cli/Doryn.Cli.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../workflows/**/*.json" Link="workflows/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

@@ -1,0 +1,77 @@
+# CI for doryn/ (DORYN, the stateless CPU latent-reasoning and automation engine). It runs the same brick gates as a
+# local `./bricks.sh`, so "green locally" and "green in CI" mean the same thing. See doryn/SPEC.md §6.
+# Same spend policy as dora-bio: PRs into main, pushes to main, manual runs; never docs-only changes.
+name: doryn gates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "doryn/**"
+      - "!doryn/**/*.md"
+      - ".github/workflows/doryn.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "doryn/**"
+      - "!doryn/**/*.md"
+      - ".github/workflows/doryn.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doryn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    # Determinism is the point of running twice: the pinned hashes (kernel probe, generation, weight file) must come out
+    # identical on x64 (AVX2) and arm64 (AdvSIMD), with and without hardware intrinsics.
+    name: "Bricks 0-5 on ${{ matrix.os }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Gates 0-5
+        run: ./bricks.sh 5
+      - name: Benchmark (tiny preset, informational)
+        run: |
+          dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll bench --preset tiny --tokens 16 --repeats 3 --out bench-${{ matrix.os }}.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.os }}
+          path: doryn/bench-${{ matrix.os }}.json
+
+  self-test:
+    # Gate 6: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
+    name: "Gate 6: planted-bug self-test"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Gate 6
+        run: ./bricks.sh --only 6

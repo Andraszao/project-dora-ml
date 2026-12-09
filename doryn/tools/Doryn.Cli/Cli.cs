@@ -1,0 +1,74 @@
+using System.Text.Json.Nodes;
+using Doryn.Automation.Json;
+using Doryn.Weights;
+
+namespace Doryn.Cli;
+
+/// <summary>The command table. Exit codes: 0 success, 1 the operation failed, 2 a usage mistake.</summary>
+public static class Cli
+{
+    public const string Usage = """
+        doryn: offline CPU latent-reasoning engine and declarative automation (SPEC.md)
+
+        model
+          init-weights --out F.dwt [--preset tiny|small] [--seed N] [--dtype q8_0|f32]   synthetic, UNTRAINED weights
+          info F.dwt                     header, shapes, footprint
+          verify F.dwt                   every checksum and layout rule
+          think --weights F.dwt --prompt TEXT [--max-thought N] [--min-thought N] [--max-new N] [--plan]
+                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json]
+          selfcheck                      kernel determinism probe against the pinned hash
+
+        automation (shared options: --store DIR, --sandbox DIR, --allow-network, --weights F.dwt, --no-crystallize)
+          route TEXT                     which Tier 1 rule applies (nothing runs)
+          run TEXT                       Tier 1 → 2 → 3
+          workflow list
+          workflow validate FILE.json    all four checks, nothing moves
+          workflow verify ID             draft/ → verified/
+          workflow activate ID [--approve NAME]   verified/ → active/
+          workflow run ID [--inputs JSON]
+
+        daemon and benchmarks
+          serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
+          bench [--preset tiny|small | --weights F.dwt] [--steps 1,4,8,16,24] [--tokens 32] [--repeats 5] [--out FILE] [--store DIR]
+        """;
+
+    public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
+    {
+        try
+        {
+            if (argv.Count == 0 || argv[0] is "help" or "--help" or "-h")
+            {
+                stdout.WriteLine(Usage);
+                return argv.Count == 0 ? 2 : 0;
+            }
+            var args = Args.Parse(argv.Skip(1).ToList());
+            return argv[0] switch
+            {
+                "init-weights" => ModelCommands.InitWeights(args, stdout),
+                "info" => ModelCommands.Info(args, stdout),
+                "verify" => ModelCommands.Verify(args, stdout),
+                "think" => ModelCommands.Think(args, stdout),
+                "selfcheck" => ModelCommands.SelfCheck(args, stdout),
+                "route" => AutomationCommands.Route(args, stdout),
+                "run" => AutomationCommands.RunRequest(args, stdout),
+                "workflow" => AutomationCommands.Workflow(args, stdout),
+                "serve" => Daemon.Serve(args, stdout),
+                "bench" => BenchCommand.Run(args, stdout),
+                _ => throw new UsageException($"unknown command '{argv[0]}'"),
+            };
+        }
+        catch (UsageException e)
+        {
+            stderr.WriteLine($"doryn: {e.Message}");
+            stderr.WriteLine("run 'doryn help' for usage");
+            return 2;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WeightFileException or ArgumentException)
+        {
+            stderr.WriteLine($"doryn: {e.Message}");
+            return 1;
+        }
+    }
+
+    public static void WriteJson(TextWriter w, JsonNode? node) => w.WriteLine(JsonValues.ToIndented(node));
+}

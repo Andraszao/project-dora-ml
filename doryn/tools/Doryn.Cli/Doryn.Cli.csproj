@@ -3,6 +3,8 @@
     <OutputType>Exe</OutputType>
     <AssemblyName>doryn</AssemblyName>
     <RootNamespace>Doryn.Cli</RootNamespace>
+    <!-- Fully optimized code from the first call: benchmark figures don't depend on JIT tier-up timing. -->
+    <TieredCompilation>false</TieredCompilation>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Doryn.Core/Doryn.Core.csproj" />

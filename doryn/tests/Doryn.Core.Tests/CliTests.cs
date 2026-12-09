@@ -1,0 +1,318 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using Doryn.Automation.Workflows;
+using Doryn.Cli;
+using Xunit;
+using CliApp = Doryn.Cli.Cli;
+
+namespace Doryn.Tests;
+
+/// <summary>A scratch directory for one CLI test: a workflow store, a sandbox and weight files. Deleted on dispose.</summary>
+public sealed class CliScratch : IDisposable
+{
+    public CliScratch()
+    {
+        Root = Path.Combine(Path.GetTempPath(), "doryn-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(Root, "store", "draft"));
+        Directory.CreateDirectory(Path.Combine(Root, "sandbox", "notes"));
+        foreach (var id in Flows.Examples) System.IO.File.Copy(Flows.ExamplePath(id), Path.Combine(Root, "store", "draft", id + ".json"));
+    }
+
+    public string Root { get; }
+    public string Store => Path.Combine(Root, "store");
+    public string Sandbox => Path.Combine(Root, "sandbox");
+    public string File(string name) => Path.Combine(Root, name);
+
+    public (int Code, string Out, string Err) Run(params string[] args)
+    {
+        var o = new StringWriter();
+        var e = new StringWriter();
+        int code = CliApp.Run(args, o, e);
+        return (code, o.ToString(), e.ToString());
+    }
+
+    public JsonObject Json(params string[] args)
+    {
+        var (code, output, err) = Run(args);
+        Assert.True(code is 0 or 1, $"exit {code}: {err}");
+        return (JsonObject)JsonNode.Parse(output)!;
+    }
+
+    public void Promote(string id)
+    {
+        Assert.True(Json("workflow", "verify", id, "--store", Store)["ok"]!.GetValue<bool>());
+        Assert.True(Json("workflow", "activate", id, "--store", Store)["ok"]!.GetValue<bool>());
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(Root)) Directory.Delete(Root, recursive: true);
+    }
+}
+
+/// <summary>The doryn CLI and daemon end to end (brick 5).</summary>
+[Trait(Bricks.Trait, Bricks.Cli)]
+public class CliTests
+{
+    [Fact]
+    public void UsageMistakesExitTwoAndNameTheProblem()
+    {
+        using var s = new CliScratch();
+        Assert.Equal(2, s.Run().Code);
+        Assert.Equal(0, s.Run("help").Code);
+        Assert.Contains("unknown command", s.Run("frobnicate").Err);
+        Assert.Contains("unknown option --bogus", s.Run("route", "x", "--bogus", "1").Err);
+        Assert.Contains("--out needs a value", s.Run("init-weights", "--out").Err);
+        Assert.Contains("--steps must be", s.Run("bench", "--steps", "1,x").Err);
+        Assert.Contains("--json takes no value", s.Run("think", "--json=yes").Err);
+        Assert.Equal(2, s.Run("workflow", "explode").Code);
+    }
+
+    [Fact]
+    public void InitWeightsInfoVerifyRoundTrip()
+    {
+        using var s = new CliScratch();
+        string path = s.File("t.dwt");
+        var made = s.Json("init-weights", "--out", path, "--preset", "tiny", "--seed", "5", "--dtype", "f32");
+        Assert.False(made["trained"]!.GetValue<bool>());
+        var info = s.Json("info", path);
+        Assert.Equal(64, info["config"]!["d_model"]!.GetValue<int>());
+        Assert.Equal("F32", info["config"]!["dtype"]!.GetValue<string>());
+        Assert.Equal("synthetic seed=5 (untrained)", info["provenance"]!.GetValue<string>());
+        Assert.True(info["footprint"]!["per_latent_step_bytes"]!.GetValue<long>() > 0);
+        Assert.True(s.Json("verify", path)["ok"]!.GetValue<bool>());
+
+        var bytes = System.IO.File.ReadAllBytes(path);
+        bytes[bytes.Length / 2] ^= 0x40;
+        System.IO.File.WriteAllBytes(path, bytes);
+        var (code, output, _) = s.Run("verify", path);
+        Assert.Equal(1, code);
+        Assert.False(JsonNode.Parse(output)!["ok"]!.GetValue<bool>());
+    }
+
+    [Fact]
+    public void ThinkTracesEveryLatentStepAndIsDeterministic()
+    {
+        using var s = new CliScratch();
+        string path = s.File("t.dwt");
+        s.Json("init-weights", "--out", path, "--preset", "tiny");
+        string[] think = ["think", "--weights", path, "--prompt", "plan my day", "--max-thought", "6", "--max-new", "12", "--trace-latent", "--json"];
+        var a = s.Json(think);
+        var b = s.Json(think);
+        Assert.Equal(a["fingerprint"]!.GetValue<string>(), b["fingerprint"]!.GetValue<string>());
+        int thoughtSteps = a["thoughts"]!.AsArray().Sum(t => t!["steps"]!.GetValue<int>());
+        Assert.Equal(thoughtSteps, a["trace"]!.AsArray().Count);
+        Assert.All(a["trace"]!.AsArray(), step => Assert.Equal(5, step!["lens"]!.AsArray().Count));
+        Assert.All(a["thoughts"]!.AsArray(), t => Assert.InRange(t!["steps"]!.GetValue<int>(), 1, 6));
+
+        var human = s.Run("think", "--weights", path, "--prompt", "plan my day", "--max-thought", "3", "--max-new", "4", "--trace-latent");
+        Assert.Equal(0, human.Code);
+        Assert.Contains("untrained", human.Out);
+        Assert.Contains("[latent] pos", human.Out);
+
+        var plan = s.Json("think", "--weights", path, "--prompt", "x", "--plan", "--max-new", "40", "--json");
+        Assert.Equal("JsonComplete", plan["stop"]!.GetValue<string>());
+        Assert.NotNull(plan["json"]);
+    }
+
+    [Fact]
+    public void SelfCheckMatchesThePinnedKernelHash()
+    {
+        using var s = new CliScratch();
+        var r = s.Json("selfcheck");
+        Assert.True(r["match"]!.GetValue<bool>());
+        Assert.Equal(Golden.KernelProbe, r["kernel_probe"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void WorkflowLifecycleThroughTheCli()
+    {
+        using var s = new CliScratch();
+        var validate = s.Json("workflow", "validate", Path.Combine(s.Store, "draft", "count-words.json"), "--store", s.Store);
+        Assert.True(validate["ok"]!.GetValue<bool>());
+        Assert.DoesNotContain(Directory.GetFiles(s.Store, "*", SearchOption.AllDirectories), f => !f.Contains("draft"));
+        s.Promote("count-words");
+        var list = s.Json("workflow", "list", "--store", s.Store);
+        Assert.Equal("""["count-words"]""", list["active"]!.ToJsonString());
+
+        System.IO.File.WriteAllText(Path.Combine(s.Sandbox, "notes", "todo.txt"), "one two three four");
+        var route = s.Json("route", "count words in notes/todo.txt", "--store", s.Store);
+        Assert.Equal("workflow", route["kind"]!.GetValue<string>());
+        var run = s.Json("run", "count words in notes/todo.txt", "--store", s.Store, "--sandbox", s.Sandbox);
+        Assert.Equal(4, run["output"]!["words"]!.GetValue<int>());
+        var direct = s.Json("workflow", "run", "count-words", "--inputs", """{"path":"notes/todo.txt"}""", "--store", s.Store, "--sandbox", s.Sandbox);
+        Assert.True(direct["ok"]!.GetValue<bool>());
+
+        // An edit to the active copy makes it refused, and the route disappears.
+        string active = Path.Combine(s.Store, "active", "count-words.json");
+        System.IO.File.AppendAllText(active, " ");
+        Assert.Contains("SHA-256 mismatch", s.Json("workflow", "list", "--store", s.Store)["refused"]![0]!["reason"]!.GetValue<string>());
+        Assert.Equal("none", s.Json("route", "count words in notes/todo.txt", "--store", s.Store)["kind"]!.GetValue<string>());
+        Assert.Equal(1, s.Run("workflow", "run", "count-words", "--store", s.Store, "--sandbox", s.Sandbox).Code);
+    }
+
+    [Fact]
+    public void LiveRunsAreOfflineUnlessAllowedAndConfinedToTheSandbox()
+    {
+        using var s = new CliScratch();
+        s.Promote("service-status");
+        var (code, output, _) = s.Run("run", "status of api", "--store", s.Store, "--sandbox", s.Sandbox);
+        Assert.Equal(1, code);
+        Assert.Contains("the network is off", JsonNode.Parse(output)!["error"]!.GetValue<string>());
+        Assert.Equal("math", s.Json("run", "what is 6 * 7", "--store", s.Store)["route"]!.GetValue<string>());
+        Assert.Contains("no Tier 2 planner", s.Json("run", "write me a poem", "--store", s.Store)["error"]!.GetValue<string>());
+        Assert.False(Directory.Exists(Path.Combine(Environment.CurrentDirectory, "sandbox", "notes", "x")));
+    }
+
+    [Fact]
+    public void BenchReportsScalingFootprintAndAnHonestNullAccuracy()
+    {
+        using var s = new CliScratch();
+        string outPath = s.File("bench.json");
+        var r = s.Json("bench", "--preset", "tiny", "--steps", "1,3", "--tokens", "4", "--repeats", "1", "--store", s.Store, "--out", outPath);
+        Assert.Equal(r.ToJsonString(), JsonNode.Parse(System.IO.File.ReadAllText(outPath))!.ToJsonString());
+        var runs = r["runs"]!.AsArray();
+        Assert.Equal([1, 3], runs.Select(x => x!["max_thought_steps"]!.GetValue<int>()));
+        Assert.All(runs, x =>
+        {
+            Assert.True(x!["thought_ms"]!.GetValue<double>() > 0);
+            Assert.True(x["decode_tokens_per_second"]!.GetValue<double>() > 0);
+            Assert.True(x["depth_decode_tokens_per_second"]!.GetValue<double>() > 0);
+            Assert.Null(x["accuracy"]);
+        });
+        Assert.Null(r["accuracy"]!["value"]);
+        Assert.Contains("untrained", r["accuracy"]!["reason"]!.GetValue<string>());
+        Assert.True(r["footprint"]!["per_latent_step_bytes"]!.GetValue<long>() < r["footprint"]!["weight_bytes"]!.GetValue<long>());
+        Assert.True(r["memory"]!["peak_working_set_bytes"]!.GetValue<long>() > 0);
+        Assert.True(r["router"]!["p99_under_1ms"]!.GetValue<bool>());
+        if (OperatingSystem.IsLinux() && Directory.Exists(Doryn.Bench.MachineProbe.SysfsCacheRoot))
+            Assert.NotEmpty(r["machine"]!["caches"]!.AsArray());
+    }
+
+    [Fact]
+    public void CacheSizesParseLikeSysfs()
+    {
+        Assert.Equal(48 * 1024, Doryn.Bench.MachineProbe.ParseSize("48K"));
+        Assert.Equal(16L * 1024 * 1024, Doryn.Bench.MachineProbe.ParseSize("16M"));
+        Assert.Equal(512, Doryn.Bench.MachineProbe.ParseSize("512"));
+        Assert.Null(Doryn.Bench.MachineProbe.ParseSize("lots"));
+        Assert.Empty(Doryn.Bench.MachineProbe.ReadCaches("/nonexistent/path"));
+    }
+
+    // ---- daemon -----------------------------------------------------------------------------------------------------------
+
+    private static Daemon DaemonFor(CliScratch s, int port = 8765, params string[] extra) =>
+        new(Runtime.From(Args.Parse(["--store", s.Store, "--sandbox", s.Sandbox, .. extra])), port);
+
+    private static DaemonResponse Post(Daemon d, string path, string body, string host = "127.0.0.1:8765", string? origin = null,
+                                       string contentType = "application/json") =>
+        d.Respond("POST", path, host, origin, contentType, body);
+
+    [Fact]
+    public void DaemonRefusesForeignHostsBrowsersAndNonJsonBodies()
+    {
+        using var s = new CliScratch();
+        var d = DaemonFor(s);
+        Assert.Equal(200, d.Respond("GET", "/v1/health", "127.0.0.1:8765", null, null, "").Status);
+        Assert.Equal(200, d.Respond("GET", "/v1/health", "LOCALHOST:8765", null, null, "").Status);
+        Assert.Equal(403, d.Respond("GET", "/v1/health", "evil.example.com", null, null, "").Status);
+        Assert.Equal(403, d.Respond("GET", "/v1/health", "127.0.0.1:9999", null, null, "").Status);
+        Assert.Equal(403, d.Respond("GET", "/v1/health", null, null, null, "").Status);
+        Assert.Equal(403, Post(d, "/v1/handle", """{"request":"2+2"}""", origin: "https://evil.example.com").Status);
+        Assert.Equal(415, Post(d, "/v1/handle", """{"request":"2+2"}""", contentType: "text/plain").Status);
+        Assert.Equal(405, d.Respond("GET", "/v1/handle", "127.0.0.1:8765", null, null, "").Status);
+        Assert.Equal(405, Post(d, "/v1/health", "").Status);
+        Assert.Equal(404, Post(d, "/v1/exec", "{}").Status);
+        Assert.Equal(400, Post(d, "/v1/handle", "[1,2]").Status);
+        Assert.Equal(400, Post(d, "/v1/handle", """{"text":"2+2"}""").Status);
+        Assert.Equal(503, Post(d, "/v1/think", """{"prompt":"hi"}""").Status);
+    }
+
+    [Fact]
+    public void DaemonRoutesHandlesThinksAndReloads()
+    {
+        using var s = new CliScratch();
+        string weights = s.File("t.dwt");
+        s.Json("init-weights", "--out", weights, "--preset", "tiny");
+        var d = DaemonFor(s, 8765, "--weights", weights);
+        var math = Post(d, "/v1/handle", """{"request":"what is 0.1 + 0.2?"}""");
+        Assert.Equal(200, math.Status);
+        Assert.Equal("0.3", math.Body["output"]!["value"]!.ToJsonString());
+        Assert.Equal("none", Post(d, "/v1/route", """{"request":"shout hi"}""").Body["kind"]!.GetValue<string>());
+        s.Promote("shout");
+        Assert.Equal("none", Post(d, "/v1/route", """{"request":"shout hi"}""").Body["kind"]!.GetValue<string>());
+        Assert.Equal(200, Post(d, "/v1/reload", "").Status);
+        Assert.Equal("HI!", Post(d, "/v1/handle", """{"request":"shout hi"}""").Body["output"]!.GetValue<string>());
+        var think = Post(d, "/v1/think", """{"prompt":"hi","max_new_tokens":4,"max_thought_steps":3,"trace_latent":true}""");
+        Assert.Equal(200, think.Status);
+        Assert.False(think.Body["trained"]!.GetValue<bool>());
+        Assert.NotEmpty(think.Body["trace"]!.AsArray());
+        Assert.Equal(400, Post(d, "/v1/think", """{"prompt":"hi","max_new_tokens":100000}""").Status);
+        // A Tier 2 request with untrained weights: valid JSON comes back, it just isn't a usable plan.
+        var tier2 = Post(d, "/v1/handle", """{"request":"organise my inbox"}""");
+        Assert.Equal(2, tier2.Body["tier"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void DaemonRunsDueSchedulesInsideTheSandbox()
+    {
+        using var s = new CliScratch();
+        s.Promote("daily-digest");
+        System.IO.File.WriteAllText(Path.Combine(s.Sandbox, "notes", "todo.txt"), "milk\nbread");
+        var d = DaemonFor(s);
+        var monday = new DateTimeOffset(2026, 3, 2, 8, 0, 0, TimeSpan.Zero);
+        Assert.Empty(d.RunDue(monday, monday.AddMinutes(44)));
+        var lines = d.RunDue(monday.AddMinutes(44), monday.AddMinutes(46));
+        Assert.Contains("\"ok\":true", Assert.Single(lines));
+        Assert.Equal("2 words; first item: milk", System.IO.File.ReadAllText(Path.Combine(s.Sandbox, "notes", "digest.txt")));
+        var saturday = new DateTimeOffset(2026, 3, 7, 0, 0, 0, TimeSpan.Zero);
+        Assert.Empty(d.RunDue(saturday, saturday.AddDays(1)));
+        Assert.Equal(new DateTimeOffset(2026, 3, 9, 8, 45, 0, TimeSpan.Zero),
+                     new ScheduleBook(d.Active.Loaded).Next(saturday));
+    }
+
+    [Fact]
+    public async Task DaemonServesOverRealLoopbackHttp()
+    {
+        using var s = new CliScratch();
+        int port;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        var d = DaemonFor(s, port);
+        using var stop = new CancellationTokenSource();
+        var log = new StringWriter();
+        var serving = d.RunAsync(TextWriter.Synchronized(log), schedules: false, stop.Token);
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}/"), Timeout = TimeSpan.FromSeconds(10) };
+        var health = await http.GetStringAsync("v1/health");
+        Assert.True(JsonNode.Parse(health)!["ok"]!.GetValue<bool>());
+        var reply = await http.PostAsync("v1/handle", new StringContent("""{"request":"/math 2^10"}""", Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.OK, reply.StatusCode);
+        Assert.Equal("1024", JsonNode.Parse(await reply.Content.ReadAsStringAsync())!["output"]!["value"]!.ToJsonString());
+        var plain = await http.PostAsync("v1/handle", new StringContent("""{"request":"1+1"}""", Encoding.UTF8, "text/plain"));
+        Assert.Equal(HttpStatusCode.UnsupportedMediaType, plain.StatusCode);
+        var big = await http.PostAsync("v1/handle", new StringContent(new string('x', Daemon.MaxBodyBytes + 10), Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, big.StatusCode);
+        stop.Cancel();
+        await serving.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public void TheBuiltExecutableRunsAsAProcess()
+    {
+        string dll = typeof(Program).Assembly.Location;
+        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
+        start.ArgumentList.Add(dll);
+        start.ArgumentList.Add("selfcheck");
+        using var process = Process.Start(start)!;
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit(60_000);
+        Assert.Equal(0, process.ExitCode);
+        Assert.Contains(Golden.KernelProbe, output);
+    }
+}

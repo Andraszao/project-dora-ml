@@ -4,9 +4,11 @@ This file tells an AI coding session what this repository is and how it really b
 It was checked against the source at commit `02dd999`. **Where README.md, documentation.md or
 LIMITATIONS.md disagree with the code, trust the code.** The differences are listed in §11.
 
-> **Two projects live in this repo.** Everything below (§1–§14) describes **v1**, the GDScript MNIST digit
+> **Three projects live in this repo.** Everything below (§1–§14) describes **v1**, the GDScript MNIST digit
 > app at the repo root. **`dora-bio/`** is a separate v2 rebuild: a C# fluorescence-microscopy denoiser
 > with a Godot 4.5 .NET UI. It has its own rules in [`dora-bio/CLAUDE.md`](dora-bio/CLAUDE.md). See §15.
+> **`doryn/`** is a third, separate project: a pure-C# offline latent-reasoning engine and workflow automation engine,
+> with its own rules in [`doryn/CLAUDE.md`](doryn/CLAUDE.md). See §16.
 
 ---
 
@@ -308,3 +310,20 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   The bundled sample and weights are **synthetic**. FMD data and FMD-trained weights are never committed.
   Every external dataset (licence, pins, whether it may train a shipped model) is in `dora-bio/tools/ext_manifest.json`;
   `dora-bio/ATTRIBUTIONS.md` is generated from it.
+
+## 16. doryn/: DORYN (separate project)
+
+- **What:** "son of DORA". A stateless, offline, CPU-only engine in pure C# (.NET 8, no NuGet in the core, no native
+  code). It has a recurrent-depth transformer with continuous latent thought, adaptive halting and `--trace-latent`,
+  and a three-tier automation engine:
+  - Tier 1: a deterministic router.
+  - Tier 2: grammar-masked JSON ActionPlans from the model.
+  - Tier 3: crystallization of successful ad-hoc chains into draft workflows.
+
+  Workflows are JSON DAGs of 20 registered primitives, promoted draft → verified → active. No code is generated or
+  run at runtime. Nothing from v1 or `dora-bio/` is used. `doryn/.gdignore` keeps v1's Godot project out.
+- **The model's weights are synthetic and untrained.** There is no training brick: the mechanics are gated and the
+  text is noise. The benchmark reports accuracy as `null` on purpose.
+- **Gates:** `cd doryn && ./bricks.sh` runs gates 0–5 (scaffold → tensor → model → weights → automation → cli).
+  `./bricks.sh --self-test` (gate 6) plants 46 bugs, and each one must turn its own gate red. CI is
+  `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.

@@ -33,8 +33,10 @@ public sealed record OrchestratorReply
 /// </summary>
 public sealed class Orchestrator(
     DeterministicRouter router, WorkflowValidator validator, WorkflowExecutor executor, ActionEnvironment live,
-    IPlanner? planner = null, WorkflowStore? store = null)
+    IPlanner? planner = null, WorkflowStore? store = null, bool crystallize = true)
 {
+    public DeterministicRouter Router => router;
+
     public OrchestratorReply Handle(string request)
     {
         var decision = router.Route(request);
@@ -71,7 +73,7 @@ public sealed class Orchestrator(
             return new OrchestratorReply { Tier = tier, Route = route, Ok = false, Error = string.Join("; ", findings), PlanText = planText };
         var now = TruncateToSeconds(live.Clock.Now);
         var run = executor.Run(chain, new JsonObject(), live with { Clock = new FixedClock(now) });
-        string? draft = run.Ok && crystallizeAs is not null && store is not null ? Crystallize(crystallizeAs, steps, run.Output, now) : null;
+        string? draft = run.Ok && crystallize && crystallizeAs is not null && store is not null ? Crystallize(crystallizeAs, steps, run.Output, now) : null;
         return new OrchestratorReply
         {
             Tier = tier, Route = route, Ok = run.Ok, Output = run.Output, Error = run.Error, Trace = run.Trace, PlanText = planText, DraftId = draft,

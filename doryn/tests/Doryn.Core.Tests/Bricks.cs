@@ -12,8 +12,9 @@ public static class Bricks
     public const string Model = "2-model";
     public const string Weights = "3-weights";
     public const string Automation = "4-automation";
+    public const string Cli = "5-cli";
 
-    public static readonly string[] All = [Scaffold, Tensor, Model, Weights, Automation];
+    public static readonly string[] All = [Scaffold, Tensor, Model, Weights, Automation, Cli];
 }
 
 [Trait(Bricks.Trait, Bricks.Scaffold)]

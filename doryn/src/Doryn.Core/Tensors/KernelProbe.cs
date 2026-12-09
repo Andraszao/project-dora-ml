@@ -7,6 +7,12 @@ namespace Doryn.Tensors;
 /// </summary>
 public static class KernelProbe
 {
+    /// <summary>
+    /// The hash every conforming machine produces (pinned by the tensor gate on x64 and arm64, with and without hardware
+    /// intrinsics). <c>doryn selfcheck</c> compares against it.
+    /// </summary>
+    public const string Expected = "8f54f50c0c556ffb";
+
     public static string Hash()
     {
         var rng = new SplitMix64(20261209);

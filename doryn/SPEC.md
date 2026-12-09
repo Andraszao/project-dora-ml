@@ -62,8 +62,9 @@ doryn/
       Routing/                  DeterministicRouter (Tier 1), ExactMath
       Planning/                 ActionPlan, LatentPlanner (Tier 2), AdHocChain, Crystallizer (Tier 3)
       Orchestrator.cs           one request through Tier 1 → 2 → 3
-    Bench/                      Brick 5: BenchmarkRunner, CacheTopology, MemoryProbe
-  tools/Doryn.Cli/              Brick 5: the `doryn` CLI and the loopback daemon (`doryn serve`)
+    Bench/                      Brick 5: BenchmarkRunner (Footprint, scaling runs), MachineProbe (sysfs caches,
+                                MemoryProbe)
+  tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
 ```
@@ -107,8 +108,11 @@ Presets (`ModelConfig`):
 
 | preset | d | heads / kv | head dim | ffn | prelude / core / coda | params | Q8_0 bytes | core + adapter (re-read every step) |
 |---|---|---|---|---|---|---|---|---|
-| `tiny` | 64 | 2 / 1 | 32 | 192 | 1 / 2 / 1 | ~0.17 M | ~0.2 MB | ~0.09 MB (L2) |
-| `small` | 256 | 4 / 2 | 64 | 704 | 2 / 4 / 2 | ~6.1 M | ~6.9 MB | ~3.5 MB (L3) |
+| `tiny` | 64 | 2 / 1 | 32 | 192 | 1 / 2 / 1 | 222,401 | 0.30 MB file | 0.12 MB (fits L2) |
+| `small` | 256 | 4 / 2 | 64 | 704 | 2 / 4 / 2 | 6,101,761 | 7.1 MB file | 3.5 MB (L3; L2 on few CPUs) |
+
+(Measured by `doryn init-weights` and `doryn info`. In F32 the same files are 0.89 MB and 24.4 MB, and the per-step
+set grows to 0.43 MB and 12.3 MB.)
 
 Embedding, norms and the halting head stay F32. Every other matrix is F32 or Q8_0 (one dtype per file).
 
@@ -220,7 +224,7 @@ with explicit edges and no code nodes. DORYN never generates or executes C# at r
   "schema_version": 1,
   "id": "count-words",
   "name": "Count the words in a file",
-  "trigger": { "type": "phrase", "pattern": "^count words in (?<path>[A-Za-z0-9_./-]+)$" },
+  "trigger": { "type": "phrase", "pattern": "count words in (?<path>[A-Za-z0-9_./-]+)" },
   "inputs": { "path": { "type": "string", "required": true } },
   "permissions": { "scopes": ["file.read"], "file_roots": ["notes/"] },
   "nodes": [
@@ -352,10 +356,32 @@ the arena fills fresh memory with NaN, so a kernel that reads before it writes t
 
 | # | brick | gate |
 |---|---|---|
-| 0 | scaffold | solution builds with warnings as errors; every test class has exactly one brick trait |
+| 0 | scaffold | solution builds with warnings as errors; every test class has exactly one brick trait; the core references only the runtime |
 | 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison |
 | 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; golden generation hash, also without intrinsics |
 | 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness, Tier 1 under 1 ms p99 |
-| 5 | cli | CLI end to end: init-weights, verify, think --trace-latent, route, workflow verify/activate/run, serve, bench JSON |
+| 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason); daemon guards (Host, Origin, content type, size), reload, schedules, a real loopback round trip and a real process |
 | 6 | self-test | one planted bug per gate 0–5 in a scratch copy must turn exactly that gate red; a control copy must stay green |
+
+## 7. CLI, daemon and benchmarks (brick 5)
+
+`doryn help` lists every command. Machine-facing output is JSON; exit codes are 0 (done), 1 (the operation failed:
+a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with the reason on stderr).
+
+- **Offline first.** Live runs read and write only inside `--sandbox` (default `./sandbox`, created on first write),
+  and the network is off unless `--allow-network` is given; even then each workflow reaches only its declared
+  `http_hosts`, with no redirects, a 15 s timeout and a 1 MB response cap.
+- **Daemon.** `doryn serve` listens on `127.0.0.1` only. `GET /v1/health`; `POST /v1/route`, `/v1/handle`
+  (`{"request": …}`), `/v1/think` (`{"prompt", "max_new_tokens" ≤ 512, "max_thought_steps", "plan", "trace_latent"}`),
+  `/v1/reload`. It refuses a Host header that isn't its own loopback address (DNS rebinding), any request with an
+  `Origin` header (browsers), POSTs that aren't `application/json`, and bodies over 64 KB. Requests share nothing but the
+  loaded weights and the active set, which `/v1/reload` swaps atomically. Schedule-triggered active workflows run at
+  their cron times (UTC) unless `--no-schedules`. There is no authentication: anything that can open a loopback
+  connection as any local user can drive it.
+- **Bench.** `doryn bench` writes one JSON report: the machine (OS, arch, cores, vector hardware, cache sizes from
+  Linux sysfs; empty elsewhere, never guessed), the model, the footprint (bytes re-read per latent step, per position,
+  KV per position, arena), and for each T in `--steps` (default 1, 4, 8, 16, 24) with exactly T latent steps:
+  thought time and marginal cost per step, time to first token, decode tokens/s, and the same with per-token depth T;
+  Tier 1 routing p50/p99/max; peak working set and managed heap. Accuracy is `null` with a reason: the weights are
+  synthetic and untrained, and no evaluation set ships, so any accuracy figure would be invented.

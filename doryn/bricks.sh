@@ -57,6 +57,7 @@ gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
 gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 gate_3() { test_gate 3-weights; }
 gate_4() { test_gate 4-automation; }
+gate_5() { test_gate 5-cli; }
 
 # ---- gate self-test ---------------------------------------------------------
 # A gate that can't fail proves nothing. Mutations are exact string replacements that must match once; if the code
@@ -103,6 +104,15 @@ MUTATIONS=(
   '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (problem is null && firstPrint != secondPrint)|if (problem is null && firstPrint == null)'
   '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|return sha.GetValue<string>() == Sha256Hex(document) ? null|return sha.GetValue<string>() != "" ? null'
   '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|wf.Author != "human" && (wf.Permissions.Scopes|wf.Author == "doryn" && (wf.Permissions.Scopes'
+  '5|tools/Doryn.Cli/Daemon.cs|if (!IsLoopbackHost(host)) return Error(403,|if (IsLoopbackHost(host) && host is null) return Error(403,'
+  '5|tools/Doryn.Cli/Daemon.cs|if (origin is not null) return Error(403,|if (origin is null && host is null) return Error(403,'
+  '5|tools/Doryn.Cli/Daemon.cs|            Reload();
+            return new DaemonResponse(200, Health());|            return new DaemonResponse(200, Health());'
+  '5|tools/Doryn.Cli/ModelCommands.cs|TraceLatent = args.Has("trace-latent"),|TraceLatent = false,'
+  '5|tools/Doryn.Cli/Runtime.cs|IHttpTransport http = _network is null ? new OfflineHttpTransport() : _network;|IHttpTransport http = new FixtureHttpTransport([]);'
+  '5|tools/Doryn.Cli/Args.cs|if (!options.Contains(name)) throw|if (options.Length < 0) throw'
+  '5|src/Doryn.Core/Bench/BenchmarkRunner.cs|["accuracy"] = new JsonObject { ["value"] = null,|["accuracy"] = new JsonObject { ["value"] = 0.99,'
+  '5|src/Doryn.Core/Automation/Workflows/ScheduleBook.cs|.Where(x => x.At <= to)|.Where(x => x.At <= from)'
 )
 
 self_test() {
