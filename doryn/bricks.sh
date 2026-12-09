@@ -54,6 +54,7 @@ no_intrinsics_gate() {
 
 gate_0() { dotnet build Doryn.sln -c Release && test_gate 0-scaffold; }
 gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
+gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 
 # ---- gate self-test ---------------------------------------------------------
 # A gate that can't fail proves nothing. Mutations are exact string replacements that must match once; if the code
@@ -70,6 +71,15 @@ MUTATIONS=(
   '1|src/Doryn.Core/Tensors/ScratchArena.cs|        Array.Clear(Buffer, 0, _highWater);
         _used = 0;|        _used = 0;'
   '1|src/Doryn.Core/Tensors/DetMath.cs|r -= fn * Ln2LoF;|r += fn * Ln2LoF;'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|e.CopyTo(concat[d..]);|h.CopyTo(concat[d..]);'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|        e.CopyTo(h);                                                     // h₀ = e|'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|if (t >= minSteps && pHalt >= policy.HaltThreshold)|if (pHalt >= policy.HaltThreshold)'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|delta = Kernels.L2Distance(h, hPrev);|delta = Kernels.L2Distance(h, e);'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|var normed = new float[c.DModel];|var normed = _arena[_h];'
+  '2|src/Doryn.Core/Model/TransformerBlock.cs|rope.Apply(k, pos);|rope.Apply(k, 0);'
+  '2|src/Doryn.Core/Model/Generator.cs|using var session = Model.StartSession|var session = Model.StartSession'
+  '2|src/Doryn.Core/Model/JsonGrammar.cs|Mode.Key => 4 + closers,|Mode.Key => 3 + closers,'
+  '2|src/Doryn.Core/Model/Sampler.cs|logits[i] > logits[best])) best = i;|logits[i] >= logits[best])) best = i;'
 )
 
 self_test() {

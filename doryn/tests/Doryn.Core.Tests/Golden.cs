@@ -7,4 +7,7 @@ namespace Doryn.Tests;
 public static class Golden
 {
     public const string KernelProbe = "8f54f50c0c556ffb";
+    public const string TinyChat = "9322fd08fd0c2058";
+    public const string TinyPlan = "3619035376181950";
+    public const string TinySampled = "720cdeaa67262aaf";
 }
