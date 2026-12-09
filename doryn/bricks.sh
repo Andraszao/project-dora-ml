@@ -6,7 +6,7 @@
 #   ./bricks.sh N            run gates 0..N
 #   ./bricks.sh --only N     run gate N alone
 #   ./bricks.sh --list       list the gates
-#   ./bricks.sh --self-test  plant one known bug per gate in a scratch copy; each must turn exactly its gate red
+#   ./bricks.sh --self-test [N]  plant known bugs (gate N's only, with N) in scratch copies; each must turn its gate red
 #
 # Requires the .NET 8 SDK. Exit code 0 means every gate that ran is green.
 set -uo pipefail
@@ -55,6 +55,7 @@ no_intrinsics_gate() {
 gate_0() { dotnet build Doryn.sln -c Release && test_gate 0-scaffold; }
 gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
 gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
+gate_3() { test_gate 3-weights; }
 
 # ---- gate self-test ---------------------------------------------------------
 # A gate that can't fail proves nothing. Mutations are exact string replacements that must match once; if the code
@@ -80,10 +81,16 @@ MUTATIONS=(
   '2|src/Doryn.Core/Model/Generator.cs|using var session = Model.StartSession|var session = Model.StartSession'
   '2|src/Doryn.Core/Model/JsonGrammar.cs|Mode.Key => 4 + closers,|Mode.Key => 3 + closers,'
   '2|src/Doryn.Core/Model/Sampler.cs|logits[i] > logits[best])) best = i;|logits[i] >= logits[best])) best = i;'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|if (Crc32C.Compute(payload) != crc)|if (Crc32C.Compute(payload) == crc + 1)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|if (f[(int)end..(int)next].IndexOfAnyExcept((byte)0) >= 0)|if (f[(int)end..(int)next].IndexOfAnyExcept((byte)0) > 0)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|minor > Minor)|minor > Minor + 1)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|(float*)(at + n), n / Tensors.Q8_0.BlockSize)|(float*)(at + n + 4), n / Tensors.Q8_0.BlockSize)'
+  '3|src/Doryn.Core/Weights/Crc32C.cs|=> ~Append(0xFFFFFFFFu, data);|=> Append(0xFFFFFFFFu, data);'
+  '3|src/Doryn.Core/Weights/WeightFileWriter.cs|cursor = Align(cursor + PayloadBytes|cursor = (cursor + PayloadBytes'
 )
 
 self_test() {
-  local root failures=0 n=0
+  local only="${1:-}" root failures=0 n=0
   root="$(mktemp -d "${TMPDIR:-/tmp}/doryn-selftest.XXXXXX")"
   copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs -cf - . | tar -xf - -C "$1"; }
 
@@ -91,7 +98,11 @@ self_test() {
   copy_tree "$root/control"
   local -A seen=()
   local gates=() g
-  for m in "${MUTATIONS[@]}"; do g="${m%%|*}"; [[ -n "${seen[$g]:-}" ]] || { seen[$g]=1; gates+=("$g"); }; done
+  for m in "${MUTATIONS[@]}"; do
+    g="${m%%|*}"
+    [[ -n "$only" && "$g" != "$only" ]] && continue
+    [[ -n "${seen[$g]:-}" ]] || { seen[$g]=1; gates+=("$g"); }
+  done
   for g in "${gates[@]}"; do
     if ! (cd "$root/control" && ./bricks.sh --only "$g" >/dev/null 2>&1); then
       echo "control (no mutation): gate $g is red in a scratch copy; mutation results would be meaningless"
@@ -101,9 +112,15 @@ self_test() {
   echo "control (no mutation): gates ${gates[*]} green"
 
   for m in "${MUTATIONS[@]}"; do
+    [[ -n "$only" && "${m%%|*}" != "$only" ]] && continue
+    n=$((n + 1))
+    local pipes="${m//[^|]/}"
+    if [[ ${#pipes} -ne 3 ]]; then
+      echo "mutation $n: malformed (needs exactly 3 '|' separators, has ${#pipes}); fix MUTATIONS in bricks.sh"
+      failures=$((failures + 1)); continue
+    fi
     IFS='|' read -r -d '' gate file old new <<<"$m" || true
     new="${new%$'\n'}"
-    n=$((n + 1))
     local copy="$root/m$n"
     copy_tree "$copy"
     if ! OLD="$old" NEW="$new" python3 - "$copy/$file" <<'PY'
@@ -138,7 +155,7 @@ gate_6() { self_test; }
 FIRST=0; UPTO=$LAST
 case "${1:-}" in
   --list) list; exit 0 ;;
-  --self-test) self_test; exit $? ;;
+  --self-test) self_test "${2:-}"; exit $? ;;
   --only) [[ "${2:-}" =~ ^[0-9]+$ && $2 -le $LAST ]] || { echo "usage: $0 --only N (0..$LAST)"; exit 64; }; FIRST=$2; UPTO=$2 ;;
   "") ;;
   *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test]"; exit 64; }; UPTO=$1 ;;

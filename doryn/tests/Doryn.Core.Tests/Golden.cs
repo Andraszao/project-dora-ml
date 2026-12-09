@@ -10,4 +10,5 @@ public static class Golden
     public const string TinyChat = "9322fd08fd0c2058";
     public const string TinyPlan = "3619035376181950";
     public const string TinySampled = "720cdeaa67262aaf";
+    public const string TinyDwt = "3b3757bb84b6a238";
 }
