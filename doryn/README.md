@@ -31,7 +31,7 @@ You need the .NET 8 SDK (`apt install dotnet-sdk-8.0` on Ubuntu). Run every comm
 outputs shown are real.
 
 ```sh
-./bricks.sh                                    # gates 0–5, about 2 minutes; stops at the first red
+./bricks.sh 5                                  # gates 0–5, about 1 minute; stops at the first red
 dotnet build Doryn.sln -c Release
 alias doryn='dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll'
 
@@ -73,12 +73,12 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 
 ## What is tested
 
-`./bricks.sh` runs six gates in order. `./bricks.sh --self-test` (gate 6) plants 46 known bugs, one at a time, each
-in a scratch copy. Each bug must turn its own gate red, and an unmutated control copy must stay green.
+`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 13 minutes), which
+plants 47 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated control copy must stay green.
 
 | gate | brick | proves | planted bugs |
 |---|---|---|---|
-| 0 | scaffold | builds with warnings as errors; the core references only the .NET runtime; every test belongs to one brick | 1 |
+| 0 | scaffold | builds with warnings as errors; the core references only the .NET runtime; every test belongs to one brick | 2 |
 | 1 | tensor | MatMul (F32, Q8_0), RMSNorm, RoPE, SwiGLU, softmax and causal attention match double-precision references; the SIMD path equals a scalar emulation of the same lane order bit for bit; golden hashes match with hardware intrinsics on or off; no allocation in the hot path; the arena is zeroed on exit | 7 |
 | 2 | model | the model matches a scalar reference; causality; the KV cache equals recomputation; every halting reason; tracing changes nothing; no state survives a request; the JSON grammar mask; a golden generation hash | 9 |
 | 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one | 6 |
@@ -134,6 +134,11 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   Any local user or process can still use it, so don't run it on a shared machine with powerful workflows active.
 - **The primitives are deliberately few.** HTTP GET and POST, files inside the sandbox, JSON, exact math, text and
   cron. There is no shell, no code evaluation and no way to read files outside `--sandbox`.
-- **No mining report.** The brief asked to align with `DORYN_MINING_REPORT.md`. No such file existed in the
-  container on 2026-12-09, so the design follows `dora-bio/`'s brick and gate discipline and n8n-style node/edge
-  graphs instead (`SPEC.md` says so too).
+- **The mining audit came after the build.** The brief asked to align with `DORYN_MINING_REPORT.md`, but none existed
+  when bricks 0–5 were built. The 12-repository audit was run afterwards: [`DORYN_MINING_REPORT.md`](DORYN_MINING_REPORT.md).
+  It found the core choices sound and lists 13 gaps (B-1 to B-13). The main ones:
+  - **B-1:** writers rename without fsync.
+  - **B-2:** overlapping phrase triggers can shadow each other silently.
+  - **B-3:** a crystallized workflow's only test is its own observed output.
+  - **B-7:** gates 4 and 5 assert an absolute time budget.
+  - **B-8:** the numbers in these docs aren't gated.

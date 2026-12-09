@@ -324,6 +324,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   run at runtime. Nothing from v1 or `dora-bio/` is used. `doryn/.gdignore` keeps v1's Godot project out.
 - **The model's weights are synthetic and untrained.** There is no training brick: the mechanics are gated and the
   text is noise. The benchmark reports accuracy as `null` on purpose.
-- **Gates:** `cd doryn && ./bricks.sh` runs gates 0–5 (scaffold → tensor → model → weights → automation → cli).
-  `./bricks.sh --self-test` (gate 6) plants 46 bugs, and each one must turn its own gate red. CI is
+- **Gates:** `cd doryn && ./bricks.sh 5` runs gates 0–5 (scaffold → tensor → model → weights → automation → cli).
+  Plain `./bricks.sh` adds gate 6, the self-test, which plants 47 bugs; each one must turn its own gate red. CI is
   `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
+- **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
+  gaps B-1 to B-13. `doryn/CLAUDE.md` "Mined rules" says which rules are met and which are still open.

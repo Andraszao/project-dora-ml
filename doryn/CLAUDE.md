@@ -22,7 +22,8 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 ## Layout
 
 ```
-SPEC.md  README.md  bricks.sh  Doryn.sln  Directory.Build.props (net8.0, C# 12, warnings as errors, deterministic)
+SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-13)  bricks.sh  Doryn.sln
+Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
   Tensors/   Brick 1: ScratchArena, TensorSpan, Lanes (fixed 8-lane SIMD), DetMath, Q8_0, Kernels.*, Reference, KernelProbe
@@ -41,7 +42,8 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 
 ## Rules
 
-- **Brick discipline.** `./bricks.sh` runs gates 0–5 in order and stops at the first red; `./bricks.sh --self-test [N]`
+- **Brick discipline.** `./bricks.sh` runs every gate, 0–6, in order and stops at the first red. `./bricks.sh N` stops
+  after gate N; `./bricks.sh --self-test [N]`
   plants each bug in `MUTATIONS` in a scratch copy and requires that exactly its gate turns red (after an unmutated
   control copy passes). Commit only on green. A new behaviour gets a test in the brick that owns it, and a gate that
   can't fail gets a planted bug. Mutation entries are `gate|file|old|new`: exactly 3 pipes, no `|` or backslash inside
@@ -64,12 +66,62 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   claim; the bench reports accuracy as `null` with its reason. If a training brick is ever added, it needs a held-out
   evaluation set before any number is published.
 
+## Mined rules (from `DORYN_MINING_REPORT.md`)
+
+These come from the audit of the owner's 12 repositories. Each rule names where it was learned. Rules marked
+**open** are not met yet: fix the backlog item before relying on the rule.
+
+- **Rounding.** Every `Math.Round`, `MathF.Round` and `decimal.Round` call passes a `MidpointRounding` (C#'s default
+  rounds halves to even). Learned in hex_kitchen, where Python and GDScript rounding differed. Met today.
+- **The PRNG.** Use `SplitMix64` with an explicit seed; never `System.Random`, and never the clock. Learned in gaonet's
+  prototype (269 unseeded calls) and project-sand. Met today.
+- **Fingerprints.** Hash raw float bits, never rounded values. Learned in gaonet. Met today.
+- **No expressions.** Templates are data. Don't add operators, functions, filters or "just one" code node. Learned in
+  n8n, whose sandbox needs about 100 escape tests and is moving out of process. Met today.
+- **Refuse; never repair.** Unknown keys, unknown actions, values that don't parse and dropped parts are errors
+  at validation. Never clamp, skip or remap them. Learned in gaonet (`_randomize.ts`) and Pocket-Sim (`parse_do`).
+  Met today.
+- **Deny by default.** An empty `http_hosts`, `file_roots` or `scopes` grants nothing. Learned in n8n, whose empty
+  allowlist passes everything. Met today.
+- **Closed-world dry runs.** Every effect is answered by a fixture or the run fails; a dry run never touches the
+  network or the real disk. Learned in n8n, where pinned data still lets unpinned nodes run live. Met today.
+- **Durable writes.** Write a temp file in the same directory, call `Flush(true)`, rename, then fsync the directory.
+  Learned in dora-bio's `WatchFolder` and Godot's safe save. **Open: B-1.**
+- **No shadowed routes.** Every active trigger's examples must route to that trigger first. Learned in hex_kitchen's
+  `match_recipe`. **Open: B-2.**
+- **Tests that test.** A test whose expectation was recorded from the run it checks proves only reproducibility. Don't
+  count it as verification. Learned in the maths repository (vacuous statements; a check that covers less than the
+  claim). **Open: B-3.**
+- **Version what persists.** Every persisted format and every behaviour a stored file depends on carries a version:
+  the weight format, action versions and the execution order. Changes are additive, and one fixture per version is
+  pinned by hash. Learned in dora-bio formats 2→8, gaonet's pipelines, Pocket-Sim's saves and n8n's `typeVersion`.
+  **Partly open: B-4, B-5.**
+- **Docs are code.** Numbers in README.md and SPEC.md must be recomputed by a gate. Every audited repository's docs
+  drifted. **Open: B-8.**
+- **Speed gates are relative.** Gate speed against an in-run reference or a measured machine pace, not a fixed number
+  of milliseconds. Learned in Pocket-Sim (`1f71f62`) and dora-bio (`check_bench.py`). **Open: B-7**; gates 4 and 5
+  still assert p99 < 1 ms, with about 30× headroom.
+- **Measure what the name says.** A metric that can't be measured is reported as absent (`null` plus a reason), never
+  as a proxy. Learned in Image-Preprocessor, whose "CPU usage" is really FPS. Met today.
+- **Before any training brick (B-11):**
+  - pre-register the candidate, its bars and the adoption rule;
+  - choose on validation and read the test split once;
+  - audit leakage;
+  - keep the learning rate from rising;
+  - report intervals over seeds.
+
+  Learned from dora-bio's PATHWAY and RESULTS, and from v1's mistakes.
+- **Copying code.** Port only MIT code from the owner's repositories (project-dora-ml, Image-Preprocessor) or from
+  Godot (MIT, keep the notice). Take ideas only from n8n (Sustainable Use License) and from gaonet, Pocket-Sim,
+  hex_kitchen and project-sand (no licence).
+
 ## Running
 
 ```
 cd doryn
-./bricks.sh                 # gates 0-5 (about 2 minutes)
-./bricks.sh --self-test     # gate 6: every planted bug (about 10 minutes)
+./bricks.sh 5               # gates 0-5 (about 1 minute)
+./bricks.sh                 # gates 0-6: adds the self-test, 47 planted bugs (about 13 minutes)
+./bricks.sh --self-test 4   # only gate 4's planted bugs
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```

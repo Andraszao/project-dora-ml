@@ -7,7 +7,9 @@ architecture they serve, §5 the determinism and statelessness contracts, §6 th
 
 No `DORYN_MINING_REPORT.md` existed when this was written (searched the whole container on 2026-12-09). The
 design inherits from DORA instead: `dora-bio/` (pure C#, no NuGet in the core, brick gates, planted-bug
-self-test) and n8n's node/edge workflow graphs.
+self-test) and n8n's node/edge workflow graphs. The 12-repository audit was run after bricks 0–5 were built. Its
+report, `DORYN_MINING_REPORT.md`, checks these contracts against what the owner's other projects learned and lists
+the gaps as backlog items B-1 to B-13.
 
 ---
 
@@ -18,6 +20,7 @@ doryn/
   SPEC.md                       this file: the contracts
   CLAUDE.md                     rules for AI sessions (brick discipline, what not to regress)
   README.md                     what works, what doesn't, quickstart
+  DORYN_MINING_REPORT.md        audit of the owner's 12 repositories: reusable assets, pitfalls, backlog B-1..B-13
   Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
   Doryn.sln                     core + tests + CLI
   bricks.sh                     ordered gates; --self-test plants one known bug per gate
