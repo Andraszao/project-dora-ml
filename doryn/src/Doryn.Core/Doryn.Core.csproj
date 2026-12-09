@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The engine. No NuGet packages and no native code: everything in here is managed C# on the BCL. -->
+  <PropertyGroup>
+    <RootNamespace>Doryn</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Doryn.Core.Tests" />
+    <EmbeddedResource Include="../../schemas/*.json" LogicalName="schemas/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

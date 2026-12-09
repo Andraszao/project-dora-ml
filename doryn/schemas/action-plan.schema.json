@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "doryn/action-plan.schema.json",
+  "title": "DORYN ActionPlan: Tier 2's typed output",
+  "description": "reply: answer in text. actions: an ad-hoc chain of scope-free actions, run at once. workflow: a draft for draft/, never run until promoted. See SPEC.md section 4.6.",
+  "oneOf": [
+    {
+      "type": "object", "required": ["kind", "text"], "additionalProperties": false,
+      "properties": { "kind": { "const": "reply" }, "text": { "type": "string", "maxLength": 8000 } }
+    },
+    {
+      "type": "object", "required": ["kind", "steps"], "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "actions" },
+        "steps": {
+          "type": "array", "minItems": 1, "maxItems": 16,
+          "items": {
+            "type": "object", "required": ["action"], "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+              "action": { "type": "string", "pattern": "^(http|file|json|math|text|schedule)\\.[a-z_]+$" },
+              "params": { "type": "object" }
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object", "required": ["kind", "workflow"], "additionalProperties": false,
+      "properties": { "kind": { "const": "workflow" }, "workflow": { "type": "object" } }
+    }
+  ]
+}

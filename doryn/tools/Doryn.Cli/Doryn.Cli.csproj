@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>doryn</AssemblyName>
+    <RootNamespace>Doryn.Cli</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Doryn.Core/Doryn.Core.csproj" />
+  </ItemGroup>
+</Project>

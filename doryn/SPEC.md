@@ -1,0 +1,327 @@
+# DORYN specification (v1)
+
+DORYN ("son of DORA") is a stateless, offline-first, CPU-resident small language model and neuro-symbolic
+automation engine in pure C# (.NET 8). This file holds the three contracts fixed **before** any production code:
+the directory tree (§1), the binary weight format (§3) and the declarative workflow schema (§4). §2 is the model
+architecture they serve, §5 the determinism and statelessness contracts, §6 the gates.
+
+No `DORYN_MINING_REPORT.md` existed when this was written (searched the whole container on 2026-12-09). The
+design inherits from DORA instead: `dora-bio/` (pure C#, no NuGet in the core, brick gates, planted-bug
+self-test) and n8n's node/edge workflow graphs.
+
+---
+
+## 1. Directory tree
+
+```
+doryn/
+  SPEC.md                       this file: the contracts
+  CLAUDE.md                     rules for AI sessions (brick discipline, what not to regress)
+  README.md                     what works, what doesn't, quickstart
+  Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
+  Doryn.sln                     core + tests + CLI
+  bricks.sh                     ordered gates; --self-test plants one known bug per gate
+  .gdignore                     keeps the v1 Godot project at the repo root from importing this folder
+  schemas/
+    workflow.schema.json        §4: declarative workflow DAG (the promotion gate validates against THIS file)
+    action-plan.schema.json     §4.6: Tier 2's typed output
+  src/Doryn.Core/               ALL engine code. net8.0, no NuGet, no native code
+    Tensors/                    Brick 1
+      ScratchArena.cs           per-request bump allocator over one ArrayPool<float> rental; zeroed on exit
+      TensorSpan.cs             shape-carrying view over Span<float> (ref struct)
+      Lanes.cs                  fixed 8-lane SIMD (Vector256<float>) and the fixed horizontal-sum order
+      DetMath.cs                Exp, Sigmoid, SiLU, Sin, Cos, Log from IEEE + - * / only (bit-reproducible)
+      Q8_0.cs                   block quantization: 32 int8 + one f32 scale per block
+      Kernels.*.cs              MatMul (F32, Q8_0), RMSNorm, RoPE, SwiGLU, Softmax, CausalAttention
+      Reference.cs              scalar double-precision references (the tolerance gates read these)
+    Model/                      Brick 2
+      ModelConfig.cs            dimensions, layer counts, MaxThoughtSteps, halting thresholds, presets
+      WeightMatrix.cs           F32 | Q8_0 matrix, immutable
+      ModelWeights.cs           every tensor of §3.4, immutable after construction; seeded synthetic init
+      TransformerBlock.cs       pre-norm block: RMSNorm → RoPE causal attention → + ; RMSNorm → SwiGLU → +
+      KvCache.cs                per-request, inside the arena; core layers keep ONE slot per position
+      RecurrentModel.cs         prelude → latent loop → coda for one position
+      LatentLoop.cs             adapter, state norm, halting head, convergence delta, HaltReason
+      LatentTrace.cs            --trace-latent: Logit Lens top-k, p_halt, delta per step
+      ByteTokenizer.cs          256 byte ids + 8 special ids
+      JsonGrammar.cs            incremental JSON pushdown automaton → per-token masks
+      Sampler.cs                greedy / seeded temperature + top-k (SplitMix64)
+      Generator.cs              one request: prompt → thought → decode (optionally JSON-constrained)
+    Weights/                    Brick 3
+      Crc32C.cs                 CRC-32C (Castagnoli) over BitOperations.Crc32C
+      WeightFileFormat.cs       header + tensor table layout (§3), canonical tensor list
+      WeightFileWriter.cs       writes §3 files
+      WeightFileReader.cs       strict validation + memory-mapped, zero-copy tensor views
+    Automation/                 Brick 4
+      Json/MiniJsonSchema.cs    the JSON Schema subset the schemas use; unknown keywords are refused
+      Actions/                  IAtomicAction, ActionRegistry, ActionContext, the six primitive families
+      Workflows/                WorkflowDefinition, Templates, WorkflowValidator (schema, cycles, scopes),
+                                WorkflowExecutor (deterministic topological order), DryRun fixtures,
+                                PromotionGate (draft → verified → active), WorkflowStore
+      Routing/                  DeterministicRouter (Tier 1), ExactMath, Orchestrator (Tier 1 → 2 → 3)
+      Planning/                 ActionPlan, LatentPlanner (Tier 2), Crystallizer (Tier 3)
+    Bench/                      Brick 5: BenchmarkRunner, CacheTopology, MemoryProbe
+  tools/Doryn.Cli/              Brick 5: the `doryn` CLI and the loopback daemon (`doryn serve`)
+  tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
+  workflows/                    draft/ verified/ active/ (examples ship in draft/)
+```
+
+## 2. Model architecture
+
+Recurrent depth (Geiping et al. 2025, "Huginn") with continuous thought in the sense of Coconut (Hao et al. 2024):
+the latent state fed back between iterations never passes through the vocabulary.
+
+```
+token ─► Embed ─► Prelude (P blocks) ─► e
+                                         │
+         h₀ = e                          │  (e is re-injected every step)
+         for t = 1..T:                   ▼
+             u   = Adapter([h_{t-1} ; e])          W_adapt : [d, 2d]
+             h_t = StateNorm(Core(u))              Core = C weight-tied blocks, the SAME weights every t
+             p_halt = σ(w_h · h_t + b_h)           halting head
+             δ_t = ‖h_t − h_{t-1}‖₂                convergence delta
+             halt if t ≥ MinSteps and (p_halt ≥ τ_p or δ_t ≤ τ_δ), or t = T_max
+         ─► Coda (K blocks) ─► FinalNorm ─► Embedᵀ (tied head) ─► logits
+```
+
+- **Thought mode.** A position whose token is `<|bot|>` runs the loop adaptively, `1..MaxThoughtSteps` (default 24).
+  Every other position runs `TokenSteps` iterations (default 1). The prompt template ends in `<|bot|>`; the
+  model may also emit `<|bot|>` while decoding. When the loop halts the engine forces `<|eot|>` as the next token.
+- **No KV growth with depth.** Core layers keep one K/V slot per position. Each iteration at position p overwrites
+  slot p; earlier positions are seen at their final iteration. The cache is O(positions × layers), never
+  O(positions × layers × T).
+- **Halting reasons:** `HaltHead` (p_halt ≥ τ_p), `Converged` (δ_t ≤ τ_δ), `MaxSteps`, `TokenSteps` (not a thought position).
+- **`--trace-latent`:** at every step t, the Logit Lens projects `FinalNorm(h_t)·Embedᵀ` (skipping the coda) and
+  records the top-k tokens, p_halt and δ_t. Tracing is a pure observer: outputs are bit-identical with it on or off.
+- **Constrained decoding:** in plan mode the engine forces `<|plan|>`, then masks every token the incremental
+  JSON automaton would reject, and stops when the value closes. The result is then checked against
+  `action-plan.schema.json`.
+- **Tokenizer (v1):** byte-level. Ids 0–255 are bytes; 256 `<|pad|>`, 257 `<|bos|>`, 258 `<|eos|>`, 259 `<|bot|>`,
+  260 `<|eot|>`, 261 `<|user|>`, 262 `<|assistant|>`, 263 `<|plan|>`. Vocabulary 264.
+- **Block:** pre-norm LLaMA-style. RMSNorm → Q,K,V (grouped-query) → RoPE (interleaved pairs) → causal softmax
+  attention → W_o → residual; RMSNorm → SwiGLU (W₁ gate, W₃ up, W₂ down) → residual.
+
+Presets (`ModelConfig`):
+
+| preset | d | heads / kv | head dim | ffn | prelude / core / coda | params | Q8_0 bytes | core + adapter (re-read every step) |
+|---|---|---|---|---|---|---|---|---|
+| `tiny` | 64 | 2 / 1 | 32 | 192 | 1 / 2 / 1 | ~0.17 M | ~0.2 MB | ~0.09 MB (L2) |
+| `small` | 256 | 4 / 2 | 64 | 704 | 2 / 4 / 2 | ~6.1 M | ~6.9 MB | ~3.5 MB (L3) |
+
+Embedding, norms and the halting head stay F32. Every other matrix is F32 or Q8_0 (one dtype per file).
+
+## 3. Binary weight format `.dwt` (format 1.0)
+
+Little-endian throughout. Big-endian hosts are refused. Every byte of a valid file is covered by a checksum or a
+must-be-zero rule, so any single corrupted byte is detected (the gate flips bytes to prove it).
+
+### 3.1 Layout
+
+```
+[ header: 256 bytes ][ tensor table: 64 bytes × tensor_count ][ zero padding to 64 ]
+[ tensor 0 payload ][ zero padding to 64 ] … [ tensor N-1 payload ][ zero padding to 64 ]   = file_size
+```
+
+### 3.2 Header (256 bytes)
+
+| offset | size | type | field | rule |
+|---|---|---|---|---|
+| 0 | 8 | u8[8] | magic | `44 4F 52 59 4E 57 54 00` ("DORYNWT\0") |
+| 8 | 2 | u16 | format_major | must equal 1 |
+| 10 | 2 | u16 | format_minor | must be ≤ 0 (the reader's minor) |
+| 12 | 4 | u32 | header_size | must equal 256 |
+| 16 | 8 | u64 | file_size | must equal the file's length |
+| 24 | 4 | u32 | flags | bit 0 `trained` (0 = synthetic init); other bits must be 0 |
+| 28 | 4 | u32 | tensor_count | must equal the canonical count for the config |
+| 32 | 8 | u64 | table_offset | must equal 256 |
+| 40 | 8 | u64 | data_offset | = round64(256 + 64 × tensor_count) |
+| 48 | 4 | u32 | table_crc32c | CRC-32C of the tensor table bytes |
+| 52 | 4 | u32 | weight_dtype | 0 = F32, 1 = Q8_0 (the dtype of every matrix; vectors are F32) |
+| 56 | 4 | u32 | vocab_size | must equal the tokenizer's (264 for tokenizer 1) |
+| 60 | 4 | u32 | d_model | multiple of 32 |
+| 64 | 4 | u32 | n_heads | n_heads × head_dim = d_model |
+| 68 | 4 | u32 | n_kv_heads | divides n_heads |
+| 72 | 4 | u32 | head_dim | even |
+| 76 | 4 | u32 | ffn_dim | multiple of 32 |
+| 80 | 4 | u32 | prelude_layers | ≥ 1 |
+| 84 | 4 | u32 | core_layers | ≥ 1 |
+| 88 | 4 | u32 | coda_layers | ≥ 1 |
+| 92 | 4 | u32 | max_seq_len | 16 … 65536 |
+| 96 | 4 | u32 | max_thought_steps | 1 … 256 (the default for requests) |
+| 100 | 4 | u32 | token_steps | 1 … max_thought_steps |
+| 104 | 4 | f32 | rms_eps | > 0 |
+| 108 | 4 | f32 | rope_theta | > 1 |
+| 112 | 4 | f32 | halt_threshold | (0, 1] |
+| 116 | 4 | f32 | convergence_epsilon | ≥ 0 |
+| 120 | 4 | u32 | tokenizer_kind | 1 = byte-level v1 |
+| 124 | 4 | u32 | min_thought_steps | 1 … max_thought_steps |
+| 128 | 64 | u8[64] | provenance | UTF-8, zero-padded (e.g. `synthetic seed=1`); bytes after the first 0 must be 0 |
+| 192 | 60 | u8[60] | reserved | must be 0 |
+| 252 | 4 | u32 | header_crc32c | CRC-32C of bytes 0–251 |
+
+### 3.3 Tensor table entry (64 bytes)
+
+| offset | size | type | field | rule |
+|---|---|---|---|---|
+| 0 | 40 | u8[40] | name | UTF-8, zero-padded; must equal the canonical name at this index |
+| 40 | 1 | u8 | dtype | 0 = F32, 1 = Q8_0 |
+| 41 | 1 | u8 | rank | 1 or 2 |
+| 42 | 2 | u16 | reserved | 0 |
+| 44 | 4 | u32 | rows | = dim 0 |
+| 48 | 4 | u32 | cols | = dim 1 (1 for rank 1) |
+| 52 | 4 | u32 | payload_crc32c | CRC-32C of the payload bytes |
+| 56 | 8 | u64 | offset | absolute; 64-aligned; = previous payload end rounded up to 64 (data_offset for the first) |
+
+Payload length: F32 = 4·rows·cols. Q8_0 = rows·cols int8 quants (row-major), then rows·cols/32 f32 scales
+(row-major); cols must be a multiple of 32. Block j of row r covers columns 32j…32j+31 and dequantizes as
+`scale[r, j] × q[r, 32j + i]`. Quantization: `scale = max|w| / 127`, `q = clamp(round_half_away(w / scale), −127, 127)`;
+an all-zero block has scale 0.
+
+CRC-32C: Castagnoli, reflected polynomial `0x82F63B78`, init `0xFFFFFFFF`, final xor `0xFFFFFFFF`
+(check value `"123456789"` → `0xE3069283`).
+
+### 3.4 Canonical tensors, in file order
+
+```
+embed                         F32   [vocab, d]          token embedding; also the tied LM head
+prelude.{i}.attn_norm         F32   [d]                 i = 0 … prelude_layers-1, each block in this order:
+prelude.{i}.wq                W     [heads·hd, d]
+prelude.{i}.wk                W     [kv_heads·hd, d]
+prelude.{i}.wv                W     [kv_heads·hd, d]
+prelude.{i}.wo                W     [d, heads·hd]
+prelude.{i}.ffn_norm          F32   [d]
+prelude.{i}.w1                W     [ffn, d]            SwiGLU gate
+prelude.{i}.w3                W     [ffn, d]            SwiGLU up
+prelude.{i}.w2                W     [d, ffn]            SwiGLU down
+core.adapter                  W     [d, 2d]             input = [h_{t-1} ; e]
+core.{i}.*                    as a block                i = 0 … core_layers-1
+core.state_norm               F32   [d]
+halt.w                        F32   [d]
+halt.b                        F32   [1]
+coda.{i}.*                    as a block                i = 0 … coda_layers-1
+final_norm                    F32   [d]
+```
+
+`W` is the header's weight_dtype. A missing, extra, reordered or mis-shaped tensor is refused. The reader maps
+the file once (`MemoryMappedFile`, read-only) and serves Q8_0 and F32 payloads as zero-copy spans; the mapping
+is shared and immutable across requests.
+
+## 4. Declarative workflows (`schemas/workflow.schema.json`)
+
+A workflow is a JSON DAG of registered `IAtomicAction` primitives, shaped after n8n's nodes and connections but
+with explicit edges and no code nodes. DORYN never generates or executes C# at runtime.
+
+### 4.1 Example
+
+```json
+{
+  "schema_version": 1,
+  "id": "count-words",
+  "name": "Count the words in a file",
+  "trigger": { "type": "phrase", "pattern": "^count words in (?<path>[A-Za-z0-9_./-]+)$" },
+  "inputs": { "path": { "type": "string", "required": true } },
+  "permissions": { "scopes": ["file.read"], "file_roots": ["notes/"] },
+  "nodes": [
+    { "id": "read",  "action": "file.read",       "params": { "path": "{{ inputs.path }}" } },
+    { "id": "count", "action": "text.word_count", "params": { "text": "{{ nodes.read.output.content }}" } }
+  ],
+  "edges": [ { "from": "read", "to": "count" } ],
+  "output": { "file": "{{ inputs.path }}", "words": "{{ nodes.count.output.count }}" },
+  "tests": [
+    { "name": "two words",
+      "inputs": { "path": "notes/a.txt" },
+      "fixtures": { "files": { "notes/a.txt": "hello world" } },
+      "expect": { "output": { "file": "notes/a.txt", "words": 2 } } }
+  ],
+  "provenance": { "author": "human" }
+}
+```
+
+### 4.2 Fields
+
+| field | required | meaning |
+|---|---|---|
+| `schema_version` | yes | `1` |
+| `id` | yes | `^[a-z][a-z0-9-]{1,62}$`; the file name in every stage directory |
+| `name`, `description` | name | human text |
+| `trigger` | yes | `{"type":"phrase","pattern":<.NET regex, named groups → inputs>}`, `{"type":"schedule","cron":<5 fields>}` or `{"type":"manual"}` |
+| `inputs` | no | name → `{type, required?, default?, description?}` |
+| `permissions` | yes | `scopes` ⊆ `http.read http.write file.read file.write schedule`; `http_hosts` (exact hosts); `file_roots` (relative prefixes) |
+| `nodes` | yes | 1–64 × `{id, action, params?, description?}`; `action` is `<family>.<verb>`, families `http file json math text schedule` |
+| `edges` | yes | `{from, to}` node ids; the graph must be acyclic |
+| `output` | yes | any JSON; strings may hold templates |
+| `tests` | yes (≥ 1) | dry-run cases: `inputs`, `fixtures` (`files`, `http`, `now`), `expect` (`output` or `error`) |
+| `provenance` | no | `{author: human|doryn, created?, source?}` |
+
+### 4.3 Templates (data, not code)
+
+`{{ inputs.<name> }}` and `{{ nodes.<id>.output<path> }}`, path = `.field` and `[index]` segments. A string that is
+exactly one template takes the referenced JSON value with its type; a template inside a longer string is
+interpolated (strings raw, everything else as compact JSON). There are no functions, operators or escapes.
+A node may only reference inputs it declares and nodes that are its **ancestors** along `edges`.
+
+### 4.4 Validation (the promotion gate runs all four; the executor re-checks scopes at run time)
+
+1. **Schema:** the document validates against `schemas/workflow.schema.json` (a strict subset of JSON Schema 2020-12;
+   a schema keyword the validator doesn't implement is an error, so the schema can't silently promise more than
+   is checked).
+2. **Graph:** unique node ids; edges name existing nodes; no self-edges or duplicate edges; **no cycles** (the error
+   names one cycle); every action registered; params match the action's declared parameters (required present,
+   unknown refused, literal types checked); every template resolves (declared input, ancestor node).
+3. **Static permission scopes:** the union of the actions' scopes ⊆ `permissions.scopes`; literal file paths lie under
+   a `file_roots` prefix and contain no `..`; literal URLs use https/http with a host in `http_hosts`; a schedule
+   trigger needs the `schedule` scope. Policy for `author: doryn`: activation of anything with `http.write`,
+   `file.write` or `http.read` needs a named human approval.
+4. **Dry run:** each test runs twice in a sealed context (in-memory files from `fixtures.files`, HTTP answered only
+   from `fixtures.http`, the clock fixed at `fixtures.now`); both runs must match `expect` and each other.
+
+### 4.5 Promotion: `draft/ → verified/ → active/`
+
+- `verify <id>`: runs 4.4 on `draft/<id>.json`. On pass, copies it to `verified/<id>.json` with
+  `verified/<id>.verification.json` = `{sha256, verified_at, checks}`. On fail, nothing moves; the report names
+  every failing check.
+- `activate <id> [--approve <name>]`: refuses unless the verified file's SHA-256 equals its record (no edit after
+  verification) and the approval policy is met. Writes `active/<id>.json` + `active/<id>.activation.json`.
+- At start-up the runtime loads only active workflows whose hash matches their activation record. Active phrase
+  triggers become Tier 1 routes.
+
+### 4.6 Tier 2 output: `schemas/action-plan.schema.json`
+
+```json
+{ "kind": "reply",    "text": "…" }
+{ "kind": "actions",  "steps": [ { "id": "a", "action": "math.eval", "params": { "expr": "2+2" } } ] }
+{ "kind": "workflow", "workflow": { … a §4 document … } }
+```
+
+`actions` runs immediately as an ad-hoc chain (step i → i+1) through the same validator and executor, limited to
+scope-free actions (json, math, text, pure schedule). `workflow` is written to `draft/` and never runs until promoted.
+Tier 3 (crystallization) can also turn a successful `actions` run into a draft: trigger = the exact request,
+one dry-run test recorded from the observed run.
+
+## 5. Contracts
+
+**Determinism.** Every kernel reduces in a fixed order over a fixed 8-lane width (`Vector256<float>`, emulated in
+software where the CPU lacks it), multiplies and adds unfused, and uses `DetMath` instead of `MathF.Exp/Sin/Cos`
+(those call the platform's libm). Parallel loops only split independent output rows. So a fixed seed gives
+bit-identical results on any machine, thread count, and with hardware intrinsics on or off. The gates pin
+golden hashes and rerun with `DOTNET_EnableHWIntrinsic=0`; CI repeats them on arm64.
+`System.Numerics.Tensors` (a NuGet package on .NET 8) is not used: its reductions depend on the host's vector width.
+
+**Statelessness.** The engine holds only immutable weights and tables. Each request rents one `ScratchArena`
+(sized up front from the config and request limits), keeps every activation and the KV cache in it, and zeroes
+and returns it on exit, success or failure. Nothing a request computes is visible to the next one. In poison mode
+the arena fills fresh memory with NaN, so a kernel that reads before it writes turns the output NaN.
+
+**Zero allocation.** After the first step, one model step allocates no managed memory (gated).
+
+## 6. Gates (`./bricks.sh`)
+
+| # | brick | gate |
+|---|---|---|
+| 0 | scaffold | solution builds with warnings as errors; every test class has exactly one brick trait |
+| 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison |
+| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; golden generation hash, also without intrinsics |
+| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model |
+| 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness, Tier 1 under 1 ms p99 |
+| 5 | cli | CLI end to end: init-weights, verify, think --trace-latent, route, workflow verify/activate/run, serve, bench JSON |
+| 6 | self-test | one planted bug per gate 0–5 in a scratch copy must turn exactly that gate red; a control copy must stay green |

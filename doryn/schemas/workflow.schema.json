@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "doryn/workflow.schema.json",
+  "title": "DORYN declarative workflow, schema_version 1",
+  "description": "A DAG of registered IAtomicAction primitives. See SPEC.md section 4. Validated by Doryn.Core MiniJsonSchema, which refuses any keyword it does not implement.",
+  "type": "object",
+  "required": ["schema_version", "id", "name", "trigger", "permissions", "nodes", "edges", "output", "tests"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "description": { "type": "string", "maxLength": 2000 },
+    "trigger": { "$ref": "#/$defs/trigger" },
+    "inputs": { "type": "object", "additionalProperties": { "$ref": "#/$defs/input" } },
+    "permissions": { "$ref": "#/$defs/permissions" },
+    "nodes": { "type": "array", "minItems": 1, "maxItems": 64, "items": { "$ref": "#/$defs/node" } },
+    "edges": { "type": "array", "maxItems": 256, "items": { "$ref": "#/$defs/edge" } },
+    "output": {},
+    "tests": { "type": "array", "minItems": 1, "maxItems": 32, "items": { "$ref": "#/$defs/test" } },
+    "provenance": { "$ref": "#/$defs/provenance" }
+  },
+  "$defs": {
+    "trigger": {
+      "oneOf": [
+        {
+          "type": "object", "required": ["type", "pattern"], "additionalProperties": false,
+          "properties": { "type": { "const": "phrase" }, "pattern": { "type": "string", "minLength": 1, "maxLength": 500 } }
+        },
+        {
+          "type": "object", "required": ["type", "cron"], "additionalProperties": false,
+          "properties": { "type": { "const": "schedule" }, "cron": { "type": "string", "pattern": "^\\S+ \\S+ \\S+ \\S+ \\S+$" } }
+        },
+        {
+          "type": "object", "required": ["type"], "additionalProperties": false,
+          "properties": { "type": { "const": "manual" } }
+        }
+      ]
+    },
+    "input": {
+      "type": "object", "required": ["type"], "additionalProperties": false,
+      "properties": {
+        "type": { "enum": ["string", "number", "integer", "boolean", "object", "array"] },
+        "required": { "type": "boolean" },
+        "default": {},
+        "description": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "permissions": {
+      "type": "object", "required": ["scopes"], "additionalProperties": false,
+      "properties": {
+        "scopes": { "type": "array", "maxItems": 5, "items": { "enum": ["http.read", "http.write", "file.read", "file.write", "schedule"] } },
+        "http_hosts": { "type": "array", "maxItems": 16, "items": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$" } },
+        "file_roots": { "type": "array", "maxItems": 16, "items": { "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9_./-]*$" } }
+      }
+    },
+    "node": {
+      "type": "object", "required": ["id", "action"], "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "action": { "type": "string", "pattern": "^(http|file|json|math|text|schedule)\\.[a-z_]+$" },
+        "params": { "type": "object" },
+        "description": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "edge": {
+      "type": "object", "required": ["from", "to"], "additionalProperties": false,
+      "properties": { "from": { "type": "string" }, "to": { "type": "string" } }
+    },
+    "test": {
+      "type": "object", "required": ["name", "expect"], "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "inputs": { "type": "object" },
+        "fixtures": { "$ref": "#/$defs/fixtures" },
+        "expect": {
+          "oneOf": [
+            { "type": "object", "required": ["output"], "additionalProperties": false, "properties": { "output": {} } },
+            { "type": "object", "required": ["error"], "additionalProperties": false, "properties": { "error": { "type": "string", "minLength": 1 } } }
+          ]
+        }
+      }
+    },
+    "fixtures": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "files": { "type": "object", "additionalProperties": { "type": "string" } },
+        "http": {
+          "type": "array", "maxItems": 32,
+          "items": {
+            "type": "object", "required": ["method", "url", "status", "body"], "additionalProperties": false,
+            "properties": {
+              "method": { "enum": ["GET", "POST"] },
+              "url": { "type": "string", "minLength": 1 },
+              "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+              "body": { "type": "string" }
+            }
+          }
+        },
+        "now": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(:\\d{2})?Z$" }
+      }
+    },
+    "provenance": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "author": { "enum": ["human", "doryn"] },
+        "created": { "type": "string" },
+        "source": { "type": "string", "maxLength": 2000 }
+      }
+    }
+  }
+}

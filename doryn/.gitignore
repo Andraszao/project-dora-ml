@@ -1,0 +1,5 @@
+bin/
+obj/
+runs/
+*.dwt
+!tests/**/Fixtures/*.dwt
