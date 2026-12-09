@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "count-words",
+  "name": "Count the words in a file",
+  "trigger": { "type": "phrase", "pattern": "count words in (?<path>[A-Za-z0-9_./-]+)" },
+  "inputs": { "path": { "type": "string", "required": true } },
+  "permissions": { "scopes": ["file.read"], "file_roots": ["notes/"] },
+  "nodes": [
+    { "id": "read", "action": "file.read", "params": { "path": "{{ inputs.path }}" } },
+    { "id": "count", "action": "text.word_count", "params": { "text": "{{ nodes.read.output.content }}" } }
+  ],
+  "edges": [ { "from": "read", "to": "count" } ],
+  "output": { "file": "{{ inputs.path }}", "words": "{{ nodes.count.output.count }}" },
+  "tests": [
+    {
+      "name": "two words",
+      "inputs": { "path": "notes/a.txt" },
+      "fixtures": { "files": { "notes/a.txt": "hello world" } },
+      "expect": { "output": { "file": "notes/a.txt", "words": 2 } }
+    },
+    {
+      "name": "missing file",
+      "inputs": { "path": "notes/none.txt" },
+      "expect": { "error": "no file 'notes/none.txt'" }
+    },
+    {
+      "name": "outside the root is refused at run time",
+      "inputs": { "path": "secrets/key.txt" },
+      "fixtures": { "files": { "secrets/key.txt": "do not read" } },
+      "expect": { "error": "outside the declared file roots" }
+    }
+  ],
+  "provenance": { "author": "human", "source": "SPEC.md section 4.1" }
+}

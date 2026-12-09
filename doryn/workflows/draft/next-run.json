@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "next-run",
+  "name": "When a cron schedule fires next (UTC)",
+  "trigger": { "type": "phrase", "pattern": "next run of (?<cron>[0-9*/,-]+ [0-9*/,-]+ [0-9*/,-]+ [0-9*/,-]+ [0-9*/,-]+)" },
+  "inputs": { "cron": { "type": "string", "required": true } },
+  "permissions": { "scopes": [] },
+  "nodes": [ { "id": "next", "action": "schedule.next", "params": { "cron": "{{ inputs.cron }}" } } ],
+  "edges": [],
+  "output": "{{ nodes.next.output.next }}",
+  "tests": [
+    {
+      "name": "weekdays at 09:30",
+      "inputs": { "cron": "30 9 * * 1-5" },
+      "fixtures": { "now": "2026-01-02T10:00:00Z" },
+      "expect": { "output": "2026-01-05T09:30Z" }
+    },
+    { "name": "bad cron", "inputs": { "cron": "61 * * * *" }, "expect": { "error": "minute" } }
+  ],
+  "provenance": { "author": "human" }
+}

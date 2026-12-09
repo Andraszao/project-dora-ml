@@ -54,12 +54,14 @@ doryn/
       WeightFileReader.cs       strict validation + memory-mapped, zero-copy tensor views
     Automation/                 Brick 4
       Json/MiniJsonSchema.cs    the JSON Schema subset the schemas use; unknown keywords are refused
-      Actions/                  IAtomicAction, ActionRegistry, ActionContext, the six primitive families
-      Workflows/                WorkflowDefinition, Templates, WorkflowValidator (schema, cycles, scopes),
-                                WorkflowExecutor (deterministic topological order), DryRun fixtures,
-                                PromotionGate (draft → verified → active), WorkflowStore
-      Routing/                  DeterministicRouter (Tier 1), ExactMath, Orchestrator (Tier 1 → 2 → 3)
-      Planning/                 ActionPlan, LatentPlanner (Tier 2), Crystallizer (Tier 3)
+      Json/JsonValues.cs        deterministic JSON helpers (value equality, exact decimals)
+      Actions/                  IAtomicAction, ActionRegistry, permission-guarded ActionContext (sandboxed files,
+                                host-allowlisted HTTP, clock; fixture versions for dry runs), Cron, 20 primitives
+      Workflows/                WorkflowDefinition, Templates, WorkflowValidator (schema, graph, scopes),
+                                WorkflowExecutor + DryRunner, Promotion (WorkflowStore, PromotionGate)
+      Routing/                  DeterministicRouter (Tier 1), ExactMath
+      Planning/                 ActionPlan, LatentPlanner (Tier 2), AdHocChain, Crystallizer (Tier 3)
+      Orchestrator.cs           one request through Tier 1 → 2 → 3
     Bench/                      Brick 5: BenchmarkRunner, CacheTopology, MemoryProbe
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI and the loopback daemon (`doryn serve`)
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
@@ -244,18 +246,27 @@ with explicit edges and no code nodes. DORYN never generates or executes C# at r
 | `schema_version` | yes | `1` |
 | `id` | yes | `^[a-z][a-z0-9-]{1,62}$`; the file name in every stage directory |
 | `name`, `description` | name | human text |
-| `trigger` | yes | `{"type":"phrase","pattern":<.NET regex, named groups → inputs>}`, `{"type":"schedule","cron":<5 fields>}` or `{"type":"manual"}` |
+| `trigger` | yes | `{"type":"phrase","pattern":<.NET regex, named groups → inputs>}`, `{"type":"schedule","cron":<5 fields, UTC>}` or `{"type":"manual"}` |
 | `inputs` | no | name → `{type, required?, default?, description?}` |
 | `permissions` | yes | `scopes` ⊆ `http.read http.write file.read file.write schedule`; `http_hosts` (exact hosts); `file_roots` (relative prefixes) |
 | `nodes` | yes | 1–64 × `{id, action, params?, description?}`; `action` is `<family>.<verb>`, families `http file json math text schedule` |
 | `edges` | yes | `{from, to}` node ids; the graph must be acyclic |
 | `output` | yes | any JSON; strings may hold templates |
 | `tests` | yes (≥ 1) | dry-run cases: `inputs`, `fixtures` (`files`, `http`, `now`), `expect` (`output` or `error`) |
-| `provenance` | no | `{author: human|doryn, created?, source?}` |
+| `provenance` | no | `{author: human|doryn, created?, source?}`; a missing author counts as not human |
+
+**Phrase triggers** must match the **whole** trimmed request (the pattern is wrapped as `^(?:…)\z`), and compile with
+.NET's non-backtracking engine, so matching time is linear in the request's length whatever the pattern says.
+Constructs that engine lacks (lookarounds, backreferences) and patterns whose automaton would exceed its size limit
+(large counted repeats such as `.{1,200}`) are refused at validation. Named groups fill inputs, parsed to the input's
+type (`string`, `integer`, `number`, `boolean`); a captured value that doesn't parse makes the route invalid.
+**Schedule triggers** follow Vixie cron: `*`, numbers, lists, ranges and steps; day-of-week 0 and 7 are Sunday; when
+both day fields are restricted (neither starts with `*`) a day matching either fires, otherwise both must match. A
+schedule that can never fire (`0 0 30 2 *`) is refused.
 
 ### 4.3 Templates (data, not code)
 
-`{{ inputs.<name> }}` and `{{ nodes.<id>.output<path> }}`, path = `.field` and `[index]` segments. A string that is
+`{{ inputs.<name><path> }}` and `{{ nodes.<id>.output<path> }}`, path = `.field` and `[index]` segments. A string that is
 exactly one template takes the referenced JSON value with its type; a template inside a longer string is
 interpolated (strings raw, everything else as compact JSON). There are no functions, operators or escapes.
 A node may only reference inputs it declares and nodes that are its **ancestors** along `edges`.
@@ -267,23 +278,46 @@ A node may only reference inputs it declares and nodes that are its **ancestors*
    is checked).
 2. **Graph:** unique node ids; edges name existing nodes; no self-edges or duplicate edges; **no cycles** (the error
    names one cycle); every action registered; params match the action's declared parameters (required present,
-   unknown refused, literal types checked); every template resolves (declared input, ancestor node).
-3. **Static permission scopes:** the union of the actions' scopes ⊆ `permissions.scopes`; literal file paths lie under
-   a `file_roots` prefix and contain no `..`; literal URLs use https/http with a host in `http_hosts`; a schedule
-   trigger needs the `schedule` scope. Policy for `author: doryn`: activation of anything with `http.write`,
-   `file.write` or `http.read` needs a named human approval.
+   unknown refused, literal types checked, an interpolated string only where a string is wanted); every template
+   parses and resolves (declared input, ancestor node; the output may read any node); input defaults match their
+   type; the trigger compiles and can fill every required input without a default; test inputs are declared.
+3. **Static permission scopes:** the union of the actions' scopes ⊆ `permissions.scopes`, and nothing more is declared
+   (least privilege: an unused scope, `file_roots` without a file action, or `http_hosts` without an http action is
+   refused); literal file paths lie under a `file_roots` prefix with no `.`/`..`/empty segments; literal URLs are
+   http(s), without credentials, on a host in `http_hosts`; a schedule trigger needs the `schedule` scope. Paths and
+   URLs built from templates are checked by the same rules at run time, where every file and HTTP call goes through
+   the permission guard. Policy: activating a workflow whose author is not `human` and that holds `http.read`,
+   `http.write` or `file.write` needs a named human approval.
 4. **Dry run:** each test runs twice in a sealed context (in-memory files from `fixtures.files`, HTTP answered only
    from `fixtures.http`, the clock fixed at `fixtures.now`); both runs must match `expect` and each other.
 
 ### 4.5 Promotion: `draft/ → verified/ → active/`
 
 - `verify <id>`: runs 4.4 on `draft/<id>.json`. On pass, copies it to `verified/<id>.json` with
-  `verified/<id>.verification.json` = `{sha256, verified_at, checks}`. On fail, nothing moves; the report names
-  every failing check.
+  `verified/<id>.verification.json` = `{id, sha256, verified_at, checks, tests}`. On fail, nothing moves; the report
+  names every failing check.
 - `activate <id> [--approve <name>]`: refuses unless the verified file's SHA-256 equals its record (no edit after
-  verification) and the approval policy is met. Writes `active/<id>.json` + `active/<id>.activation.json`.
-- At start-up the runtime loads only active workflows whose hash matches their activation record. Active phrase
-  triggers become Tier 1 routes.
+  verification) and the approval policy is met, then runs 4.4 again (the registry may have changed). Writes
+  `active/<id>.json` + `active/<id>.activation.json` = `{id, sha256, activated_at, approved_by, author, scopes}`.
+- At start-up the runtime loads only active workflows whose hash matches their activation record and that still pass
+  stages 1–3. Active phrase triggers become Tier 1 routes. The hashes catch edits and stale copies; they are not a
+  defence against someone who can rewrite the records as well.
+
+### 4.5a Tier 1: the deterministic router
+
+Rules, in order; the first that applies decides, and nothing runs until the orchestrator acts on the decision:
+
+1. `/help`, `/math <expr>`, `/action <name> {params}`, `/run <workflow> {inputs}`.
+2. A raw JSON request: `{"action": <name>, "params": {…}}` or `{"workflow": <id>, "inputs": {…}}`.
+3. Active phrase triggers, in ordinal order of workflow id (so overlapping patterns resolve the same way every time).
+4. Arithmetic in plain words (`what is 2 + 2?`, `calculate max(3, 7) ^ 2`, `12 * 12 =`), evaluated by ExactMath on
+   `decimal`: exact for terminating decimals (0.1 + 0.2 = 0.3), 28 significant digits otherwise, integer exponents,
+   `round` half away from zero.
+
+Ad-hoc action calls (rules 1–2) are limited to scope-free actions; anything that touches files, the network or a
+schedule must be a promoted workflow. A rule that applies to a malformed request (unknown workflow, bad JSON) answers
+with an error instead of falling through to Tier 2. Requests over 4096 characters skip Tier 1. The gate measures
+routing p99 under 1 ms over a mixed set of requests.
 
 ### 4.6 Tier 2 output: `schemas/action-plan.schema.json`
 

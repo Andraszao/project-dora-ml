@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "invoice-total",
+  "name": "Invoice total with 20% VAT, in exact decimal arithmetic",
+  "trigger": { "type": "phrase", "pattern": "invoice (?<qty>[0-9]{1,6}) (?:x|at) (?<price>[0-9]{1,9}(?:\\.[0-9]{1,4})?)" },
+  "inputs": {
+    "qty": { "type": "integer", "required": true },
+    "price": { "type": "number", "required": true },
+    "vat": { "type": "number", "default": 0.2 }
+  },
+  "permissions": { "scopes": [] },
+  "nodes": [
+    {
+      "id": "net", "action": "math.eval",
+      "params": { "expr": "qty * price", "variables": { "qty": "{{ inputs.qty }}", "price": "{{ inputs.price }}" } }
+    },
+    {
+      "id": "gross", "action": "math.eval",
+      "params": { "expr": "round(net * (1 + vat), 2)", "variables": { "net": "{{ nodes.net.output.value }}", "vat": "{{ inputs.vat }}" } }
+    }
+  ],
+  "edges": [ { "from": "net", "to": "gross" } ],
+  "output": { "net": "{{ nodes.net.output.value }}", "gross": "{{ nodes.gross.output.value }}" },
+  "tests": [
+    { "name": "three at 19.99", "inputs": { "qty": 3, "price": 19.99 }, "expect": { "output": { "net": 59.97, "gross": 71.96 } } },
+    { "name": "0.1 + 0.2 stays exact", "inputs": { "qty": 3, "price": 0.1, "vat": 0 }, "expect": { "output": { "net": 0.3, "gross": 0.3 } } }
+  ],
+  "provenance": { "author": "human" }
+}

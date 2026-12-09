@@ -56,6 +56,7 @@ gate_0() { dotnet build Doryn.sln -c Release && test_gate 0-scaffold; }
 gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
 gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 gate_3() { test_gate 3-weights; }
+gate_4() { test_gate 4-automation; }
 
 # ---- gate self-test ---------------------------------------------------------
 # A gate that can't fail proves nothing. Mutations are exact string replacements that must match once; if the code
@@ -87,6 +88,21 @@ MUTATIONS=(
   '3|src/Doryn.Core/Weights/WeightFileReader.cs|(float*)(at + n), n / Tensors.Q8_0.BlockSize)|(float*)(at + n + 4), n / Tensors.Q8_0.BlockSize)'
   '3|src/Doryn.Core/Weights/Crc32C.cs|=> ~Append(0xFFFFFFFFu, data);|=> Append(0xFFFFFFFFu, data);'
   '3|src/Doryn.Core/Weights/WeightFileWriter.cs|cursor = Align(cursor + PayloadBytes|cursor = (cursor + PayloadBytes'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|if (state.GetValueOrDefault(id) == 1) return [.. stack.Skip(stack.IndexOf(id)), id];|if (state.GetValueOrDefault(id) == 1) return null;'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|var missing = action.Scope & ~declared;|var missing = ActionScope.None;'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|ancestors is not null && !ancestors.Contains(r.Name))|ancestors is not null && ancestors.Count < 0)'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|var node = wf.Nodes[ready.Min];|var node = wf.Nodes[ready.Max];'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if (segments.Any(s => s is ".." or "." or ""))|if (segments.Any(s => s is "." or ""))'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if ((Permissions.Scopes & scope) == 0)|if ((Permissions.Scopes & scope) != 0 && scope == 0)'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if (info.LinkTarget is not null) throw|if (info.LinkTarget is not null && !info.Exists) throw'
+  '4|src/Doryn.Core/Automation/Actions/Cron.cs|return _domRestricted && _dowRestricted ? dom|return _domRestricted ? dom'
+  '4|src/Doryn.Core/Automation/Json/MiniJsonSchema.cs|else if (s["additionalProperties"] is { } extra) Apply(extra, value, child, errors);|else { }'
+  '4|src/Doryn.Core/Automation/Routing/ExactMath.cs|decimal.Round(args[0], 0, MidpointRounding.AwayFromZero)|decimal.Round(args[0], 0, MidpointRounding.ToEven)'
+  '4|src/Doryn.Core/Automation/Routing/DeterministicRouter.cs|(w, PhraseTrigger.Compile(((PhraseTrigger)w.Trigger).Pattern))|(w, new Regex(((PhraseTrigger)w.Trigger).Pattern, PhraseTrigger.Options))'
+  '4|src/Doryn.Core/Automation/Workflows/Templates.cs|if (parts is [TemplateRef whole]) return JsonValues.Clone(scope.Lookup(whole));|'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (problem is null && firstPrint != secondPrint)|if (problem is null && firstPrint == null)'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|return sha.GetValue<string>() == Sha256Hex(document) ? null|return sha.GetValue<string>() != "" ? null'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|wf.Author != "human" && (wf.Permissions.Scopes|wf.Author == "doryn" && (wf.Permissions.Scopes'
 )
 
 self_test() {

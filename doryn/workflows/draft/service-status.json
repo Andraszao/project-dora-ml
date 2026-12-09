@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "service-status",
+  "name": "Read a service's status field",
+  "trigger": { "type": "phrase", "pattern": "status of (?<service>[a-z][a-z0-9-]{0,40})" },
+  "inputs": { "service": { "type": "string", "required": true } },
+  "permissions": { "scopes": ["http.read"], "http_hosts": ["status.example.com"] },
+  "nodes": [
+    { "id": "fetch", "action": "http.get", "params": { "url": "https://status.example.com/v1/{{ inputs.service }}" } },
+    { "id": "parse", "action": "json.parse", "params": { "text": "{{ nodes.fetch.output.body }}" } },
+    { "id": "status", "action": "json.get", "params": { "value": "{{ nodes.parse.output }}", "path": "status.indicator" } }
+  ],
+  "edges": [ { "from": "fetch", "to": "parse" }, { "from": "parse", "to": "status" } ],
+  "output": { "service": "{{ inputs.service }}", "http": "{{ nodes.fetch.output.status }}", "indicator": "{{ nodes.status.output }}" },
+  "tests": [
+    {
+      "name": "healthy",
+      "inputs": { "service": "api" },
+      "fixtures": { "http": [ { "method": "GET", "url": "https://status.example.com/v1/api", "status": 200, "body": "{\"status\":{\"indicator\":\"none\"}}" } ] },
+      "expect": { "output": { "service": "api", "http": 200, "indicator": "none" } }
+    },
+    {
+      "name": "no network in a dry run",
+      "inputs": { "service": "db" },
+      "expect": { "error": "dry run: no fixture for GET https://status.example.com/v1/db" }
+    }
+  ],
+  "provenance": { "author": "human" }
+}
