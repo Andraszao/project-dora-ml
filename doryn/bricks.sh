@@ -7,6 +7,10 @@
 #   ./bricks.sh --only N     run gate N alone
 #   ./bricks.sh --list       list the gates
 #   ./bricks.sh --self-test [N]  plant known bugs (gate N's only, with N) in scratch copies; each must turn its gate red
+#   ./bricks.sh --docs       only the MUTATIONS and docs checks (no .NET needed; CI runs them on docs-only changes)
+#
+# Scratch files (logs, self-test copies) live under one directory that an EXIT trap removes; INT and TERM exit through
+# it too, so an interrupted run leaves nothing behind (gate 0 checks this). Only SIGKILL can't be cleaned up after.
 #
 # Requires the .NET 8 SDK. Exit code 0 means every gate that ran is green.
 set -uo pipefail
@@ -15,17 +19,24 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold tensor model weights automation cli self-test)
 CHECKS=(
-  "solution builds with warnings as errors; every test class has exactly one brick trait; the core references nothing outside the runtime"
+  "solution builds with warnings as errors; every file write goes through AtomicFile; every planted bug can be planted; docs match the harness and the code; an interrupted self-test cleans up; one brick trait per test class; the core references nothing outside the runtime"
   "kernels vs double references; SIMD = lane-order emulation bit for bit; pinned kernel hash, again with DOTNET_EnableHWIntrinsic=0; arena reset, poison, zero allocation"
   "recurrent model vs scalar reference; causality; cache = recompute; halting reasons; trace is a pure observer; stateless requests; zero-allocation step; JSON mask; pinned generation hash, again without intrinsics"
-  "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model"
-  "schema subset, cycles, scopes, templates, dry runs, promotion harness, Tier 1 router latency"
-  "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve, bench JSON"
-  "one planted bug per gate 0-5 turns its gate red; an unmutated control copy stays green"
+  "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model; AtomicFile flushes to disk before the rename"
+  "schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal; output contracts; machine-authored policy; Tier 1 router latency"
+  "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained"
+  "every planted bug in MUTATIONS (gates 0-5) turns its own gate red; an unmutated control copy stays green"
 )
 LAST=$((${#NAMES[@]} - 1))
+LOG_DIR="" NESTED_GROUP=""
+on_exit() {
+  [[ -z "$NESTED_GROUP" ]] || kill -KILL -- "-$NESTED_GROUP" 2>/dev/null
+  rm -rf ${LOG_DIR:+"$LOG_DIR"}
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/doryn-bricks.XXXXXX")"
-trap 'rm -rf "$LOG_DIR"' EXIT
 
 list() {
   for i in $(seq 0 $LAST); do printf "  %d  %-11s %s\n" "$i" "${NAMES[$i]}" "${CHECKS[$i]}"; done
@@ -52,7 +63,125 @@ no_intrinsics_gate() {
   echo ">> brick $brick also green without hardware intrinsics"
 }
 
-gate_0() { dotnet build Doryn.sln -c Release && test_gate 0-scaffold; }
+# Mined rule "Durable writes" (B-1): every call in src/ and tools/ that creates, replaces or appends a file is inside
+# AtomicFile, which flushes to the device before it renames. Reads (FileMode.Open, ReadAll*) are not matched.
+single_writer_check() {
+  local hits
+  # WriteAll\w*, not WriteAll\b: there is no word boundary inside "WriteAllBytes" (planted bug 8 found that).
+  hits="$(grep -rnE '\bFile\.(WriteAll\w*|AppendAll\w*|AppendText|Copy|Move|Replace|Create\w*|OpenWrite)\b|FileMode\.(Create|CreateNew|Append|OpenOrCreate|Truncate)\b|\bnew StreamWriter\(' \
+          src tools --include='*.cs' --exclude-dir=bin --exclude-dir=obj | grep -v '^src/Doryn.Core/IO/AtomicFile.cs:' || true)"
+  if [[ -n "$hits" ]]; then
+    echo ">> file writes outside src/Doryn.Core/IO/AtomicFile.cs (route them through AtomicFile):"
+    echo "$hits"
+    return 1
+  fi
+  echo ">> every file write goes through AtomicFile"
+}
+
+# Every entry in MUTATIONS can be planted: exactly 3 '|', a gate that has tests, a file that exists, and text found
+# exactly once (the self-test's own rule). Otherwise the docs would count a bug that gate 6 can't plant, and gate 6
+# would only say so ten minutes in. A behaviour-preserving edit to the code can disarm a planted bug; this catches that.
+mutations_check() {
+  printf '%s\0' "${MUTATIONS[@]}" | python3 -c '
+import os, sys
+last, bad = int(sys.argv[1]), []
+for n, m in enumerate(sys.stdin.buffer.read().decode("utf-8").split("\0")[:-1], 1):
+    parts = m.split("|")
+    if len(parts) != 4:
+        bad.append(f"mutation {n}: needs exactly 3 | separators, has {len(parts) - 1}"); continue
+    gate, path, old, new = parts
+    if not (gate.isdigit() and int(gate) < last):
+        bad.append(f"mutation {n}: gate {gate!r} is not one with tests (0-{last - 1})")
+    elif not os.path.isfile(path):
+        bad.append(f"mutation {n}: no file {path}")
+    elif old == new:
+        bad.append(f"mutation {n} ({path}): replacement equals the text")
+    elif (count := open(path, encoding="utf-8").read().count(old)) != 1:
+        bad.append(f"mutation {n} ({path}): text found {count} times (need exactly 1)")
+for line in bad: print(">> " + line)
+if bad: sys.exit(1)
+print(f">> all {n} planted bugs can be planted")
+' "$LAST"
+}
+
+# Mined rule "Docs are code" (B-8): the planted-bug counts, the gate list and the gate ranges that README.md, SPEC.md,
+# CLAUDE.md and the repository's CLAUDE.md (section 16) state are the ones this file defines. Figures the code defines
+# (actions, vocabulary, context, thought steps) are checked by ScaffoldTests.DocumentedFiguresMatchTheCode.
+docs_check() {
+  local per=() i m
+  for i in $(seq 0 $LAST); do per[$i]=0; done
+  for m in "${MUTATIONS[@]}"; do i="${m%%|*}"; per[$i]=$((per[$i] + 1)); done
+  TOTAL="${#MUTATIONS[@]}" PER="${per[*]}" GATE_NAMES="${NAMES[*]}" python3 - <<'PY'
+import os, re, sys
+total, per, names = int(os.environ["TOTAL"]), [int(x) for x in os.environ["PER"].split()], os.environ["GATE_NAMES"].split()
+last = len(names) - 1
+docs, problems = {}, []
+for f in ["README.md", "SPEC.md", "CLAUDE.md"]:
+    docs[f] = open(f, encoding="utf-8").read()
+if os.path.exists("../CLAUDE.md"):
+    text = open("../CLAUDE.md", encoding="utf-8").read()
+    start = text.find("## 16. doryn/")
+    if start < 0: problems.append("../CLAUDE.md: no '## 16. doryn/' section")
+    else: docs["../CLAUDE.md section 16"] = text[start:]
+
+def claim(doc, phrase, said, want):
+    if said != want: problems.append(f'{doc}: "{phrase}" says {said}; bricks.sh says {want}')
+
+for doc, text in docs.items():
+    counts = list(re.finditer(r"(\d+) (?:known |planted )?bugs", text))
+    if not counts: problems.append(f"{doc}: states no planted-bug count")
+    for m in counts: claim(doc, m.group(0), int(m.group(1)), total)
+    for m in re.finditer(r"adds gate (\d+)|runs every gate, 0[-–](\d+)|\./bricks\.sh +# gates 0[-–](\d+)", text):
+        claim(doc, m.group(0), int(next(g for g in m.groups() if g)), last)
+    for m in re.finditer(r"over gates 0[-–](\d+)", text): claim(doc, m.group(0), int(m.group(1)), last - 1)
+    for m in re.finditer(r"\./bricks\.sh (\d+)`? +(?:runs |# )?gates 0[-–](\d+)", text):
+        claim(doc, m.group(0), int(m.group(2)), int(m.group(1)))
+
+def table(doc, pattern, want_rows):
+    rows = [m.groups() for m in re.finditer(pattern, docs[doc], re.M)]
+    if sorted(int(r[0]) for r in rows) != want_rows:
+        problems.append(f"{doc}: gate table rows {[int(r[0]) for r in rows]}, expected {want_rows}")
+    return rows
+
+for i, name, n in table("README.md", r"^\| (\d) \| ([a-z-]+) \| .* \| (\d+) \|$", list(range(last))):
+    i = int(i)
+    if i < last: claim("README.md", f"gate {i} row", name, names[i]); claim("README.md", f"gate {i} planted bugs", int(n), per[i])
+for i, name in table("SPEC.md", r"^\| (\d) \| ([a-z-]+) \|", list(range(last + 1))):
+    if int(i) <= last: claim("SPEC.md", f"gate {i} row", name, names[int(i)])
+
+for p in problems: print(">> " + p)
+sys.exit(1 if problems else 0)
+PY
+  local code=$?
+  [[ $code -eq 0 ]] && echo ">> docs state ${#MUTATIONS[@]} planted bugs and gates 0-$LAST, as bricks.sh does"
+  return $code
+}
+
+# B-13: an interrupted self-test must not leave its scratch copies behind (hundreds of MB once built). Starts one with
+# a private TMPDIR, sends TERM to its whole process group while a copy is building, waits until every process in the
+# group has exited, and requires that nothing of DORYN's (doryn-*) is left in that TMPDIR. dotnet's own temporary
+# files there are not DORYN's to clean.
+cleanup_check() {
+  if [[ -n "${DORYN_NESTED:-}" ]]; then echo ">> cleanup check skipped inside a nested run"; return 0; fi
+  if ! command -v setsid >/dev/null; then echo ">> cleanup check SKIPPED: setsid is not installed"; return 0; fi
+  local tmp="$LOG_DIR/cleanup-check" i left
+  mkdir -p "$tmp"
+  DORYN_NESTED=1 TMPDIR="$tmp" MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false setsid ./bricks.sh --self-test 0 >/dev/null 2>&1 &
+  NESTED_GROUP=$!
+  for i in $(seq 1 300); do [[ -n "$(find "$tmp" -mindepth 2 -maxdepth 3 -type d -name control 2>/dev/null)" ]] && break; sleep 0.1; done
+  sleep 2
+  kill -TERM -- "-$NESTED_GROUP" 2>/dev/null
+  wait "$NESTED_GROUP" 2>/dev/null
+  for i in $(seq 1 600); do kill -0 -- "-$NESTED_GROUP" 2>/dev/null || break; sleep 0.1; done
+  kill -KILL -- "-$NESTED_GROUP" 2>/dev/null
+  NESTED_GROUP=""
+  left="$(cd "$tmp" && ls -A | grep '^doryn-' || true)"
+  rm -rf "$tmp"
+  if [[ -n "$left" ]]; then echo ">> an interrupted self-test left scratch files behind:"; echo "$left"; return 1; fi
+  echo ">> an interrupted self-test removed its scratch directories"
+}
+
+gate_0() { dotnet build Doryn.sln -c Release && single_writer_check && mutations_check && docs_check && cleanup_check && test_gate 0-scaffold; }
 gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
 gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 gate_3() { test_gate 3-weights; }
@@ -66,6 +195,13 @@ MUTATIONS=(
   # gate | file | text to find | replacement
   $'0|tests/Doryn.Core.Tests/TensorTests.cs|[Trait(Bricks.Trait, Bricks.Tensor)]\npublic class ArenaTests|public class ArenaTests'
   '0|src/Doryn.Core/Tensors/Lanes.cs|public const int Width = 8;|public const int Width = 8; private static int _unused;'
+  $'0|bricks.sh|n=0\n  root="$LOG_DIR/self-test"|n=0\n  root="$(mktemp -d "${TMPDIR:-/tmp}/doryn-selftest.XXXXXX")"'
+  '0|README.md|Plain `./bricks.sh` adds gate 6|Plain `./bricks.sh` adds gate 5'
+  '0|README.md|known bugs, one at a time|known bugs (and 1 planted bugs), one at a time'
+  $'0|bricks.sh|\nNAMES=(scaffold tensor model|\nNAMES=(scaffold tensors model'
+  '0|README.md|20 registered primitives|21 registered primitives'
+  '0|src/Doryn.Core/Automation/Workflows/Promotion.cs|private static void WriteAtomic(string path, byte[] bytes) => Doryn.IO.AtomicFile.Write(path, bytes);|private static void WriteAtomic(string path, byte[] bytes) => File.WriteAllBytes(path, bytes);'
+  '0|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (violations.Count > 0) return|if (violations.Count >= 1) return'
   '1|src/Doryn.Core/Tensors/Lanes.cs|float even = a.GetElement(0) + a.GetElement(2);|float even = a.GetElement(0) + a.GetElement(1);'
   '1|src/Doryn.Core/Tensors/Lanes.cs|float odd = a.GetElement(1) + a.GetElement(3);|float odd = a.GetElement(2) + a.GetElement(3);'
   '1|src/Doryn.Core/Tensors/Q8_0.cs|MidpointRounding.AwayFromZero|MidpointRounding.ToEven'
@@ -89,6 +225,7 @@ MUTATIONS=(
   '3|src/Doryn.Core/Weights/WeightFileReader.cs|(float*)(at + n), n / Tensors.Q8_0.BlockSize)|(float*)(at + n + 4), n / Tensors.Q8_0.BlockSize)'
   '3|src/Doryn.Core/Weights/Crc32C.cs|=> ~Append(0xFFFFFFFFu, data);|=> Append(0xFFFFFFFFu, data);'
   '3|src/Doryn.Core/Weights/WeightFileWriter.cs|cursor = Align(cursor + PayloadBytes|cursor = (cursor + PayloadBytes'
+  '3|src/Doryn.Core/IO/AtomicFile.cs|stream.Flush(flushToDisk: true);|stream.Flush(flushToDisk: false);'
   '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|if (state.GetValueOrDefault(id) == 1) return [.. stack.Skip(stack.IndexOf(id)), id];|if (state.GetValueOrDefault(id) == 1) return null;'
   '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|var missing = action.Scope & ~declared;|var missing = ActionScope.None;'
   '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|ancestors is not null && !ancestors.Contains(r.Name))|ancestors is not null && ancestors.Count < 0)'
@@ -103,7 +240,16 @@ MUTATIONS=(
   '4|src/Doryn.Core/Automation/Workflows/Templates.cs|if (parts is [TemplateRef whole]) return JsonValues.Clone(scope.Lookup(whole));|'
   '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (problem is null && firstPrint != secondPrint)|if (problem is null && firstPrint == null)'
   '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|return sha.GetValue<string>() == Sha256Hex(document) ? null|return sha.GetValue<string>() != "" ? null'
-  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|wf.Author != "human" && (wf.Permissions.Scopes|wf.Author == "doryn" && (wf.Permissions.Scopes'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author != "human";|public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author == "doryn";'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowDefinition.cs|if (!m.Success) return $"example|if (m.Index < 0) return $"example'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|o.Other == id)|o.Other == "")'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|var overlaps = TriggerOverlap.Find(loaded);|var overlaps = TriggerOverlap.Find(loaded.Take(0));'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|if (report.Workflow.Tests.All(t => t.Observed))|if (report.Workflow.Tests.Count == 0)'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|if (!wf.Tests.Any(t => !t.Observed && t.ExpectsError))|if (!wf.Tests.Any(t => t.ExpectsError))'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (violations.Count > 0) return|if (violations.Count > 1) return'
+  '4|src/Doryn.Core/Automation/Orchestrator.cs|: report.Workflow!.Author == "human" ?|: report.Workflow!.Author == "nobody" ?'
+  '4|src/Doryn.Core/Automation/Json/MiniJsonSchema.cs|if (!_allowReferences && key is "$ref" or "$defs")|if (!_allowReferences && key is "$nothing")'
+  '5|tests/Doryn.Core.Tests/CliTests.cs|var stderr = process.StandardError.ReadToEndAsync();|var stderr = Task.FromResult("");'
   '5|tools/Doryn.Cli/Daemon.cs|if (!IsLoopbackHost(host)) return Error(403,|if (IsLoopbackHost(host) && host is null) return Error(403,'
   '5|tools/Doryn.Cli/Daemon.cs|if (origin is not null) return Error(403,|if (origin is null && host is null) return Error(403,'
   '5|tools/Doryn.Cli/Daemon.cs|            Reload();
@@ -117,7 +263,8 @@ MUTATIONS=(
 
 self_test() {
   local only="${1:-}" root failures=0 n=0
-  root="$(mktemp -d "${TMPDIR:-/tmp}/doryn-selftest.XXXXXX")"
+  root="$LOG_DIR/self-test"
+  mkdir -p "$root"
   copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs -cf - . | tar -xf - -C "$1"; }
 
   # Control: an unmutated copy must be green on every gate that has a planted bug, or "caught" proves nothing.
@@ -130,7 +277,7 @@ self_test() {
     [[ -n "${seen[$g]:-}" ]] || { seen[$g]=1; gates+=("$g"); }
   done
   for g in "${gates[@]}"; do
-    if ! (cd "$root/control" && ./bricks.sh --only "$g" >/dev/null 2>&1); then
+    if ! (cd "$root/control" && exec ./bricks.sh --only "$g" >/dev/null 2>&1); then
       echo "control (no mutation): gate $g is red in a scratch copy; mutation results would be meaningless"
       rm -rf "$root"; return 1
     fi
@@ -162,7 +309,7 @@ PY
       echo "mutation $n (gate $gate, $file): DID NOT APPLY; update MUTATIONS in bricks.sh"
       failures=$((failures + 1)); rm -rf "$copy"; continue
     fi
-    if (cd "$copy" && ./bricks.sh --only "$gate" >/dev/null 2>&1); then
+    if (cd "$copy" && exec ./bricks.sh --only "$gate" >/dev/null 2>&1); then
       echo "mutation $n (gate $gate, $file): NOT CAUGHT, gate $gate stayed green"
       failures=$((failures + 1))
     else
@@ -182,9 +329,10 @@ FIRST=0; UPTO=$LAST
 case "${1:-}" in
   --list) list; exit 0 ;;
   --self-test) self_test "${2:-}"; exit $? ;;
+  --docs) mutations_check && docs_check; exit $? ;;
   --only) [[ "${2:-}" =~ ^[0-9]+$ && $2 -le $LAST ]] || { echo "usage: $0 --only N (0..$LAST)"; exit 64; }; FIRST=$2; UPTO=$2 ;;
   "") ;;
-  *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test]"; exit 64; }; UPTO=$1 ;;
+  *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test [N] | --docs]"; exit 64; }; UPTO=$1 ;;
 esac
 
 declare -a SUMMARY=()

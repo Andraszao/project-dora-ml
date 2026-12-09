@@ -2,7 +2,8 @@
   "schema_version": 1,
   "id": "count-words",
   "name": "Count the words in a file",
-  "trigger": { "type": "phrase", "pattern": "count words in (?<path>[A-Za-z0-9_./-]+)" },
+  "trigger": { "type": "phrase", "pattern": "count words in (?<path>[A-Za-z0-9_./-]+)",
+               "examples": [ "count words in notes/a.txt", "count words in notes/todo.txt" ] },
   "inputs": { "path": { "type": "string", "required": true } },
   "permissions": { "scopes": ["file.read"], "file_roots": ["notes/"] },
   "nodes": [
@@ -11,6 +12,10 @@
   ],
   "edges": [ { "from": "read", "to": "count" } ],
   "output": { "file": "{{ inputs.path }}", "words": "{{ nodes.count.output.count }}" },
+  "output_schema": {
+    "type": "object", "required": ["file", "words"], "additionalProperties": false,
+    "properties": { "file": { "type": "string" }, "words": { "type": "integer", "minimum": 0 } }
+  },
   "tests": [
     {
       "name": "two words",

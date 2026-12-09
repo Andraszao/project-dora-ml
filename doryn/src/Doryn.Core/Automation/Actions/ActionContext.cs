@@ -125,11 +125,7 @@ public sealed class SandboxFileStore(string root) : IFileStore
 
     public void WriteText(string path, string content)
     {
-        string full = Resolve(path);
-        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        string temp = full + ".doryn-tmp";
-        File.WriteAllText(temp, content, new UTF8Encoding(false));
-        File.Move(temp, full, overwrite: true);
+        Doryn.IO.AtomicFile.WriteText(Resolve(path), content);
     }
 
     public IReadOnlyList<string> List(string directory)

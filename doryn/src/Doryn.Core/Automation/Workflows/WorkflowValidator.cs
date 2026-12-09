@@ -176,6 +176,10 @@ public sealed class WorkflowValidator(ActionRegistry registry)
                     else if (input.Type is "object" or "array") findings.Add($"trigger: group '{group}' can't fill a {input.Type} input");
                     unfillable.Remove(group);
                 }
+                foreach (var example in p.Examples)
+                    if (PhraseTrigger.ExampleProblem(regex, example, wf.Inputs) is { } problem) findings.Add($"trigger: {problem}");
+                foreach (var dup in p.Examples.GroupBy(e => e.Trim(), StringComparer.Ordinal).Where(g => g.Count() > 1))
+                    findings.Add($"trigger: example \"{dup.Key}\" is listed {dup.Count()} times");
                 break;
             case ScheduleTrigger s:
                 if (!Cron.TryParse(s.Cron, out _, out var error)) findings.Add($"trigger: {error}");

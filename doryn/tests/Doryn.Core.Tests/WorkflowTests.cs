@@ -165,10 +165,68 @@ public class WorkflowTests
     }
 
     [Fact]
+    public void PhraseExamplesMustReachTheirOwnWorkflow()
+    {
+        JsonObject With(string pattern, params string[] examples)
+        {
+            var doc = Flows.Minimal();
+            doc["inputs"]!["n"] = JsonNode.Parse("""{"type":"integer"}""");
+            doc["trigger"] = new JsonObject
+            {
+                ["type"] = "phrase", ["pattern"] = pattern, ["examples"] = new JsonArray(examples.Select(e => (JsonNode?)e).ToArray()),
+            };
+            return doc;
+        }
+        Flows.Valid(With("upper (?<text>\\w+)(?: (?<n>[0-9]+) times)?", "upper hi", "  upper hi 3 times "));
+        Flows.AssertFinding(With("upper (?<text>\\w+)", "lower hi"), CheckStage.Graph, "example \"lower hi\" doesn't match the pattern");
+        Flows.AssertFinding(With("upper (?<text>\\w+)", "upper hi there"), CheckStage.Graph, "doesn't match the pattern");
+        Flows.AssertFinding(With("/upper (?<text>\\w+)", "/upper hi"), CheckStage.Graph, "which Tier 1 reads as a command or a JSON call");
+        Flows.AssertFinding(With("upper (?<text>\\w+) (?<n>\\w+)", "upper hi lots"), CheckStage.Graph, "'lots' is not a valid integer for input 'n'");
+        Flows.AssertFinding(With("upper (?<text>\\w+)", "upper hi", " upper hi"), CheckStage.Graph, "example \"upper hi\" is listed 2 times");
+        // 2,100 emoji are 2,100 characters to the schema but 4,200 UTF-16 units to the router, which reads at most 4,096.
+        string emoji = string.Concat(Enumerable.Repeat("\U0001F600", 2100));
+        Flows.AssertFinding(With("upper (?<text>.+)", "upper " + emoji), CheckStage.Graph, "characters Tier 1 reads");
+        Flows.AssertFinding(With("upper (?<text>\\w+)"), CheckStage.Schema, "fewer than 1 items");
+        var none = With("upper (?<text>\\w+)");
+        ((JsonObject)none["trigger"]!).Remove("examples");
+        Flows.AssertFinding(none, CheckStage.Schema, "missing required property 'examples'");
+    }
+
+    [Fact]
+    public void OutputContractsAreCheckedAtLoadAndOnEveryRun()
+    {
+        var doc = Flows.Minimal();
+        doc["output_schema"] = JsonNode.Parse("""{"type":"string","maxLength":3}""");
+        var wf = Flows.Valid(doc);
+        Assert.Equal("ABC", Flows.Executor.Run(wf, new JsonObject { ["text"] = "abc" }, ActionEnvironment.DryRun()).Output!.GetValue<string>());
+        var broken = Flows.Executor.Run(wf, new JsonObject { ["text"] = "abcd" }, ActionEnvironment.DryRun());
+        Assert.False(broken.Ok);
+        Assert.Equal("output contract (output_schema): $: longer than 3", broken.Error);
+        Assert.Single(broken.Trace);
+        // A contract is a plain tree of implemented keywords with well-typed values, and it must say what type it wants.
+        foreach (var (contract, problem) in new[]
+        {
+            ("""{"maxLength":3}""", "missing required property 'type'"),
+            ("""{"type":"string","format":"email"}""", "keyword 'format' is not implemented"),
+            ("""{"type":"string","maxLength":"3"}""", "maxLength: must be a non-negative integer"),
+            ("""{"type":"string","maxLength":3.0}""", "maxLength: must be a non-negative integer"),
+            ("""{"type":"array","minItems":-1}""", "minItems: must be a non-negative integer"),
+            ("""{"type":"string","pattern":"(?=a)b"}""", "not a supported linear-time regex"),
+            ("""{"type":"object","$defs":{"a":{"$ref":"#/$defs/a"}},"$ref":"#/$defs/a"}""", "'$defs' isn't allowed here"),
+            ("""{"type":"object","required":[1]}""", "required: must be an array of strings"),
+            ("""{"type":"strng"}""", "unknown type 'strng'"),
+        })
+        {
+            doc["output_schema"] = JsonNode.Parse(contract);
+            Flows.AssertFinding(doc, CheckStage.Schema, problem);
+        }
+    }
+
+    [Fact]
     public void TriggersMustBeAbleToFillTheirInputs()
     {
         var phrase = Flows.Minimal();
-        phrase["trigger"] = new JsonObject { ["type"] = "phrase", ["pattern"] = "upper (?<word>\\w+)" };
+        phrase["trigger"] = new JsonObject { ["type"] = "phrase", ["pattern"] = "upper (?<word>\\w+)", ["examples"] = new JsonArray("upper hello") };
         Flows.AssertFinding(phrase, CheckStage.Graph, "group 'word' names no declared input");
         Flows.AssertFinding(phrase, CheckStage.Graph, "can never fill required input 'text'");
         phrase["trigger"]!["pattern"] = "upper (?<text>\\w+)";

@@ -231,3 +231,76 @@ public class WeightFileTests
         Assert.Throws<ArgumentException>(() => WeightFileWriter.Serialize(tooLong));
     }
 }
+
+/// <summary>B-1: the one durable writer. The flush to the device must happen before the rename makes the file visible.</summary>
+[Trait(Bricks.Trait, Bricks.Weights)]
+public class AtomicFileTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "doryn-atomic-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+    }
+
+    /// <summary>Records every Flush(bool) and what the target held at that moment.</summary>
+    private sealed class RecordingStream(string path, string target, List<(bool ToDisk, string? TargetThen)> log)
+        : FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+    {
+        public override void Flush(bool flushToDisk)
+        {
+            log.Add((flushToDisk, File.Exists(target) ? File.ReadAllText(target) : null));
+            base.Flush(flushToDisk);
+        }
+    }
+
+    private sealed class FailingStream(string path) : FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+    {
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("disk full (simulated)");
+    }
+
+    [Fact]
+    public void FlushesToTheDeviceBeforeTheRename()
+    {
+        string target = Path.Combine(_dir, "w.json");
+        Doryn.IO.AtomicFile.WriteText(target, "old");
+        var log = new List<(bool ToDisk, string? TargetThen)>();
+        Doryn.IO.AtomicFile.Write(target, Encoding.UTF8.GetBytes("new"), p => new RecordingStream(p, target, log));
+        Assert.Contains(log, f => f.ToDisk && f.TargetThen == "old");
+        Assert.Equal("new", File.ReadAllText(target));
+        Assert.Equal(["w.json"], Directory.EnumerateFileSystemEntries(_dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void AFailedWriteLeavesTheTargetAndNoTemporaryFile()
+    {
+        string target = Path.Combine(_dir, "w.json");
+        Doryn.IO.AtomicFile.WriteText(target, "old");
+        Assert.Throws<IOException>(() => Doryn.IO.AtomicFile.Write(target, Encoding.UTF8.GetBytes("new"), p => new FailingStream(p)));
+        Assert.Equal("old", File.ReadAllText(target));
+        Assert.Equal(["w.json"], Directory.EnumerateFileSystemEntries(_dir).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void NeverDeletesATemporaryNameItDidNotCreate()
+    {
+        string target = Path.Combine(_dir, "w.json");
+        Doryn.IO.AtomicFile.WriteText(target, "old");
+        string squatter = Path.Combine(_dir, "someone-elses.tmp");
+        File.WriteAllText(squatter, "not ours");
+        Assert.Throws<IOException>(() => Doryn.IO.AtomicFile.Write(target, Encoding.UTF8.GetBytes("new"),
+            _ => new FileStream(squatter, FileMode.CreateNew, FileAccess.Write, FileShare.None)));
+        Assert.Equal("not ours", File.ReadAllText(squatter));
+        Assert.Equal("old", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public void CreatesMissingDirectoriesAndNeverReusesATemporaryName()
+    {
+        string target = Path.Combine(_dir, "a", "b", "w.bin");
+        Doryn.IO.AtomicFile.Write(target, new byte[] { 1, 2, 3 });
+        Assert.Equal(new byte[] { 1, 2, 3 }, File.ReadAllBytes(target));
+        Assert.NotEqual(Doryn.IO.AtomicFile.TempPath(target), Doryn.IO.AtomicFile.TempPath(target));
+        Assert.Equal(Path.GetDirectoryName(target), Path.GetDirectoryName(Doryn.IO.AtomicFile.TempPath(target)));
+    }
+}

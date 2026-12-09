@@ -98,12 +98,16 @@ public sealed class Orchestrator(
         }
     }
 
-    /// <summary>A proposed workflow is written to draft/ (never run) if it passes the static stages and the id is free.</summary>
+    /// <summary>
+    /// A proposed workflow is written to draft/ (never run) if it passes the static stages, the id is free, and it
+    /// doesn't claim a human author: the activation policy for machine-authored workflows keys on that field.
+    /// </summary>
     private OrchestratorReply ProposeDraft(WorkflowPlan proposal, string planText)
     {
         var doc = (JsonObject)proposal.Document.DeepClone();
         var report = validator.Validate(doc);
         string? problem = !report.Ok ? string.Join("; ", report.Findings)
+            : report.Workflow!.Author == "human" ? "a Tier 2 proposal can't claim provenance.author \"human\""
             : store is null ? "no workflow store is configured"
             : store.Exists(WorkflowStage.Draft, report.Workflow!.Id) ? $"a draft '{report.Workflow.Id}' already exists" : null;
         if (problem is not null) return new OrchestratorReply { Tier = 2, Route = "plan:workflow", Ok = false, Error = problem, PlanText = planText };

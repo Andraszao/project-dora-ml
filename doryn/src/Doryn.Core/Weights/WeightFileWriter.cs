@@ -9,15 +9,8 @@ namespace Doryn.Weights;
 /// <summary>Serializes a model to .dwt format 1.0. The output is a pure function of the weights (no timestamps).</summary>
 public static class WeightFileWriter
 {
-    /// <summary>Writes <paramref name="weights"/> to <paramref name="path"/> through a temporary file and a rename.</summary>
-    public static void Write(ModelWeights weights, string path)
-    {
-        var bytes = Serialize(weights);
-        string full = Path.GetFullPath(path);
-        string temp = full + ".tmp-" + Environment.ProcessId;
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, full, overwrite: true);
-    }
+    /// <summary>Writes <paramref name="weights"/> to <paramref name="path"/> durably (<see cref="IO.AtomicFile"/>).</summary>
+    public static void Write(ModelWeights weights, string path) => IO.AtomicFile.Write(path, Serialize(weights));
 
     public static byte[] Serialize(ModelWeights weights)
     {

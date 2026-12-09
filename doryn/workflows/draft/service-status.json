@@ -2,7 +2,8 @@
   "schema_version": 1,
   "id": "service-status",
   "name": "Read a service's status field",
-  "trigger": { "type": "phrase", "pattern": "status of (?<service>[a-z][a-z0-9-]{0,40})" },
+  "trigger": { "type": "phrase", "pattern": "status of (?<service>[a-z][a-z0-9-]{0,40})",
+               "examples": [ "status of api" ] },
   "inputs": { "service": { "type": "string", "required": true } },
   "permissions": { "scopes": ["http.read"], "http_hosts": ["status.example.com"] },
   "nodes": [

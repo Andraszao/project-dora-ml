@@ -23,16 +23,25 @@ public sealed class MiniJsonSchema
     private static readonly HashSet<string> Types = ["null", "boolean", "number", "integer", "string", "array", "object"];
 
     private readonly JsonNode _root;
+    private readonly bool _allowReferences;
     private readonly Dictionary<string, Regex> _patterns = [];
 
-    private MiniJsonSchema(JsonNode root)
+    private MiniJsonSchema(JsonNode root, bool allowReferences = true)
     {
         _root = root;
+        _allowReferences = allowReferences;
         Check(root, "#");
     }
 
     public static MiniJsonSchema Parse(string json) =>
         new(JsonNode.Parse(json) ?? throw new SchemaException("a schema can't be null"));
+
+    /// <summary>
+    /// An author-supplied schema held inside another document (a workflow's output_schema); the node is copied.
+    /// <c>$ref</c> and <c>$defs</c> are refused, so the schema is a tree and checking a value costs at most
+    /// (schema size × value size): a contract can't recurse or blow up.
+    /// </summary>
+    public static MiniJsonSchema FromNode(JsonNode node) => new(node.DeepClone(), allowReferences: false);
 
     /// <summary>One of the schemas compiled into Doryn.Core (from doryn/schemas/).</summary>
     public static MiniJsonSchema Embedded(string fileName)
@@ -65,8 +74,25 @@ public sealed class MiniJsonSchema
         foreach (var (key, value) in o)
         {
             if (!Known.Contains(key)) throw new SchemaException($"{where}: keyword '{key}' is not implemented by MiniJsonSchema");
+            if (!_allowReferences && key is "$ref" or "$defs")
+                throw new SchemaException($"{where}: '{key}' isn't allowed here (an embedded schema must be a plain tree)");
             switch (key)
             {
+                case "minLength" or "maxLength" or "minItems" or "maxItems":
+                    // TryGetValue, not IsInteger: Apply reads these with GetValue<int>, which refuses 3.0.
+                    if (value is not JsonValue count || !count.TryGetValue<int>(out int bound) || bound < 0)
+                        throw new SchemaException($"{where}/{key}: must be a non-negative integer");
+                    break;
+                case "minimum" or "maximum":
+                    if (JsonValues.TypeOf(value) != "number") throw new SchemaException($"{where}/{key}: must be a number");
+                    break;
+                case "required":
+                    if (value is not JsonArray req || req.Any(n => JsonValues.TypeOf(n) != "string"))
+                        throw new SchemaException($"{where}/required: must be an array of strings");
+                    break;
+                case "enum":
+                    if (value is not JsonArray { Count: > 0 }) throw new SchemaException($"{where}/enum: must be a non-empty array");
+                    break;
                 case "properties":
                 case "$defs":
                     if (value is not JsonObject members) throw new SchemaException($"{where}/{key}: must be an object");
@@ -81,16 +107,24 @@ public sealed class MiniJsonSchema
                     for (int i = 0; i < branches.Count; i++) Check(branches[i]!, $"{where}/oneOf/{i}");
                     break;
                 case "type":
-                    var names = value is JsonArray a ? a.Select(x => x?.GetValue<string>()) : [value?.GetValue<string>()];
+                    var names = (value is JsonArray a ? a.ToArray() : [value])
+                        .Select(x => JsonValues.TypeOf(x) == "string" ? x!.GetValue<string>() : null);
                     foreach (var n in names)
                         if (n is null || !Types.Contains(n)) throw new SchemaException($"{where}/type: unknown type '{n}'");
                     break;
                 case "pattern":
-                    string pattern = value!.GetValue<string>();
-                    _patterns[pattern] = new Regex(pattern, RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200));
+                    // Linear-time engine: a workflow's output_schema is author-supplied and runs on every output, so a
+                    // pattern must not be able to backtrack (or time out, which would make validation depend on speed).
+                    string pattern = value is JsonValue pv && JsonValues.TypeOf(pv) == "string"
+                        ? pv.GetValue<string>() : throw new SchemaException($"{where}/pattern: must be a string");
+                    try { _patterns[pattern] = new Regex(pattern, RegexOptions.CultureInvariant | RegexOptions.NonBacktracking); }
+                    catch (Exception e) when (e is ArgumentException or NotSupportedException)
+                    {
+                        throw new SchemaException($"{where}/pattern: not a supported linear-time regex: {e.Message}");
+                    }
                     break;
                 case "$ref":
-                    Resolve(value!.GetValue<string>());
+                    Resolve(JsonValues.TypeOf(value) == "string" ? value!.GetValue<string>() : throw new SchemaException($"{where}/$ref: must be a string"));
                     break;
             }
         }

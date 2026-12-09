@@ -30,14 +30,15 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
   Model/     Brick 2: ModelConfig, ModelWeights, WeightMatrix, TransformerBlock, RecurrentModel (+InferenceSession),
              LatentLoop (HaltingPolicy, traces), ByteTokenizer, JsonGrammar, Sampler, Generator
   Weights/   Brick 3: Crc32C, WeightFileFormat, WeightFileWriter, WeightFileReader (mapped, zero-copy)
+  IO/        Brick 3: AtomicFile, the only code that writes files (temp, flush to disk, rename; gate 0 enforces it)
   Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives),
-             Workflows/ (definition, templates, validator, executor + dry runner, promotion, ScheduleBook),
+             Workflows/ (definition, templates, validator, executor + dry runner, promotion, TriggerOverlap, ScheduleBook),
              Routing/ (DeterministicRouter, ExactMath), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer),
              Orchestrator.cs
   Bench/     Brick 5: BenchmarkRunner (Footprint), MachineProbe (sysfs caches), MemoryProbe
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands, BenchCommand, Daemon)
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
-workflows/draft/         six example workflows (the tests load them; keep their dry runs green)
+workflows/draft/         six example workflows (the tests load them; keep their dry runs green and their examples apart)
 ```
 
 ## Rules
@@ -48,7 +49,8 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   control copy passes). Commit only on green. A new behaviour gets a test in the brick that owns it, and a gate that
   can't fail gets a planted bug. Mutation entries are `gate|file|old|new`: exactly 3 pipes, no `|` or backslash inside
   the texts, `old` found exactly once, and the mutant must **compile** (a build error would be "caught" for the wrong
-  reason; gate 0 is the only gate where that is the point).
+  reason; gate 0 is the only gate where that is the point). Gate 0's `mutations_check` refuses an entry that breaks
+  these rules, or whose text a refactor removed, so the count the docs state is the count gate 6 plants.
 - **Determinism is a contract, not a hope.** Kernels reduce over a fixed 8-lane width in a fixed order, multiply and
   add unfused, and use `DetMath` (never `MathF.Exp/Sin/Cos`). Don't add `System.Numerics.Tensors`, `Parallel.For` over
   a reduction, FMA, or a libm call to a kernel. Golden hashes live in `tests/Doryn.Core.Tests/Golden.cs`; change one
@@ -62,6 +64,13 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   static checks said. Ad-hoc chains (Tier 1 action calls, Tier 2 `actions` plans) are scope-free only. Phrase
   triggers use the non-backtracking regex engine and match the whole request. Live runs are offline unless
   `--allow-network`. Don't add an action that runs a process, evaluates code or reads outside the sandbox.
+- **Promotion policy.** A phrase trigger lists `examples`; each must reach its own workflow, and no other active
+  pattern may accept one (Activate and LoadActive refuse overlaps). A workflow whose tests are all
+  `"origin": "observed"` doesn't verify. Every author but `"human"` needs an `output_schema`, an authored test that
+  expects an error, and `--approve <name>`. Don't weaken any of these to make a crystallized draft pass; edit the
+  draft instead.
+- **Writing files.** Only `Doryn.IO.AtomicFile` writes files in `src/` and `tools/` (gate 0 greps for `File.Write*`,
+  `File.Move`, `FileMode.Create` and the like). Tests may write directly.
 - **Honesty about the model.** Weights are untrained, so never report an accuracy, quality or "it understands"
   claim; the bench reports accuracy as `null` with its reason. If a training brick is ever added, it needs a held-out
   evaluation set before any number is published.
@@ -86,18 +95,27 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 - **Closed-world dry runs.** Every effect is answered by a fixture or the run fails; a dry run never touches the
   network or the real disk. Learned in n8n, where pinned data still lets unpinned nodes run live. Met today.
 - **Durable writes.** Write a temp file in the same directory, call `Flush(true)`, rename, then fsync the directory.
-  Learned in dora-bio's `WatchFolder` and Godot's safe save. **Open: B-1.**
+  Learned in dora-bio's `WatchFolder` and Godot's safe save. **Met (B-1)** through `AtomicFile`, except the directory
+  fsync, which needs native code: a crash just after a write can still bring back the old file, never a torn one.
 - **No shadowed routes.** Every active trigger's examples must route to that trigger first. Learned in hex_kitchen's
-  `match_recipe`. **Open: B-2.**
+  `match_recipe`. **Met (B-2)**, judged on the declared examples, not on the patterns' whole languages.
 - **Tests that test.** A test whose expectation was recorded from the run it checks proves only reproducibility. Don't
   count it as verification. Learned in the maths repository (vacuous statements; a check that covers less than the
-  claim). **Open: B-3.**
+  claim). **Met (B-3):** observed tests don't verify, and machine-authored workflows need a contract, an authored
+  negative test and a named approval. These rules force a human review; they don't prove a workflow right.
 - **Version what persists.** Every persisted format and every behaviour a stored file depends on carries a version:
   the weight format, action versions and the execution order. Changes are additive, and one fixture per version is
   pinned by hash. Learned in dora-bio formats 2→8, gaonet's pipelines, Pocket-Sim's saves and n8n's `typeVersion`.
   **Partly open: B-4, B-5.**
 - **Docs are code.** Numbers in README.md and SPEC.md must be recomputed by a gate. Every audited repository's docs
-  drifted. **Open: B-8.**
+  drifted. **Met (B-8)** for the planted-bug counts, the gate list and ranges, and the figures the code defines
+  (`mutations_check` and `docs_check` in bricks.sh, `ScaffoldTests.DocumentedFiguresMatchTheCode`). A new number in a
+  doc needs a pattern in one of these, or it must be a dated measurement.
+- **Drain every pipe you redirect.** Read a child's stdout and stderr at once, with a timeout that kills it. Learned in
+  Pocket-Sim's `test_balance.gd`. **Met (B-12):** `CliTests.RunChild`.
+- **Clean up on interrupt.** Every scratch file lives under the one directory the EXIT trap removes; INT and TERM
+  exit through it, and nested runs `exec` so each level waits for the one below. Found when a stopped self-test left
+  a copy in `/tmp`. **Met (B-13)**, except after SIGKILL.
 - **Speed gates are relative.** Gate speed against an in-run reference or a measured machine pace, not a fixed number
   of milliseconds. Learned in Pocket-Sim (`1f71f62`) and dora-bio (`check_bench.py`). **Open: B-7**; gates 4 and 5
   still assert p99 < 1 ms, with about 30× headroom.
@@ -120,7 +138,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 5               # gates 0-5 (about 1 minute)
-./bricks.sh                 # gates 0-6: adds the self-test, 47 planted bugs (about 13 minutes)
+./bricks.sh                 # gates 0-6: adds the self-test, 64 planted bugs (about 15 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
@@ -138,3 +156,9 @@ runs gates 0–5 on x64 and arm64 and the self-test, on PRs into main, pushes to
 - `JsonValues.ToCompact` uses relaxed escaping (quotes as `\"`, non-ASCII as itself); SHA-256 records hash the exact
   file bytes, so re-serialising a workflow changes its hash.
 - The CLI disables tiered JIT (`TieredCompilation=false`) so benchmark numbers don't depend on tier-up timing.
+- A mutation of `bricks.sh` itself must not match its own entry in `MUTATIONS`: anchor it on a real newline
+  (`$'…\n…'`), which the entry's source text spells as backslash-n.
+- Gate 0 runs a nested `./bricks.sh --self-test 0` and interrupts it (about 4 s). `DORYN_NESTED=1` stops the nested
+  run from doing the same; don't set it yourself.
+- A crystallized chain is constant (literal parameters, no inputs), so it can't fail. To give it a negative test,
+  turn a literal into an input with the observed value as its default.

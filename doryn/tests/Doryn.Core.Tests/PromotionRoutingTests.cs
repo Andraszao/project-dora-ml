@@ -123,32 +123,140 @@ public class PromotionRoutingTests
         Assert.Contains("has not been verified", t.Gate.Activate("count-words", null).Findings.Single().Message);
     }
 
+    /// <summary>Verifies (as DORYN's own) a copy of an example with <paramref name="edit"/> applied, then tries to activate it.</summary>
+    private static PromotionReport ActivateAsDoryn(TempStore t, string id, string? approver, Action<JsonObject>? edit = null)
+    {
+        var doc = Flows.Example(id);
+        doc["provenance"] = JsonNode.Parse("""{"author":"doryn"}""");
+        edit?.Invoke(doc);
+        t.AddDraft(id, doc.ToJsonString());
+        var verified = t.Gate.Verify(id);
+        Assert.True(verified.Ok, string.Join("\n", verified.Findings));
+        return t.Gate.Activate(id, approver);
+    }
+
+    private static readonly string StatusContract =
+        """{"type":"object","required":["service","http","indicator"],"properties":{"http":{"type":"integer"}}}""";
+
     [Fact]
-    public void DorynAuthoredWorkflowsWithNetworkOrWritesNeedANamedApproval()
+    public void MachineAuthoredWorkflowsNeedAContractANegativeTestAndANamedApproval()
     {
         using var t = new TempStore();
-        var doc = Flows.Example("service-status");
-        doc["provenance"] = JsonNode.Parse("""{"author":"doryn"}""");
-        t.AddDraft("service-status", doc.ToJsonString());
-        Assert.True(t.Gate.Verify("service-status").Ok);
-        var refused = t.Gate.Activate("service-status", null);
+        // service-status has an authored negative test but no output contract and, here, no approval.
+        var refused = ActivateAsDoryn(t, "service-status", null);
         Assert.False(refused.Ok);
-        Assert.Contains("needs a named human approval", refused.Findings.Single().Message);
-        Assert.Equal(CheckStage.Policy, refused.Findings.Single().Stage);
+        Assert.All(refused.Findings, f => Assert.Equal(CheckStage.Policy, f.Stage));
+        Assert.Contains(refused.Findings, f => f.Message.Contains("no output_schema"));
+        Assert.Contains(refused.Findings, f => f.Message.Contains("with http.read needs a named human approval"));
+        Assert.DoesNotContain(refused.Findings, f => f.Message.Contains("negative test"));
+        Assert.False(t.Store.Exists(WorkflowStage.Active, "service-status"));
+        // An approval alone isn't enough: the contract is still missing.
+        Assert.Contains("no output_schema", ActivateAsDoryn(t, "service-status", "Ada Lovelace").Findings.Single().Message);
+        // With a contract, the approval is the last thing missing; a blank name is not an approval.
+        void Contract(JsonObject d) => d["output_schema"] = JsonNode.Parse(StatusContract);
+        Assert.Contains("needs a named human approval", ActivateAsDoryn(t, "service-status", null, Contract).Findings.Single().Message);
         Assert.False(t.Gate.Activate("service-status", "  ").Ok);
         var approved = t.Gate.Activate("service-status", "Ada Lovelace");
         Assert.True(approved.Ok, string.Join("\n", approved.Findings));
         var record = JsonNode.Parse(t.Store.ReadRecord(WorkflowStage.Active, "service-status")!)!;
         Assert.Equal("Ada Lovelace", record["approved_by"]!.GetValue<string>());
         Assert.Equal("""["http.read"]""", JsonValues.ToCompact(record["scopes"]));
-        // A pure doryn-authored workflow needs no approval; neither does a human-authored one with network access.
+        Assert.Equal(["service-status"], t.Gate.LoadActive().Loaded.Select(w => w.Id));
+        // A negative test recorded from a run doesn't count as an authored one.
+        var observed = ActivateAsDoryn(t, "service-status", "Ada Lovelace", d =>
+        {
+            Contract(d);
+            d["tests"]![1]!["origin"] = "observed";
+        });
+        Assert.Contains("no authored negative test", observed.Findings.Single().Message);
+        // Every author but "human" needs approval, pure workflows and unknown authors included.
         Assert.False(PromotionGate.NeedsApproval(Flows.Valid(Flows.Example("service-status"))));
         var pure = Flows.Example("shout");
         pure["provenance"] = JsonNode.Parse("""{"author":"doryn"}""");
-        Assert.False(PromotionGate.NeedsApproval(Flows.Valid(pure)));
+        Assert.True(PromotionGate.NeedsApproval(Flows.Valid(pure)));
         var unknown = Flows.Example("daily-digest");
         unknown.Remove("provenance");
         Assert.True(PromotionGate.NeedsApproval(Flows.Valid(unknown)));
+        Assert.Empty(PromotionGate.MachinePolicyProblems(Flows.Valid(Flows.Example("shout")), null));
+    }
+
+    [Fact]
+    public void LoadActiveReappliesTheMachinePolicyToRecords()
+    {
+        using var t = new TempStore();
+        Assert.True(ActivateAsDoryn(t, "service-status", "Ada Lovelace", d => d["output_schema"] = JsonNode.Parse(StatusContract)).Ok);
+        // A record rewritten to drop the approval (sha256 still right) no longer loads.
+        string path = t.Store.RecordPath(WorkflowStage.Active, "service-status");
+        var record = JsonNode.Parse(File.ReadAllText(path))!;
+        record["approved_by"] = null;
+        File.WriteAllText(path, record.ToJsonString());
+        var set = t.Gate.LoadActive();
+        Assert.Empty(set.Loaded);
+        Assert.Contains("needs a named human approval", Assert.Single(set.Refused).Reason);
+        // A blank name is no more an approval in a record than on the command line.
+        record["approved_by"] = "   ";
+        File.WriteAllText(path, record.ToJsonString());
+        Assert.Contains("needs a named human approval", Assert.Single(t.Gate.LoadActive().Refused).Reason);
+    }
+
+    // ---- B-2: phrase triggers may not overlap -----------------------------------------------------------------------
+
+    /// <summary>shout's document under another id, with another example: its pattern accepts every "shout …".</summary>
+    private static string Yell(string id = "yell", string example = "shout louder") =>
+        Flows.ExampleText("shout").Replace("\"id\": \"shout\"", $"\"id\": \"{id}\"")
+                                  .Replace("\"examples\": [ \"shout hello there\", \"SHOUT hi\" ]", $"\"examples\": [ \"{example}\" ]");
+
+    [Fact]
+    public void ActivationRefusesAPhraseTriggerThatOverlapsAnActiveOne()
+    {
+        using var t = new TempStore();
+        t.Promote("shout");
+        t.AddDraft("yell", Yell());
+        Assert.True(t.Gate.Verify("yell").Ok);
+        var refused = t.Gate.Activate("yell", null);
+        Assert.False(refused.Ok);
+        Assert.All(refused.Findings, f => Assert.Equal(CheckStage.Policy, f.Stage));
+        // Both directions: shout's examples reach yell's pattern, and yell's example reaches shout's.
+        Assert.Contains(refused.Findings, f => f.Message.Contains("example \"shout louder\" of 'yell' is also accepted by the phrase trigger of 'shout'"));
+        Assert.Contains(refused.Findings, f => f.Message.Contains("example \"shout hello there\" of 'shout' is also accepted by the phrase trigger of 'yell'"));
+        Assert.False(t.Store.Exists(WorkflowStage.Active, "yell"));
+        Assert.Equal(["shout"], t.Gate.LoadActive().Loaded.Select(w => w.Id));
+        // Re-activating a workflow is not an overlap with its own earlier version.
+        Assert.True(t.Gate.Activate("shout", null).Ok);
+    }
+
+    [Fact]
+    public void LoadActiveRefusesBothMembersOfAnOverlap()
+    {
+        using var t = new TempStore();
+        foreach (var id in new[] { "count-words", "shout" }) t.Promote(id);
+        // Copied in by hand, with a correct record: the gate never saw it next to shout.
+        var bytes = Encoding.UTF8.GetBytes(Yell("aa-yell"));
+        t.Store.WriteDocument(WorkflowStage.Active, "aa-yell", bytes);
+        t.Store.WriteRecord(WorkflowStage.Active, "aa-yell", new JsonObject { ["id"] = "aa-yell", ["sha256"] = PromotionGate.Sha256Hex(bytes) });
+        var set = t.Gate.LoadActive();
+        Assert.Equal(["count-words"], set.Loaded.Select(w => w.Id));
+        Assert.Equal(["aa-yell", "shout"], set.Refused.Select(r => r.Id));
+        Assert.All(set.Refused, r => Assert.Contains("overlapping phrase trigger", r.Reason));
+        // Without the refusal, aa-yell would win "shout hello there" on id order alone.
+        Assert.Contains("of the two, Tier 1 tries 'aa-yell' first", set.Refused[1].Reason);
+    }
+
+    [Fact]
+    public void EveryExampleOfTheExampleWorkflowsRoutesToItsOwnWorkflow()
+    {
+        var all = Flows.Examples.Select(id => Flows.Valid(Flows.Example(id))).ToList();
+        Assert.Empty(TriggerOverlap.Find(all));
+        var router = new DeterministicRouter(Flows.Registry, all);
+        int examples = 0;
+        foreach (var wf in all)
+            foreach (var example in (wf.Trigger as PhraseTrigger)?.Examples ?? [])
+            {
+                var d = router.Route(example);
+                Assert.True((RouteKind.Workflow, wf.Id) == (d.Kind, d.Target), $"\"{example}\" routed to {d.Kind} {d.Target}");
+                examples++;
+            }
+        Assert.Equal(9, examples);
     }
 
     [Fact]
@@ -236,6 +344,7 @@ public class PromotionRoutingTests
         Assert.Equal(RouteKind.Invalid, r.Route("""/run shout [1]""").Kind);
     }
 
+    /// <summary>The router itself still breaks ties by id; LoadActive and Activate keep such sets from ever reaching it.</summary>
     [Fact]
     public void RoutingIsDeterministicAndFirstMatchByIdWins()
     {
@@ -323,12 +432,41 @@ public class PromotionRoutingTests
         Assert.NotNull(first.DraftId);
         Assert.Equal(Crystallizer.IdFor(request.Trim()), first.DraftId);
 
-        // The draft is a normal workflow: it must pass promotion before it ever runs, and then it is a Tier 1 route.
-        var verified = t.Gate.Verify(first.DraftId!);
-        Assert.True(verified.Ok, string.Join("\n", verified.Findings));
-        Assert.True(t.Gate.Activate(first.DraftId!, null).Ok);
+        // The draft's trigger is the request, its one example; its one test was recorded from the run it checks.
+        string id = first.DraftId!;
+        var draft = (JsonObject)JsonNode.Parse(t.Store.ReadDocument(WorkflowStage.Draft, id)!)!;
+        Assert.Equal(request.Trim(), draft["trigger"]!["examples"]![0]!.GetValue<string>());
+        Assert.Equal("observed", draft["tests"]![0]!["origin"]!.GetValue<string>());
+        Assert.Equal("doryn", draft["provenance"]!["author"]!.GetValue<string>());
+
+        // B-3: a recorded test alone doesn't verify anything.
+        var unverified = t.Gate.Verify(id);
+        Assert.False(unverified.Ok);
+        Assert.Contains("proves reproducibility, not correctness", unverified.Findings.Single().Message);
+        Assert.False(t.Store.Exists(WorkflowStage.Verified, id));
+
+        // A crystallized chain is constant (literal parameters, no inputs), so it can't fail; a negative case needs a
+        // human to turn a literal into an input. With an authored negative test it verifies, but it can't be activated
+        // without an output contract ...
+        draft["inputs"] = JsonNode.Parse("""{"text":{"type":"string","default":"  Hello World "}}""");
+        draft["nodes"]![0]!["params"]!["text"] = "{{ inputs.text }}";
+        ((JsonArray)draft["tests"]!).Add(JsonNode.Parse(
+            """{"name":"text must be a string","inputs":{"text":5},"expect":{"error":"input 'text' must be string, got number"}}"""));
+        t.AddDraft(id, draft.ToJsonString());
+        Assert.True(t.Gate.Verify(id).Ok);
+        Assert.Contains("no output_schema", t.Gate.Activate(id, "Ada Lovelace").Findings.Single().Message);
+        // ... that every run, the recorded one included, must meet ...
+        draft["output_schema"] = JsonNode.Parse("""{"type":"string","pattern":"^[A-Z ]+$"}""");
+        t.AddDraft(id, draft.ToJsonString());
+        Assert.Contains(t.Gate.Verify(id).Findings, f => f.Message.Contains("test 'recorded run': run failed: output contract"));
+        draft["output_schema"] = JsonNode.Parse("""{"type":"string","maxLength":200,"pattern":"^[^A-Z]*$"}""");
+        t.AddDraft(id, draft.ToJsonString());
+        Assert.True(t.Gate.Verify(id).Ok);
+        // ... nor without a named approval. Then, and only then, it is a Tier 1 route.
+        Assert.Contains("needs a named human approval", t.Gate.Activate(id, null).Findings.Single().Message);
+        Assert.True(t.Gate.Activate(id, "Ada Lovelace").Ok);
         var second = Orchestrate(t, planner).Handle(request);
-        Assert.Equal((1, "phrase:" + first.DraftId), (second.Tier, second.Route));
+        Assert.Equal((1, "phrase:" + id), (second.Tier, second.Route));
         Assert.Equal("hello world", second.Output!.GetValue<string>());
     }
 
@@ -355,10 +493,18 @@ public class PromotionRoutingTests
     {
         using var t = new TempStore();
         var proposal = Flows.Example("daily-digest");
+        var claimsHuman = proposal.ToJsonString();
+        proposal["provenance"] = JsonNode.Parse("""{"author":"doryn"}""");
         var planner = new ScriptedPlanner(new Dictionary<string, string>
         {
             ["make a digest"] = new JsonObject { ["kind"] = "workflow", ["workflow"] = proposal }.ToJsonString(),
+            ["impersonate"] = $$"""{"kind":"workflow","workflow":{{claimsHuman}}}""",
         });
+        // A proposal can't claim the human author that the activation policy trusts.
+        var impostor = Orchestrate(t, planner).Handle("impersonate");
+        Assert.False(impostor.Ok);
+        Assert.Contains("can't claim provenance.author \"human\"", impostor.Error);
+        Assert.False(t.Store.Exists(WorkflowStage.Draft, "daily-digest"));
         var live = ActionEnvironment.DryRun(new Dictionary<string, string> { ["notes/todo.txt"] = "x" });
         var reply = Orchestrate(t, planner, live).Handle("make a digest");
         Assert.True(reply.Ok, reply.Error);

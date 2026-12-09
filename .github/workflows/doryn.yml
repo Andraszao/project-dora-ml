@@ -1,6 +1,7 @@
 # CI for doryn/ (DORYN, the stateless CPU latent-reasoning and automation engine). It runs the same brick gates as a
 # local `./bricks.sh`, so "green locally" and "green in CI" mean the same thing. See doryn/SPEC.md §6.
-# Same spend policy as dora-bio: PRs into main, pushes to main, manual runs; never docs-only changes.
+# Same spend policy as dora-bio: PRs into main, pushes to main, manual runs. Docs-only changes run only the cheap docs
+# job, which checks that the docs' planted-bug counts, gate list and code-defined figures are still right (B-8).
 name: doryn gates
 
 on:
@@ -8,13 +9,13 @@ on:
     branches: [main]
     paths:
       - "doryn/**"
-      - "!doryn/**/*.md"
+      - "CLAUDE.md"
       - ".github/workflows/doryn.yml"
   pull_request:
     branches: [main]
     paths:
       - "doryn/**"
-      - "!doryn/**/*.md"
+      - "CLAUDE.md"
       - ".github/workflows/doryn.yml"
   workflow_dispatch:
 
@@ -26,7 +27,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    # Decides whether anything but Markdown changed; the expensive jobs skip docs-only changes.
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$base" HEAD -- doryn .github/workflows/doryn.yml | grep -qv '\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  docs:
+    name: "Docs match the harness and the code"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Planted-bug counts, gate list and ranges
+        run: ./bricks.sh --docs
+      - name: Figures the code defines
+        run: dotnet test Doryn.sln -c Release --filter "FullyQualifiedName~DocumentedFiguresMatchTheCode"
+
   gates:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # Determinism is the point of running twice: the pinned hashes (kernel probe, generation, weight file) must come out
     # identical on x64 (AVX2) and arm64 (AdvSIMD), with and without hardware intrinsics.
     name: "Bricks 0-5 on ${{ matrix.os }}"
@@ -59,6 +102,8 @@ jobs:
 
   self-test:
     # Gate 6: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     name: "Gate 6: planted-bug self-test"
     runs-on: ubuntu-24.04
     timeout-minutes: 60

@@ -2,7 +2,8 @@
   "schema_version": 1,
   "id": "invoice-total",
   "name": "Invoice total with 20% VAT, in exact decimal arithmetic",
-  "trigger": { "type": "phrase", "pattern": "invoice (?<qty>[0-9]{1,6}) (?:x|at) (?<price>[0-9]{1,9}(?:\\.[0-9]{1,4})?)" },
+  "trigger": { "type": "phrase", "pattern": "invoice (?<qty>[0-9]{1,6}) (?:x|at) (?<price>[0-9]{1,9}(?:\\.[0-9]{1,4})?)",
+               "examples": [ "invoice 3 at 19.99", "invoice 12 x 4" ] },
   "inputs": {
     "qty": { "type": "integer", "required": true },
     "price": { "type": "number", "required": true },

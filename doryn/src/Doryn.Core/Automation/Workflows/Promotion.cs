@@ -13,7 +13,7 @@ public enum WorkflowStage { Draft, Verified, Active }
 
 /// <summary>
 /// The three stage directories. Ids are checked against the schema's pattern before they become file names, so an id
-/// can't name a path outside its directory. Writes go to a temporary file and are renamed into place.
+/// can't name a path outside its directory. Writes are durable: temporary file, flush to disk, rename (AtomicFile).
 /// </summary>
 public sealed partial class WorkflowStore(string root)
 {
@@ -61,13 +61,7 @@ public sealed partial class WorkflowStore(string root)
 
     private static byte[]? ReadOrNull(string path) => File.Exists(path) ? File.ReadAllBytes(path) : null;
 
-    private static void WriteAtomic(string path, byte[] bytes)
-    {
-        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string temp = path + ".tmp";
-        File.WriteAllBytes(temp, bytes);
-        File.Move(temp, path, overwrite: true);
-    }
+    private static void WriteAtomic(string path, byte[] bytes) => Doryn.IO.AtomicFile.Write(path, bytes);
 }
 
 public sealed record PromotionReport(string Id, bool Ok, IReadOnlyList<Finding> Findings, string? Sha256, IReadOnlyList<TestOutcome> Tests)
@@ -87,14 +81,38 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
 {
     public static readonly string[] Checks = ["schema", "graph", "scopes", "dry_run"];
 
-    /// <summary>Scopes an author other than "human" can't activate without a named approval (SPEC §4.4).</summary>
+    /// <summary>Scopes whose use the approval message names explicitly (network and writes).</summary>
     public const ActionScope ApprovalScopes = ActionScope.HttpRead | ActionScope.HttpWrite | ActionScope.FileWrite;
 
     public WorkflowStore Store => store;
 
     public static string Sha256Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author != "human" && (wf.Permissions.Scopes & ApprovalScopes) != 0;
+    /// <summary>Every workflow not authored by "human" (DORYN's, or one that doesn't say) needs a named approval (SPEC §4.4).</summary>
+    public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author != "human";
+
+    /// <summary>
+    /// What a workflow not authored by "human" still lacks before it may be active (B-3): an output contract
+    /// (<c>output_schema</c>), at least one authored test expecting an error (a negative or boundary case, not recorded
+    /// from a run), and a named human approval. Empty for human-authored workflows. A pure query.
+    /// </summary>
+    public static IReadOnlyList<string> MachinePolicyProblems(WorkflowDefinition wf, string? approvedBy)
+    {
+        if (!NeedsApproval(wf)) return [];
+        string who = $"author '{wf.Author ?? "unknown"}'";
+        var problems = new List<string>();
+        if (wf.OutputSchema is null)
+            problems.Add($"{who}: no output_schema; a machine-authored workflow needs an output contract that every run must meet");
+        if (!wf.Tests.Any(t => !t.Observed && t.ExpectsError))
+            problems.Add($"{who}: no authored negative test; add a test (not \"origin\": \"observed\") that expects an error");
+        if (approvedBy is null)
+        {
+            var risky = wf.Permissions.Scopes & ApprovalScopes;
+            string with = risky == ActionScope.None ? "" : $" with {Scopes.Describe(risky)}";
+            problems.Add($"{who}{with} needs a named human approval (--approve <name>)");
+        }
+        return problems;
+    }
 
     /// <summary>All four stages on a document's bytes; nothing is written.</summary>
     public PromotionReport Check(string id, byte[] bytes)
@@ -110,6 +128,10 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
         if (findings.Count > 0) return new PromotionReport(id, false, findings, sha, []);
         var tests = dryRunner.RunAll(report.Workflow);
         findings.AddRange(tests.Where(t => !t.Passed).Select(t => new Finding(CheckStage.DryRun, $"test '{t.Name}': {t.Problem}")));
+        if (report.Workflow.Tests.All(t => t.Observed))
+            findings.Add(new Finding(CheckStage.DryRun,
+                "every test was recorded from the run it checks (\"origin\": \"observed\"), which proves reproducibility, not " +
+                "correctness; add at least one authored test"));
         return new PromotionReport(id, findings.Count == 0, findings, sha, tests);
     }
 
@@ -146,9 +168,11 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
         var wf = validator.Validate(Encoding.UTF8.GetString(bytes)).Workflow!;
         if (approvedBy is not null && !IsApprovalName(approvedBy))
             return PromotionReport.Refused(id, CheckStage.Policy, "an approval must be a name of 1–100 printable characters");
-        if (NeedsApproval(wf) && approvedBy is null)
-            return PromotionReport.Refused(id, CheckStage.Policy,
-                $"author '{wf.Author ?? "unknown"}' with {Scopes.Describe(wf.Permissions.Scopes & ApprovalScopes)} needs a named human approval (--approve <name>)");
+        var policy = MachinePolicyProblems(wf, approvedBy).Select(p => new Finding(CheckStage.Policy, p)).ToList();
+        var others = LoadActive().Loaded.Where(w => w.Id != id).ToList();
+        policy.AddRange(TriggerOverlap.Find([.. others, wf]).Where(o => o.Owner == id || o.Other == id)
+                                      .Select(o => new Finding(CheckStage.Policy, o.ToString())));
+        if (policy.Count > 0) return new PromotionReport(id, false, policy, report.Sha256, report.Tests);
         store.WriteDocument(WorkflowStage.Active, id, bytes);
         store.WriteRecord(WorkflowStage.Active, id, new JsonObject
         {
@@ -162,15 +186,20 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
         return report;
     }
 
-    /// <summary>Active workflows whose bytes match their activation record and that still pass the static stages.</summary>
+    /// <summary>
+    /// Active workflows whose bytes match their activation record, that still pass the static stages and the
+    /// machine-authored policy, and whose phrase examples no other loaded workflow accepts. Both members of an
+    /// overlapping pair are refused: which one Tier 1 would pick depends only on id order, so neither is trusted.
+    /// </summary>
     public ActiveSet LoadActive()
     {
         var loaded = new List<WorkflowDefinition>();
-        var refused = new List<(string, string)>();
+        var refused = new List<(string Id, string Reason)>();
         foreach (var id in store.List(WorkflowStage.Active))
         {
             var bytes = store.ReadDocument(WorkflowStage.Active, id)!;
-            if (RecordProblem(store.ReadRecord(WorkflowStage.Active, id), id, bytes) is { } problem)
+            var record = store.ReadRecord(WorkflowStage.Active, id);
+            if (RecordProblem(record, id, bytes) is { } problem)
             {
                 refused.Add((id, $"activation record: {problem}"));
                 continue;
@@ -178,10 +207,22 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
             var report = validator.Validate(Encoding.UTF8.GetString(bytes));
             if (!report.Ok) refused.Add((id, string.Join("; ", report.Findings)));
             else if (report.Workflow!.Id != id) refused.Add((id, "document id doesn't match its file name"));
+            else if (MachinePolicyProblems(report.Workflow, ApprovedBy(record!)) is { Count: > 0 } policy) refused.Add((id, string.Join("; ", policy)));
             else loaded.Add(report.Workflow);
         }
-        return new ActiveSet(loaded, refused);
+        var overlaps = TriggerOverlap.Find(loaded);
+        foreach (var bad in overlaps.SelectMany(o => new[] { o.Owner, o.Other }).Distinct().Order(StringComparer.Ordinal).ToList())
+        {
+            loaded.RemoveAll(w => w.Id == bad);
+            refused.Add((bad, "overlapping phrase trigger: " + string.Join("; ", overlaps.Where(o => o.Owner == bad || o.Other == bad))));
+        }
+        return new ActiveSet(loaded, refused.OrderBy(r => r.Id, StringComparer.Ordinal).ToList());
     }
+
+    /// <summary>The record's approval, if it is one Activate would have accepted.</summary>
+    private static string? ApprovedBy(byte[] record) =>
+        JsonNode.Parse(record)?["approved_by"] is JsonValue v && JsonValues.TypeOf(v) == "string" && IsApprovalName(v.GetValue<string>())
+            ? v.GetValue<string>() : null;
 
     private static string? RecordProblem(byte[]? recordBytes, string id, byte[] document)
     {

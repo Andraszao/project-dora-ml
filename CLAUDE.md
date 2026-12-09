@@ -325,7 +325,14 @@ The code prints "Panel actual size" at startup, so check that line before relyin
 - **The model's weights are synthetic and untrained.** There is no training brick: the mechanics are gated and the
   text is noise. The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 5` runs gates 0–5 (scaffold → tensor → model → weights → automation → cli).
-  Plain `./bricks.sh` adds gate 6, the self-test, which plants 47 bugs; each one must turn its own gate red. CI is
+  Plain `./bricks.sh` adds gate 6, the self-test, which plants 64 bugs; each one must turn its own gate red. CI is
   `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
-  gaps B-1 to B-13. `doryn/CLAUDE.md` "Mined rules" says which rules are met and which are still open.
+  gaps B-1 to B-13. B-1, B-2, B-3, B-8, B-12 and B-13 are fixed:
+  - every file write is flushed to disk before its rename;
+  - phrase triggers list examples, and overlapping triggers are refused;
+  - a workflow the machine wrote needs an output contract, an authored negative test and a named approval;
+  - gate 0 checks the docs' counts;
+  - the harness drains child pipes and cleans up when interrupted.
+
+  `doryn/CLAUDE.md` "Mined rules" says which rules are met and which are still open.

@@ -302,17 +302,69 @@ public class CliTests
         await serving.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>
+    /// Runs the built CLI as a child process. Both pipes are drained at once: a child that fills its stderr pipe (64 KiB
+    /// on Linux) while the parent reads only stdout blocks forever, and the parent with it (B-12). A child that outlives
+    /// the timeout is killed and the test fails, so a hang is a red gate, never a stuck one.
+    /// </summary>
+    private static (int Code, string Out, string Err) RunChild(TimeSpan timeout, params string[] args)
+    {
+        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        start.ArgumentList.Add(typeof(Program).Assembly.Location);
+        foreach (var a in args) start.ArgumentList.Add(a);
+        using var process = Process.Start(start)!;
+        var stdout = process.StandardOutput.ReadToEndAsync();
+        var stderr = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(timeout))
+        {
+            process.Kill(entireProcessTree: true);
+            process.WaitForExit();
+            Assert.Fail($"the child process didn't exit within {timeout.TotalSeconds} s (a pipe nobody reads?)");
+        }
+        process.WaitForExit(); // after the timed wait, this one also waits for both pipes to reach end of file
+        return (process.ExitCode, stdout.GetAwaiter().GetResult(), stderr.GetAwaiter().GetResult());
+    }
+
     [Fact]
     public void TheBuiltExecutableRunsAsAProcess()
     {
-        string dll = typeof(Program).Assembly.Location;
-        var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true };
-        start.ArgumentList.Add(dll);
-        start.ArgumentList.Add("selfcheck");
-        using var process = Process.Start(start)!;
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit(60_000);
-        Assert.Equal(0, process.ExitCode);
+        var (code, output, err) = RunChild(TimeSpan.FromSeconds(60), "selfcheck");
+        Assert.True(code == 0, err);
         Assert.Contains(Golden.KernelProbe, output);
+        Assert.Equal("", err);
+    }
+
+    [Fact]
+    public void AChildThatFillsItsErrorPipeStillFinishes()
+    {
+        // A usage error echoes the argument, so about 100 KB goes to stderr: more than a pipe holds.
+        string huge = new('x', 100_000);
+        var (code, output, err) = RunChild(TimeSpan.FromSeconds(30), "selfcheck", huge);
+        Assert.Equal(2, code);
+        Assert.Equal("", output);
+        Assert.Contains("unexpected argument 'xxxx", err);
+        Assert.True(err.Length > 100_000, $"stderr was {err.Length} characters");
+    }
+
+    [Fact]
+    public void ReloadRefusesOverlappingPhraseTriggers()
+    {
+        using var s = new CliScratch();
+        s.Promote("shout");
+        var d = DaemonFor(s);
+        Assert.Equal("shout", Post(d, "/v1/route", """{"request":"shout hi"}""").Body["target"]!.GetValue<string>());
+        // A second workflow with shout's pattern, copied into active/ by hand with a matching record.
+        var bytes = Encoding.UTF8.GetBytes(System.IO.File.ReadAllText(Flows.ExamplePath("shout")).Replace("\"id\": \"shout\"", "\"id\": \"aa-yell\""));
+        var store = new WorkflowStore(s.Store);
+        store.WriteDocument(WorkflowStage.Active, "aa-yell", bytes);
+        store.WriteRecord(WorkflowStage.Active, "aa-yell", new JsonObject { ["id"] = "aa-yell", ["sha256"] = PromotionGate.Sha256Hex(bytes) });
+        var health = Post(d, "/v1/reload", "");
+        Assert.Equal(200, health.Status);
+        Assert.Empty(health.Body["active"]!.AsArray());
+        var refused = health.Body["refused"]!.AsArray().Select(r => r!.GetValue<string>()).ToList();
+        Assert.Equal(2, refused.Count);
+        Assert.StartsWith("aa-yell: overlapping phrase trigger", refused[0]);
+        Assert.StartsWith("shout: overlapping phrase trigger", refused[1]);
+        Assert.Equal("none", Post(d, "/v1/route", """{"request":"shout hi"}""").Body["kind"]!.GetValue<string>());
     }
 }

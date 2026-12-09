@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "shout",
   "name": "Shout a phrase back",
-  "trigger": { "type": "phrase", "pattern": "(?i:shout) (?<text>.+)" },
+  "trigger": { "type": "phrase", "pattern": "(?i:shout) (?<text>.+)", "examples": [ "shout hello there", "SHOUT hi" ] },
   "inputs": { "text": { "type": "string", "required": true } },
   "permissions": { "scopes": [] },
   "nodes": [
@@ -11,6 +11,7 @@
   ],
   "edges": [ { "from": "trim", "to": "upper" } ],
   "output": "{{ nodes.upper.output }}!",
+  "output_schema": { "type": "string", "minLength": 1, "pattern": "^[^a-z]*$" },
   "tests": [
     { "name": "shouts", "inputs": { "text": "hello there " }, "expect": { "output": "HELLO THERE!" } }
   ],

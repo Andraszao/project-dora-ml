@@ -17,7 +17,8 @@ public sealed record RunResult(JsonNode? Output, string? Error, string? FailedNo
 /// <summary>
 /// Runs a workflow's DAG: binds inputs, orders nodes (Kahn, ties by file order), resolves templates, and calls each
 /// registered action through a context that enforces the workflow's permissions. Runs nothing but registered actions,
-/// re-checks scopes and parameter types at run time, and stops at the first failing node.
+/// re-checks scopes and parameter types at run time, stops at the first failing node, and fails a run whose output
+/// breaks the workflow's output_schema (live runs and dry runs alike).
 /// </summary>
 public sealed class WorkflowExecutor(ActionRegistry registry)
 {
@@ -42,8 +43,15 @@ public sealed class WorkflowExecutor(ActionRegistry registry)
             if (error is not null) return RunResult.Failed($"node '{node.Id}' ({node.Action}): {error}", trace, node.Id);
             outputs[node.Id] = output;
         }
-        try { return new RunResult(Templates.Resolve(wf.Output, scope), null, null, trace); }
+        JsonNode? result;
+        try { result = Templates.Resolve(wf.Output, scope); }
         catch (Exception e) when (e is ActionException or TemplateException) { return RunResult.Failed($"output: {e.Message}", trace); }
+        if (wf.OutputSchema is { } contract)
+        {
+            var violations = contract.Validate(result);
+            if (violations.Count > 0) return RunResult.Failed($"output contract (output_schema): {string.Join("; ", violations.Take(3))}", trace);
+        }
+        return new RunResult(result, null, null, trace);
     }
 
     private (JsonNode? Output, string? Error) RunNode(WorkflowDefinition wf, WorkflowNode node, TemplateScope scope, ActionContext context)

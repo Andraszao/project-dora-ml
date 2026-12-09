@@ -43,7 +43,7 @@ public static class BenchCommand
             var gate = new PromotionGate(validator, new DryRunner(new WorkflowExecutor(registry)), store, new SystemClock());
             var active = gate.LoadActive().Loaded;
             var report = BenchmarkRunner.Report(weights, source, options, new DeterministicRouter(registry, active), active.Count);
-            if (args.Option("out") is { } outPath) File.WriteAllText(outPath, Automation.Json.JsonValues.ToIndented(report) + "\n");
+            if (args.Option("out") is { } outPath) IO.AtomicFile.WriteText(outPath, Automation.Json.JsonValues.ToIndented(report) + "\n");
             Cli.WriteJson(o, report);
             return 0;
         }

@@ -102,8 +102,11 @@ public static class AdHocChain
 }
 
 /// <summary>
-/// Tier 3: a successful ad-hoc chain becomes a draft workflow whose trigger is the exact request and whose one dry-run
-/// test is the observed run (the clock pinned to the run's time). Drafts never run until they pass promotion.
+/// Tier 3: a successful ad-hoc chain becomes a draft workflow whose trigger is the exact request (also its one
+/// example) and whose one dry-run test is the observed run, marked <c>"origin": "observed"</c> (the clock pinned to the
+/// run's time). A recorded output proves only that the chain reproduces, so the draft can't be verified until someone
+/// adds an authored test, and can't be activated without an output_schema, an authored negative test and a named
+/// approval (SPEC §4.4, B-3). Drafts never run until they pass promotion.
 /// </summary>
 public sealed partial class Crystallizer(WorkflowStore store)
 {
@@ -125,8 +128,13 @@ public sealed partial class Crystallizer(WorkflowStore store)
         ["schema_version"] = 1,
         ["id"] = IdFor(request),
         ["name"] = request.Length <= 120 ? request : request[..117] + "...",
-        ["description"] = "Crystallized from an ad-hoc chain that ran successfully.",
-        ["trigger"] = new JsonObject { ["type"] = "phrase", ["pattern"] = Regex.Escape(request.Trim()) },
+        ["description"] = "Crystallized from an ad-hoc chain that ran successfully. Its one test was recorded from that run, " +
+                          "so before promotion add an output_schema and an authored test that expects an error, then " +
+                          "activate with --approve <name>.",
+        ["trigger"] = new JsonObject
+        {
+            ["type"] = "phrase", ["pattern"] = Regex.Escape(request.Trim()), ["examples"] = new JsonArray(request.Trim()),
+        },
         ["permissions"] = new JsonObject { ["scopes"] = new JsonArray() },
         ["nodes"] = new JsonArray(steps.Select(s => (JsonNode?)new JsonObject
         {
@@ -140,6 +148,7 @@ public sealed partial class Crystallizer(WorkflowStore store)
         ["tests"] = new JsonArray(new JsonObject
         {
             ["name"] = "recorded run",
+            ["origin"] = "observed",
             ["fixtures"] = new JsonObject { ["now"] = now.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'") },
             ["expect"] = new JsonObject { ["output"] = JsonValues.Clone(observedOutput) },
         }),

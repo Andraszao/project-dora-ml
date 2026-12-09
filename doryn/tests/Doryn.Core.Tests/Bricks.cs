@@ -1,4 +1,8 @@
+using System.Globalization;
 using System.Reflection;
+using System.Text.RegularExpressions;
+using Doryn.Automation.Actions;
+using Doryn.Model;
 using Xunit;
 
 namespace Doryn.Tests;
@@ -47,5 +51,55 @@ public class ScaffoldTests
         foreach (var reference in core.GetReferencedAssemblies())
             Assert.True(allowed.Any(p => reference.Name!.StartsWith(p, StringComparison.Ordinal)),
                         $"Doryn.Core references {reference.Name}, which isn't part of the .NET runtime");
+    }
+    /// <summary>The doryn/ folder: the nearest ancestor of the test binaries that holds bricks.sh and Doryn.sln.</summary>
+    public static string DorynRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "bricks.sh")) && File.Exists(Path.Combine(dir.FullName, "Doryn.sln"))) return dir.FullName;
+        throw new InvalidOperationException("no doryn/ folder above " + AppContext.BaseDirectory);
+    }
+
+    /// <summary>
+    /// Mined rule "Docs are code" (B-8): figures in the docs that the code defines are recomputed here. bricks.sh's
+    /// docs_check does the harness's own (planted bugs, gates). Benchmark figures are measurements and carry their date.
+    /// Every pattern must be found at least once, so rewording a doc can't silently retire its check.
+    /// </summary>
+    [Fact]
+    public void DocumentedFiguresMatchTheCode()
+    {
+        string root = DorynRoot();
+        var docs = new Dictionary<string, string>();
+        foreach (var f in new[] { "README.md", "SPEC.md", "CLAUDE.md" }) docs[f] = File.ReadAllText(Path.Combine(root, f));
+        string repo = Path.Combine(root, "..", "CLAUDE.md");
+        if (File.Exists(repo))
+        {
+            string text = File.ReadAllText(repo);
+            int start = text.IndexOf("## 16. doryn/", StringComparison.Ordinal);
+            Assert.True(start >= 0, "../CLAUDE.md has no section 16 for doryn/");
+            docs["../CLAUDE.md section 16"] = text[start..];
+        }
+        var figures = new (string Pattern, int Value)[]
+        {
+            (@"(\d+) (?:registered )?primitives", ActionRegistry.Default().All.Count()),
+            (@"MaxThoughtSteps`? \((?:default )?(\d+)\)", new ModelConfig().MaxThoughtSteps),
+            (@"[Vv]ocabulary (?:is )?(\d+)", ByteTokenizer.VocabSize),
+            (@"(\d[\d,]*)\s+bytes\s+\(`tiny`\)", ModelConfig.Tiny.MaxSeqLen),
+            (@"(\d[\d,]*)\s+bytes\s+\(`small`\)", ModelConfig.Small.MaxSeqLen),
+        };
+        var problems = new List<string>();
+        foreach (var (pattern, value) in figures)
+        {
+            int found = 0;
+            foreach (var (doc, text) in docs)
+                foreach (Match m in Regex.Matches(text, pattern))
+                {
+                    found++;
+                    int said = int.Parse(m.Groups[1].Value, NumberStyles.AllowThousands, CultureInfo.InvariantCulture);
+                    if (said != value) problems.Add($"{doc}: \"{m.Value}\" says {said}; the code says {value}");
+                }
+            if (found == 0) problems.Add($"no doc states /{pattern}/ any more; reword the check with the doc");
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
     }
 }

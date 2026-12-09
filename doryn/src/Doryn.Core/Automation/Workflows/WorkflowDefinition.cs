@@ -11,8 +11,12 @@ public sealed class WorkflowFormatException(string message) : Exception(message)
 
 public abstract record Trigger;
 
-/// <summary>A request that matches the whole pattern runs the workflow; named groups fill inputs.</summary>
-public sealed record PhraseTrigger(string Pattern) : Trigger
+/// <summary>
+/// A request that matches the whole pattern runs the workflow; named groups fill inputs. <see cref="Examples"/> are
+/// requests the author means to reach this workflow: each must be accepted by its own pattern, and no other active
+/// workflow's pattern may accept one (SPEC §4.4, mined rule "No shadowed routes").
+/// </summary>
+public sealed record PhraseTrigger(string Pattern, IReadOnlyList<string> Examples) : Trigger
 {
     /// <summary>
     /// Patterns compile with the non-backtracking engine, so matching is linear in the request's length whatever the
@@ -25,6 +29,32 @@ public sealed record PhraseTrigger(string Pattern) : Trigger
     {
         _ = new Regex(pattern, Options);
         return new Regex("^(?:" + pattern + @")\z", Options);
+    }
+
+    /// <summary>
+    /// Whether a compiled pattern accepts a request as Tier 1 would present it (trimmed). Requests that start with '/'
+    /// or '{' never reach phrase triggers: <see cref="ExampleProblem"/> refuses such examples.
+    /// </summary>
+    public static bool Accepts(Regex compiled, string request) => compiled.IsMatch(request.Trim());
+
+    /// <summary>Why one example would not reach this workflow through Tier 1, or null when it would.</summary>
+    public static string? ExampleProblem(Regex compiled, string example, IReadOnlyList<InputSpec> inputs)
+    {
+        string text = example.Trim();
+        if (text.Length == 0) return $"example \"{example}\" is blank";
+        if (text.Length > Routing.DeterministicRouter.MaxRequestChars)
+            return $"example \"{example[..40]}…\" is longer than the {Routing.DeterministicRouter.MaxRequestChars} characters Tier 1 reads";
+        if (text[0] is '/' or '{')
+            return $"example \"{example}\" starts with '{text[0]}', which Tier 1 reads as a command or a JSON call, never as a phrase";
+        var m = compiled.Match(text);
+        if (!m.Success) return $"example \"{example}\" doesn't match the pattern";
+        foreach (var input in inputs)
+        {
+            var g = m.Groups[input.Name];
+            if (g.Success && Coerce(input.Type, g.Value) is null)
+                return $"example \"{example}\": '{g.Value}' is not a valid {input.Type} for input '{input.Name}'";
+        }
+        return null;
     }
 
     /// <summary>Captured text as an input of the declared type; null when it doesn't parse.</summary>
@@ -58,8 +88,10 @@ public sealed record Fixtures(IReadOnlyDictionary<string, string> Files, IReadOn
 }
 
 /// <summary>One dry-run case. Exactly one of <see cref="ExpectOutput"/> (when <see cref="ExpectsError"/> is false) and
-/// <see cref="ExpectError"/> applies.</summary>
-public sealed record WorkflowTest(string Name, JsonObject Inputs, Fixtures Fixtures, bool ExpectsError, JsonNode? ExpectOutput, string? ExpectError);
+/// <see cref="ExpectError"/> applies. <see cref="Observed"/>: the expectation was recorded from the run it checks
+/// (<c>"origin": "observed"</c>, as Tier 3 writes it), so passing it proves reproducibility, not correctness.</summary>
+public sealed record WorkflowTest(string Name, JsonObject Inputs, Fixtures Fixtures, bool ExpectsError, JsonNode? ExpectOutput, string? ExpectError,
+                                  bool Observed = false);
 
 /// <summary>
 /// A workflow document, parsed. Built only from a document that passed the schema (see <see cref="WorkflowValidator"/>),
@@ -76,6 +108,9 @@ public sealed class WorkflowDefinition
     public required IReadOnlyList<WorkflowEdge> Edges { get; init; }
     public required JsonNode? Output { get; init; }
     public required IReadOnlyList<WorkflowTest> Tests { get; init; }
+
+    /// <summary>The output contract (<c>output_schema</c>): every run's output must satisfy it, or the run fails.</summary>
+    public MiniJsonSchema? OutputSchema { get; init; }
 
     /// <summary>"human", "doryn", or null when the document doesn't say.</summary>
     public string? Author { get; init; }
@@ -102,13 +137,14 @@ public sealed class WorkflowDefinition
             Edges = ((JsonArray)doc["edges"]!).Select(e => new WorkflowEdge(e!["from"]!.GetValue<string>(), e["to"]!.GetValue<string>())).ToList(),
             Output = JsonValues.Clone(doc["output"]),
             Tests = ((JsonArray)doc["tests"]!).Select(t => ParseTest((JsonObject)t!)).ToList(),
+            OutputSchema = doc["output_schema"] is JsonObject contract ? ParseContract(contract) : null,
             Author = doc["provenance"]?["author"]?.GetValue<string>(),
         };
     }
 
     private static Trigger ParseTrigger(JsonObject t) => t["type"]!.GetValue<string>() switch
     {
-        "phrase" => new PhraseTrigger(t["pattern"]!.GetValue<string>()),
+        "phrase" => new PhraseTrigger(t["pattern"]!.GetValue<string>(), ((JsonArray)t["examples"]!).Select(e => e!.GetValue<string>()).ToList()),
         "schedule" => new ScheduleTrigger(t["cron"]!.GetValue<string>()),
         _ => new ManualTrigger(),
     };
@@ -127,7 +163,14 @@ public sealed class WorkflowDefinition
             t["fixtures"] is JsonObject f ? ParseFixtures(f) : Fixtures.None,
             expectsError,
             expectsError ? null : JsonValues.Clone(expect["output"]),
-            expectsError ? expect["error"]!.GetValue<string>() : null);
+            expectsError ? expect["error"]!.GetValue<string>() : null,
+            t["origin"]?.GetValue<string>() == "observed");
+    }
+
+    private static MiniJsonSchema ParseContract(JsonObject contract)
+    {
+        try { return MiniJsonSchema.FromNode(contract); }
+        catch (SchemaException e) { throw new WorkflowFormatException($"output_schema: {e.Message}"); }
     }
 
     private static Fixtures ParseFixtures(JsonObject f) => new(

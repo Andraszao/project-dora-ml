@@ -14,8 +14,9 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
 
   Workflows are JSON DAGs built only from 20 registered primitives (http, file, json, math, text, schedule). **No code
   is generated or run at runtime.** A draft becomes verified, then active, only after checks on its schema, cycles,
-  permission scopes and deterministic dry runs, and the result is pinned by SHA-256. Active workflows run through
-  Tier 1.
+  permission scopes and deterministic dry runs, and the result is pinned by SHA-256. A workflow the machine wrote
+  also needs an output contract, an authored negative test and a named human approval. A phrase trigger whose
+  examples another active workflow would also accept is refused. Active workflows run through Tier 1.
 
 > **Read this before anything else: the model's weights are synthetic and untrained.** This project has no training
 > brick. The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight
@@ -73,17 +74,19 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 
 ## What is tested
 
-`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 13 minutes), which
-plants 47 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated control copy must stay green.
+`./bricks.sh 5` runs gates 0–5 in order. Plain `./bricks.sh` adds gate 6, the self-test (about 15 minutes), which
+plants 64 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
+control copy must stay green. Gate 0 checks that the counts in this table, the gate list and the figures the code
+defines (actions, vocabulary, context, thought steps) match the docs.
 
 | gate | brick | proves | planted bugs |
 |---|---|---|---|
-| 0 | scaffold | builds with warnings as errors; the core references only the .NET runtime; every test belongs to one brick | 2 |
+| 0 | scaffold | builds with warnings as errors; every file write goes through `AtomicFile`; every planted bug can still be planted; the docs' planted-bug counts, gate list and code-defined figures are right; an interrupted self-test leaves no scratch files; the core references only the .NET runtime; every test belongs to one brick | 9 |
 | 1 | tensor | MatMul (F32, Q8_0), RMSNorm, RoPE, SwiGLU, softmax and causal attention match double-precision references; the SIMD path equals a scalar emulation of the same lane order bit for bit; golden hashes match with hardware intrinsics on or off; no allocation in the hot path; the arena is zeroed on exit | 7 |
 | 2 | model | the model matches a scalar reference; causality; the KV cache equals recomputation; every halting reason; tracing changes nothing; no state survives a request; the JSON grammar mask; a golden generation hash | 9 |
-| 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one | 6 |
-| 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal, Tier 1 p99 under 1 ms | 15 |
-| 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process | 8 |
+| 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 7 |
+| 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; Tier 1 p99 under 1 ms | 23 |
+| 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes | 9 |
 
 CI (`.github/workflows/doryn.yml`) runs gates 0–5 on x64 and arm64, plus the self-test, on PRs into `main`, on
 pushes to `main` and on manual runs.
@@ -127,8 +130,12 @@ Your numbers will differ. `bench.json` records the machine it ran on.
 - **Determinism is checked on x64 only so far.** The same weights, seed and inputs give bit-identical results, with
   SIMD on or off. The golden hashes were pinned on x64. The CI job on arm64 checks the same hashes, but it has not
   run yet. A change to kernel arithmetic changes the golden hashes on purpose.
-- **Crystallization is literal.** A crystallized draft's trigger is the exact request text, escaped. It does not
-  generalize over arguments; a human edits the pattern before promotion. Phrase patterns use .NET's non-backtracking
+- **Crystallization is literal, and so is its test.** A crystallized draft's trigger is the exact request text,
+  escaped, and its one test was recorded from the run that produced it (`"origin": "observed"`). Such a draft
+  doesn't verify until someone adds an authored test, and doesn't activate without an `output_schema`, an authored
+  test that expects an error, and `--approve <name>`. Its chain is constant (literal parameters, no inputs), so a
+  negative case first means turning a literal into an input. These rules make a person look and sign. They don't
+  prove the workflow right: a trivial negative test satisfies them. Phrase patterns use .NET's non-backtracking
   regex engine, which refuses lookarounds, backreferences and large counted repeats.
 - **The daemon has no authentication.** It accepts only loopback connections and blocks browsers and DNS rebinding.
   Any local user or process can still use it, so don't run it on a shared machine with powerful workflows active.
@@ -136,9 +143,14 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   cron. There is no shell, no code evaluation and no way to read files outside `--sandbox`.
 - **The mining audit came after the build.** The brief asked to align with `DORYN_MINING_REPORT.md`, but none existed
   when bricks 0–5 were built. The 12-repository audit was run afterwards: [`DORYN_MINING_REPORT.md`](DORYN_MINING_REPORT.md).
-  It found the core choices sound and lists 13 gaps (B-1 to B-13). The main ones:
-  - **B-1:** writers rename without fsync.
-  - **B-2:** overlapping phrase triggers can shadow each other silently.
-  - **B-3:** a crystallized workflow's only test is its own observed output.
-  - **B-7:** gates 4 and 5 assert an absolute time budget.
-  - **B-8:** the numbers in these docs aren't gated.
+  It found the core choices sound and lists 13 gaps (B-1 to B-13). B-1, B-2, B-3, B-8, B-12 and B-13 are fixed:
+  - **B-1:** every write is flushed to the device before its rename. The directory itself is not synced, because
+    .NET can't open a directory without native code, so a crash just after a write can still bring back the old file.
+  - **B-2:** phrase triggers declare `examples`, and overlaps are refused. Overlap is judged on the examples, not on
+    the patterns' whole languages: two patterns that share only requests no example covers are not caught.
+  - **B-3:** see "Crystallization" above.
+  - **B-8, B-12, B-13:** the docs' numbers are gated, child-process tests drain both pipes, and an interrupted
+    `bricks.sh` cleans up (except after SIGKILL).
+
+  Still open: B-4 and B-5 (versioning stored behaviour), B-6 (unread node outputs), B-7 (gates 4 and 5 assert an
+  absolute time budget), B-9 (did-you-mean suggestions), B-10 (bounded repetition) and B-11 (training).
