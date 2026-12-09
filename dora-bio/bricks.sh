@@ -26,7 +26,7 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold nn data io inference training cli godot-build godot-smoke ci-core ci-godot fmd-fetch fmd-loader fmd-eval
        n2v-diagnostic structured-mask vst calibration pool-upsample unet unet-tiling arch-eval
-       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend z-context z-vs-slice)
+       bench blocked-conv perf-budget q1-recipe tiff-stack-write q10-routing cli-batch q13-conditioning ext-data q18-ext-bench quant-fidelity q12-n2v-recipe ext-data-2 q2-n2v-stop roofline-wide q19-routed scoreboard temporal timelapse-modes pilot-core app pair-check pre-pilot posterior-blend n2v2-pieces n2v2-ablation ema naf-blocks naf-ablation spot-curves b2-recheck pilot-io q3b-blend z-context z-vs-slice trace)
 CHECKS=(
   "solution builds (warnings are errors, missing XML docs included); every test class belongs to exactly one brick"
   "ConvLayer/DenoisingNet/Adam/Simd: finite-difference gradient checks, optimizer behavior"
@@ -85,6 +85,7 @@ CHECKS=(
   "Q3b (pre-registered, cbd34da): N3 divides Immerkaer by alpha = g_x g_y / 36 from the noise check's own correlations (each g clamped at 0, alpha floored at 0.05), equal to N2 bit for bit without correlation, restoring sigma^2 on synthetic AR(1) noise; N4 is N1's shape at N3's frame mean; both unit-invariant; Q3's arms unchanged; the model-free estimator guard reads its band in noise SD at raw and avg2 on each cell's median and the per-modality means strictly falling; the guard, validation and test blocks are recomputed by the pre-registered rules (the choice, tau and tau', every bar, the verdict over all four paths, the trust map, the diagnostic pooled per path and never gated); nothing of Q3b runs in the pipeline, the report or the app unless adopted (it wasn't); with data, every block reproduces"
   "2.5D context along Z (pre-registered, e8f6e01): format 8 round-trips its axis and formats 2-7 are written as before, a Z network computes exactly what a T network with the same weights computes, end slices mirrored without repeating the edge (Z = 2 allowed, Z = 1 refused), volumes stream 3 slices at a time and equal whole-volume inference bit for bit, the 2D and 2.5D plans hold out the same patches, the blind and reference z checks read a planted axial correlation; from the CLI both arms train along Z, denoise writes the check into the report, Methods and Software, format-1 weights still run per plane, the misuses exit 2; with data the Planaria subset matches its pins and counts and both overlap audits reproduce their RESULTS.md blocks"
   "z context against per slice (pre-registered, e8f6e01; owner's note of 2026-12-04): a patch is denoised as denoise denoises a volume (bit for bit, routed pairs included), every slice scored with CARE's protocol, z-flicker reads known cases, end slices and left-out patches as registered, validation the held-out patches in z order; the guard, routing, validation and test blocks recompute to their verdicts (both test readings for an adoption) and info --default-volume follows them; with data + runs/b56 the blocks reproduce, the Z0 retrain is bit-identical, every run matches its arm, z-eval equals ext-eval on Z0's slices and Z1's validation rescores to the same bits"
+  "trace (owner, 2026-12-09, for the Bio-Dora probing study): every layer recomputes from the one before it, the output is Predict's, tiled inference's and denoise's bit for bit, the export holds the trace byte for byte; matched noise pairs differ in correlation only (same scene, same innovations, variance lambda, rho^|dx| rho^|dy|, rho = 0 bit for bit equal); from the CLI: synth --noise-pair, trace of the dilated and U-Net models read by an independent python reader (shapes, output rule, recomputed layers), two runs byte-identical, the misuses exit 2 writing nothing"
 )
 LAST=$((${#NAMES[@]} - 1))
 LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dora-bricks.XXXXXX")"
@@ -2243,6 +2244,45 @@ gate_56() {   # z-vs-slice (brick 56: z context against per slice, pre-registere
 }
 
 # methods_paragraph <report.html>: the report's Methods paragraph (brick 53) as plain text, or nothing.
+gate_57() {   # trace (brick 57: every layer's output exported for the Bio-Dora probing study; owner, 2026-12-09)
+  test_gate 57-trace || return 1
+  dotnet build tools/DoraBio.Cli -c Release >/dev/null || return 1
+  local t="$LOG_DIR/trace" f code msg args
+  mkdir -p "$t"
+  # Matched pairs: one scene under independent and correlated noise, float32, the truth beside them, the same names.
+  dotnet "$CLI_DLL" synth --out "$t/pairs" --count 2 --size 64 --noise-pair --rho-x 0.6 --puncta 80 >/dev/null || return 1
+  for f in independent correlated clean; do
+    [[ -f "$t/pairs/$f/pair_001.tif" ]] || { echo ">> synth --noise-pair must write $f/pair_001.tif"; return 1; }
+  done
+  cmp -s "$t/pairs/independent/pair_000.tif" "$t/pairs/correlated/pair_000.tif" && { echo ">> rho 0.6 must change the noise"; return 1; }
+  # The bundled model (dilated) traces a folder, one folder per image, the same bytes twice; an untrained U-Net from
+  # init (N2V2's) traces one image. An independent reader checks both.
+  dotnet "$CLI_DLL" trace --weights godot/models/dora_bio_weights.bin --in "$t/pairs/correlated" --out "$t/a" >/dev/null || return 1
+  dotnet "$CLI_DLL" trace --weights godot/models/dora_bio_weights.bin --in "$t/pairs/correlated" --out "$t/b" >/dev/null || return 1
+  diff -r "$t/a" "$t/b" >/dev/null || { echo ">> two traces of the same inputs must be byte-identical"; return 1; }
+  dotnet "$CLI_DLL" init --out "$t/unet.bin" --seed 3 >/dev/null || return 1
+  dotnet "$CLI_DLL" trace --weights "$t/unet.bin" --in "$t/pairs/independent/pair_000.tif" --out "$t/u" >/dev/null || return 1
+  grep -q '"name": "final"' "$t/u/trace.json" || { echo ">> a U-Net's trace must name its final layer"; return 1; }
+  python3 -I tools/ci/check_trace.py "$t/a/pair_000" "$t/a/pair_001" "$t/u" || return 1
+  echo ">> synth --noise-pair and trace: dilated and U-Net traces read by an independent reader, two runs byte-identical"
+  # Misuses exit 2 in plain words, writing nothing.
+  dotnet "$CLI_DLL" synth --out "$t/odd" --count 1 --width 63 --height 64 --noise-pair --rho-x 0.3 >/dev/null || return 1
+  local -a refusals=(
+    "trace --weights godot/models/dora_bio_weights.bin --in $t/pairs/correlated/pair_000.tif --out $t/x --plane 1|--plane 1 is past the last"
+    "trace --weights $t/unet.bin --in $t/odd/correlated/pair_000.tif --out $t/x|multiples of 4"
+    "trace --weights godot/models/dora_bio_weights.bin --in $t/missing.tif --out $t/x|no such file or folder"
+    "trace --in $t/pairs/correlated --out $t/x|--weights"
+    "synth --out $t/x --noise-pair --rho-x 1|must lie in [0, 1)"
+    "synth --out $t/x --cells -1|must be 0 or more"
+  )
+  for args in "${refusals[@]}"; do
+    code=0; msg="$(dotnet "$CLI_DLL" ${args%%|*} 2>&1)" || code=$?
+    [[ $code -eq 2 && "$msg" == *"${args#*|}"* ]] || { echo ">> dora-bio ${args%%|*} must exit 2 saying '${args#*|}', got $code: $msg"; return 1; }
+  done
+  [[ ! -e "$t/x" ]] || { echo ">> a refused run must write nothing"; return 1; }
+  echo ">> ${#refusals[@]} misuses exit 2 in plain words, writing nothing"
+}
+
 methods_paragraph() {
   python3 -I -c 'import html, re, sys
 m = re.search(r"<p id=\"methods\" class=\"methods\">([^<]*)</p>", open(sys.argv[1], encoding="utf-8").read())
@@ -2462,6 +2502,11 @@ MUTATIONS=(
   '56|tools/experiments/z_check.awk|(e >= -0.10 ? "ok" : "FAIL")|(e >= -0.60 ? "ok" : "FAIL")'
   '56|src/DoraBio.Core/Recipes.cs|DefaultVolume = ("per-slice", "per-slice");|DefaultVolume = ("per-slice", "z-context");'
   '56|docs/RESULTS.md|<!-- z-verdict-supervised: not-adopted -->|<!-- z-verdict-supervised: adopted -->'
+  '57|src/DoraBio.Core/Nn/DenoisingNet.Trace.cs|workspace.Activations[l].AsSpan(|workspace.Activations[Math.Max(0, l - 1)].AsSpan('
+  '57|src/DoraBio.Core/Data/SyntheticFluorescence.cs|keepY = Math.Sqrt(1 - rhoY * rhoY);|keepY = Math.Sqrt(1 - rhoY);'
+  '57|src/DoraBio.Core/ActivationExport.cs|var input = Normalization.Apply(raw, map);|var input = Normalization.Apply(raw, map, clamp: true);'
+  '57|src/DoraBio.Core/ActivationExport.cs|$"layer_{layer.Index:D2}_{layer.Name}.f32"|$"layer_{layer.Index}_{layer.Name}.f32"'
+  '57|tools/DoraBio.Cli/Program.cs|o.Int("plane", 0)|Math.Min(0, o.Int("plane", 0))'
 )
 
 self_test() {

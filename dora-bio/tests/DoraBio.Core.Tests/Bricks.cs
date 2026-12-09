@@ -61,6 +61,7 @@ internal static class Bricks
     public const string SpotCurves = "51-spot-curves";         // spot detection swept over thresholds, chance from toroidal shifts, M1 and M2
     public const string ZContext = "55-z-context";             // build: each slice with its neighbours along Z, weights format 8, the z noise checks
     public const string ZVsSlice = "56-z-vs-slice";            // quality pass: z context against per slice on Tribolium and Planaria, three seeds
+    public const string Trace = "57-trace";                    // build: every layer's output exported for probing, and matched noise pairs
 }
 
 [Trait(Bricks.Trait, Bricks.Scaffold)]
@@ -70,7 +71,7 @@ public class BrickWiringTests
         [Bricks.Scaffold, Bricks.Nn, Bricks.Data, Bricks.IO, Bricks.Inference, Bricks.Training, Bricks.Fmd, Bricks.FmdEval,
          Bricks.NoiseDiagnostic, Bricks.StructuredMask, Bricks.Vst, Bricks.Calibration,
          Bricks.PoolUpsample, Bricks.UNet, Bricks.UNetTiling, Bricks.ArchEval,
-         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot, Bricks.PosteriorBlend, Bricks.N2v2Pieces, Bricks.N2v2Ablation, Bricks.Ema, Bricks.NafBlocks, Bricks.SpotCurves, Bricks.B2Recheck, Bricks.PilotIo, Bricks.Q3bBlend, Bricks.ZContext, Bricks.ZVsSlice];
+         Bricks.Bench, Bricks.BlockedConv, Bricks.PerfBudget, Bricks.TiffStackWrite, Bricks.NoiseRouting, Bricks.CliBatch, Bricks.NoiseConditioning, Bricks.ExtData, Bricks.ExtBench, Bricks.QuantFidelity, Bricks.SelfSupervisedRecipe, Bricks.ExtData2, Bricks.NoiseStop, Bricks.WideKernels, Bricks.Routing, Bricks.Scoreboard, Bricks.Temporal, Bricks.TimeLapseModes, Bricks.PilotCore, Bricks.App, Bricks.PairCheck, Bricks.PrePilot, Bricks.PosteriorBlend, Bricks.N2v2Pieces, Bricks.N2v2Ablation, Bricks.Ema, Bricks.NafBlocks, Bricks.SpotCurves, Bricks.B2Recheck, Bricks.PilotIo, Bricks.Q3bBlend, Bricks.ZContext, Bricks.ZVsSlice, Bricks.Trace];
 
     /// <summary>An untagged test would silently run in no gate, so treat a missing or unknown brick as a build error.</summary>
     [Xunit.Fact]

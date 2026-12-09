@@ -27,6 +27,11 @@ public static class Program
                    [--volume N [--rho-z R] [--rho-x R]]  (instead: COUNT volumes of N slices of one still scene, float32
                     DIR/noisy/vol_000.tif labelled Z, with DIR/clean/ truth; the noise correlated R along Z (AR(1)) and
                     along x; for train --frames 3 --along z, brick 55)
+                   [--noise-pair --rho-x R [--rho-y R]]  (instead, brick 57: COUNT scenes, each under two noise draws
+                    from the same innovations, float32 DIR/independent/pair_000.tif (pixel-independent) and
+                    DIR/correlated/pair_000.tif (AR(1) along x and y: R one pixel apart; --rho-y defaults to --rho-x),
+                    with DIR/clean/ truth; variance = the expected value at every pixel in both)
+                   [--cells 6] [--filaments 10] [--puncta 40]  (scene density, every kind of synth output)
                    Write a synthetic dataset: DIR/noisy/*.tif (uint16) and DIR/clean/*.tif (float32).
           train    --data DIR --out WEIGHTS.bin [--mode n2v|supervised|n2n] [--epochs 30] [--steps 50]
                    [--batch 16] [--patch 64] [--lr 0.001] [--journey FILE.json] [--seed 1234]
@@ -102,6 +107,12 @@ public static class Program
           eval     --weights WEIGHTS.bin --data DIR
                    Per-image PSNR/SSIM of noisy, bilateral and DORA against clean (needs clean images).
           info     --weights WEIGHTS.bin   |   info --default-arch   (prints dilated or unet)
+          trace    --weights WEIGHTS.bin --in IMAGE|FOLDER --out DIR [--plane 0]
+                   Brick 57: what the network computes, layer by layer, on a plane normalized as denoise normalizes it:
+                   DIR/trace.json (input, normalization, noise check, network, every layer's shape) and raw little-endian
+                   float32 files (input.f32, layer_NN_NAME.f32 [C, H, W], output.f32, parameters.f32). A folder gives
+                   DIR/<file stem>/ per image. Single-plane, unconditioned networks: the dilated one or a convolution U-Net
+                   (sides a multiple of 2^depth); NAF, FiLM and multi-frame networks are refused.
           step-time [--naf] [--n2v2-unet] [--runs 5] [--batch 16] [--patch 64] [--frame 512]
                    (median time of one Noise2Void training step of the routed default's U-Net, or its NAF/N2V2 variant, on
                     synthetic patches, and of denoising one frame: brick 50's equal-CPU-time budget)
@@ -257,6 +268,7 @@ public static class Program
                 "watch" => Watch(options),
                 "eval" => Eval(options),
                 "info" => Info(options),
+                "trace" => TraceCommand(options),
                 "init" => Init(options),
                 "step-time" => StepTime(options),
                 "fmd-check" => FmdCheck(options),
@@ -303,7 +315,15 @@ public static class Program
         string outDir = o.Required("out");
         int count = o.Int("count", 8), size = o.Int("size", 256), seed = o.Int("seed", 1);
         int width = o.Int("width", size), height = o.Int("height", size);
-        var synthOptions = new SyntheticOptions { PeakPhotons = o.Double("peak", 25) };
+        var synthOptions = new SyntheticOptions
+        {
+            PeakPhotons = o.Double("peak", 25),
+            Cells = o.Int("cells", 6),
+            Filaments = o.Int("filaments", 10),
+            Puncta = o.Int("puncta", 40),
+        };
+        if (synthOptions.Cells < 0 || synthOptions.Filaments < 0 || synthOptions.Puncta < 0)
+            throw new ArgumentException("--cells, --filaments and --puncta must be 0 or more.");
         if (o.Has("pair"))
         {
             // Two captures of one still scene (brick 43's pair-check); --drift moves the second capture's scene right by
@@ -316,6 +336,24 @@ public static class Program
             File.WriteAllBytes(Path.Combine(outDir, "clean.tif"), TiffCodec.Encode(first.Clean, TiffSampleType.Float32));
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"📷 wrote two captures of one {width}×{height} scene (the second's moved {shift:0.###} px right) and the first's truth to {outDir}"));
+            return 0;
+        }
+        if (o.Has("noise-pair"))
+        {
+            // Matched pairs (brick 57): one scene, the same innovations, independent and AR(1)-correlated noise.
+            double rhoX = o.Double("rho-x", 0), rhoY = o.Double("rho-y", rhoX);
+            if (!(rhoX >= 0 && rhoX < 1) || !(rhoY >= 0 && rhoY < 1)) throw new ArgumentException("--rho-x and --rho-y must lie in [0, 1).");
+            foreach (var folder in new[] { "independent", "correlated", "clean" }) Directory.CreateDirectory(Path.Combine(outDir, folder));
+            for (int i = 0; i < count; i++)
+            {
+                var pair = SyntheticFluorescence.GenerateNoisePair(width, height, seed + 7919 * i, rhoX, rhoY, synthOptions);
+                string name = $"pair_{i:D3}.tif";
+                File.WriteAllBytes(Path.Combine(outDir, "independent", name), TiffCodec.Encode(pair.Independent.Noisy, TiffSampleType.Float32));
+                File.WriteAllBytes(Path.Combine(outDir, "correlated", name), TiffCodec.Encode(pair.Correlated.Noisy, TiffSampleType.Float32));
+                File.WriteAllBytes(Path.Combine(outDir, "clean", name), TiffCodec.Encode(pair.Independent.Clean, TiffSampleType.Float32));
+            }
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"🧪 wrote {count} synthetic {width}×{height} scene(s), each with independent and correlated noise (rho {rhoX:0.###} along x, {rhoY:0.###} along y), to {outDir}"));
             return 0;
         }
         Directory.CreateDirectory(Path.Combine(outDir, "noisy"));
@@ -1857,6 +1895,16 @@ public static class Program
         return 0;
     }
 
+    /// <summary>
+    /// <c>trace</c> (brick 57): every layer's output on a plane, normalized as <c>denoise</c> normalizes it, written for
+    /// analysis outside DORA (<see cref="ActivationExport"/>).
+    /// </summary>
+    private static int TraceCommand(Options o)
+    {
+        ActivationExport.Run(o.Required("weights"), o.Required("in"), o.Required("out"), o.Int("plane", 0), Console.WriteLine);
+        return 0;
+    }
+
     /// <summary><c>info</c>: prints a weights file's version, architecture, size, save time and provenance.</summary>
     private static int Info(Options o)
     {
@@ -1977,10 +2025,10 @@ public static class Program
         "adapt-steps", "along", "arch", "arm", "augment", "axes", "baseline", "batch", "bundled", "choose-threshold", "compare", "condition", "count", "data",
         "dataset", "default", "default-arch", "default-condition", "default-n2v", "default-n2v-pieces", "default-n2v-route", "default-timelapse", "default-volume",
         "depth", "describe", "dora", "drift", "ema", "epochs", "errors-to-stdout", "ext", "features", "first", "fmd", "fmd-categories", "fmd-frames",
-        "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
-        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-readout", "noise-threshold",
-        "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patches", "patience", "peak", "per-frame", "per-image", "per-pair", "poll-ms",
-        "precise", "precision-target", "predictions", "q3b", "quick", "reference", "replacement", "report", "rho-x", "rho-z", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
+        "cells", "filaments", "fmd-levels", "footprint", "frame", "frame-block", "frame-range", "frames", "height", "in", "init", "journey",
+        "json", "keep", "label", "labels", "level", "levels", "lr", "mask-ratio", "mode", "models", "n2v", "n2v2", "n2v2-unet", "naf", "noise-guard", "noise-pair", "noise-readout", "noise-threshold",
+        "offset", "once", "only", "out", "out-correlated", "own", "own-pattern", "pair", "patch", "patches", "patience", "peak", "per-frame", "per-image", "per-pair", "plane", "poll-ms",
+        "precise", "precision-target", "predictions", "puncta", "q3b", "quick", "reference", "replacement", "report", "rho-x", "rho-y", "rho-z", "roofline", "root", "route", "runs", "save-last", "scores", "second", "seed",
         "select", "sequence", "set", "show", "sigma-scale", "size", "split", "stack", "steps", "steps-independent", "sweep", "struct", "subset", "tau", "threshold", "tile", "unet",
         "validation-range", "validation-seed", "volume", "vst", "warning-tau", "weights", "weights-clean", "weights-correlated", "width",
         };

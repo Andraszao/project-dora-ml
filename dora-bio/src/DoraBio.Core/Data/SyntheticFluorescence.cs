@@ -162,6 +162,73 @@ public static class SyntheticFluorescence
         return result;
     }
 
+    /// <summary>One scene under two noise draws that differ only in their spatial correlation (brick 57).</summary>
+    /// <param name="Independent">Pixel-independent noise.</param>
+    /// <param name="Correlated">The same innovations filtered into noise correlated between neighbouring pixels.</param>
+    public sealed record NoisePair(Frame Independent, Frame Correlated);
+
+    /// <summary>
+    /// Brick 57: a matched pair for asking whether a network can tell correlated noise from independent noise. One scene,
+    /// and per pixel the expected value λ = 100 + peak photons · signal (as <see cref="GenerateAxialVolume"/>: a floor of
+    /// 100 keeps every pixel's variance known). Both frames record λ + √λ · n with unit-variance Gaussian n built from the
+    /// same white innovations w: the independent frame's n is w itself; the correlated frame's n is w filtered by a
+    /// stationary AR(1) along x, e(x) = ρ_x · e(x − 1) + √(1 − ρ_x²) · w(x), then along y the same way with ρ_y, starting
+    /// each row and column from its first value. So both have variance λ at every pixel, the same scene, the same draws,
+    /// and corr(n(x, y), n(x + dx, y + dy)) = ρ_x^|dx| · ρ_y^|dy| in the correlated frame and 0 in the other: the frames
+    /// differ in correlation and nothing else. With ρ_x = ρ_y = 0 the two frames are equal bit for bit. Values are float,
+    /// never rounded or clipped. Clean = λ. SYNTHETIC data.
+    /// </summary>
+    /// <param name="width">Frame width in pixels.</param>
+    /// <param name="height">Frame height in pixels.</param>
+    /// <param name="seed">Controls the scene and the innovations.</param>
+    /// <param name="rhoX">Correlation one pixel apart along x in the correlated frame (0 ≤ ρ_x &lt; 1).</param>
+    /// <param name="rhoY">Correlation one pixel apart along y (0 ≤ ρ_y &lt; 1).</param>
+    /// <param name="options">Scene parameters (only the signal's: density and peak photons); defaults if null.</param>
+    public static NoisePair GenerateNoisePair(int width, int height, int seed, double rhoX, double rhoY, SyntheticOptions? options = null)
+    {
+        if (width < 1 || height < 1) throw new ArgumentOutOfRangeException(nameof(width));
+        if (!(rhoX >= 0 && rhoX < 1)) throw new ArgumentOutOfRangeException(nameof(rhoX), "rho_x must lie in [0, 1).");
+        if (!(rhoY >= 0 && rhoY < 1)) throw new ArgumentOutOfRangeException(nameof(rhoY), "rho_y must lie in [0, 1).");
+        var o = options ?? new SyntheticOptions();
+        var signal = RenderSignal(width, height, new Random(seed), o);
+        var rng = new Random(unchecked(seed * 31 + 57));
+        int n = width * height;
+        var white = new double[n];
+        for (int i = 0; i < n; i++) white[i] = SampleGaussian(rng);
+
+        // Along x, row by row (rows independent), then along y, column by column: each pass keeps unit variance because
+        // its first value is unscaled and every later one adds √(1 − ρ²) of a unit-variance input to ρ times the last.
+        double keepX = Math.Sqrt(1 - rhoX * rhoX), keepY = Math.Sqrt(1 - rhoY * rhoY);
+        var alongX = new double[n];
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int i = y * width + x;
+                alongX[i] = x == 0 ? white[i] : rhoX * alongX[i - 1] + keepX * white[i];
+            }
+        var correlated = new double[n];
+        for (int x = 0; x < width; x++)
+            for (int y = 0; y < height; y++)
+            {
+                int i = y * width + x;
+                correlated[i] = y == 0 ? alongX[i] : rhoY * correlated[i - width] + keepY * alongX[i];
+            }
+
+        Frame Record(double[] noise)
+        {
+            var noisy = new GrayImage(width, height);
+            var clean = new GrayImage(width, height);
+            for (int i = 0; i < n; i++)
+            {
+                double lambda = 100 + o.PeakPhotons * Math.Max(0, signal[i]);
+                noisy.Pixels[i] = (float)(lambda + Math.Sqrt(lambda) * noise[i]);
+                clean.Pixels[i] = (float)lambda;
+            }
+            return new Frame(noisy, clean);
+        }
+        return new NoisePair(Record(white), Record(correlated));
+    }
+
     private static Frame Acquire(double[] signal, int width, int height, Random rng, SyntheticOptions o)
     {
         // Acquisition model per pixel:  ADU = offset + gain · Poisson(λ) + Normal(0, readNoise²),  λ = signal · peakPhotons.
