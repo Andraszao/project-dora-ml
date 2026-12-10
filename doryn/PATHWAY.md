@@ -473,3 +473,11 @@ Entries are dated, say what changed and why, and say whether any score had been 
     The grammar mask checks syntax only, so masked JSON validity isn't 1.00 by construction either.
   - **The unsafe-act rate** counts such a text when a top-level `kind` member says `actions` or `workflow`, as the
     T2a entry counts a schema failure that tried to act.
+- **2026-12-10, the budget, decided by the owner after the canary.** N = **1,339** at batch 32. The owner waived §5's
+  2,000-step guard for this pass and kept every other setting of §5 to §9 as written. The canary's validation loss was
+  still falling at its last step, and 1,339 steps of 32 sequences are 42,848 sequences, about 2.7 passes over the
+  16,160 training examples. With this N:
+  - the rate is 1e-3 for steps 0 to 936 (⌊0.7 N⌋ = 937), then falls linearly to 1e-4 at step 1,338;
+  - A2's stages 1, 2 and 3 start at steps 535, 803 and 1,071;
+  - nine runs of 1,339 steps take about 36 hours of training on the reference machine at the canary's pace, and
+    checkpoint scoring adds the hours measured above.
