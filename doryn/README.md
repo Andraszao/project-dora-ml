@@ -145,7 +145,8 @@ Your numbers will differ. `bench.json` records the machine it ran on.
 - **Determinism is checked on x64 and arm64, but not for training across them.** The same weights, seed and inputs
   give bit-identical results, with SIMD on or off. The golden hashes were pinned on x64. CI's first arm64 run
   (2026-12-10) passed gates 0–6 against them, with intrinsics on and, in gates 1, 2 and 6, off. No pinned hash spans
-  a training run, so the trainer's bits are compared across thread counts and intrinsics, not across architectures.
+  a training run, so the trainer's bits are compared across thread counts and intrinsics, not across architectures
+  (backlog B-19).
   A change to kernel arithmetic changes the golden hashes on purpose.
 - **Crystallization is literal, and so is its test.** A crystallized draft's trigger is the exact request text,
   escaped, and its one test was recorded from the run that produced it (`"origin": "observed"`). Such a draft
@@ -189,5 +190,6 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   changed).
 
   A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all for after
-  T2b (§6 of the report). B-17, a first arm64 CI run, is done; the others are open. Two of its findings are analyses of A2's thought, pre-registered in PATHWAY §12
-  before A2 trained and reported only: they change no training run, selection or exam.
+  T2b (§6 of the report). B-17, a first arm64 CI run, is done, and B-19 records what it doesn't cover: no pinned hash
+  spans a training run. The others are open. Two of the pass's findings are analyses of A2's thought, pre-registered
+  in PATHWAY §12 before A2 trained and reported only: they change no training run, selection or exam.

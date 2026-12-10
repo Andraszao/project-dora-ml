@@ -348,4 +348,5 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   report's §6) read the 17 branches with unmerged commits and added B-14 to B-18 for after T2b: probe tooling for
   A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and candidates
   for the next training pass. B-17 is done: CI's first arm64 run (2026-12-10) passed gates 0–6 against the hashes
-  pinned on x64. The others are open.
+  pinned on x64. B-19 follows from it: no pinned hash spans a training run, so arm64 doesn't check the trainer yet.
+  The others are open.
