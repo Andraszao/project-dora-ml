@@ -23,15 +23,15 @@ public static class MatrixCommands
 
     public static string RunName(Arm arm, ulong seed) => $"{arm}-s{seed}";
 
-    private static string EvalPath(string run, long step, bool averaged, bool haltingOff) =>
+    internal static string EvalPath(string run, long step, bool averaged, bool haltingOff) =>
         Path.Combine(run, "eval", CheckpointSchedule.Name(step, averaged) + (haltingOff ? "-off" : "") + ".json");
 
-    private static string WeightsPath(string run, long step, bool averaged) => Path.Combine(run, CheckpointSchedule.Name(step, averaged) + ".dwt");
+    internal static string WeightsPath(string run, long step, bool averaged) => Path.Combine(run, CheckpointSchedule.Name(step, averaged) + ".dwt");
 
-    private static JsonObject ReadJson(string path) => JsonValues.Parse(File.ReadAllText(path, Encoding.UTF8))!.AsObject();
+    internal static JsonObject ReadJson(string path) => JsonValues.Parse(File.ReadAllText(path, Encoding.UTF8))!.AsObject();
 
     /// <summary>The run's arm and N, from the summary <c>train</c> writes.</summary>
-    private static (Arm Arm, ulong Seed, long Steps, bool Finished) RunInfo(string run)
+    internal static (Arm Arm, ulong Seed, long Steps, bool Finished) RunInfo(string run)
     {
         string path = Path.Combine(run, TrainingRun.SummaryFile);
         if (!File.Exists(path)) throw new DataException($"{run}: no {TrainingRun.SummaryFile}; train it first");

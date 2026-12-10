@@ -20,8 +20,10 @@ public sealed class RecurrentModel
     public ModelConfig Config { get; }
     internal RopeTable Rope { get; }
 
-    public InferenceSession StartSession(int maxPositions, ILatentTraceSink? trace = null, bool poison = false, ArrayPool<float>? pool = null)
-        => new(this, maxPositions, trace, poison, pool);
+    /// <param name="probe">B-14's seam (<see cref="ILatentProbe"/>): only <c>doryn probe-a2</c> passes one.</param>
+    public InferenceSession StartSession(int maxPositions, ILatentTraceSink? trace = null, bool poison = false, ArrayPool<float>? pool = null,
+                                         ILatentProbe? probe = null)
+        => new(this, maxPositions, trace, poison, pool, probe);
 }
 
 /// <summary>
@@ -34,16 +36,19 @@ public sealed class InferenceSession : IDisposable
     private readonly RecurrentModel _model;
     private readonly ScratchArena _arena;
     private readonly ILatentTraceSink? _trace;
+    private readonly ILatentProbe? _probe;
     private readonly ArenaSlice _x, _e, _h, _hPrev, _concat, _tmp, _normed, _q, _attnOut, _gate, _up, _scores, _logits, _lensLogits;
     private readonly ArenaSlice[] _keys, _values;
 
-    internal InferenceSession(RecurrentModel model, int maxPositions, ILatentTraceSink? trace, bool poison, ArrayPool<float>? pool)
+    internal InferenceSession(RecurrentModel model, int maxPositions, ILatentTraceSink? trace, bool poison, ArrayPool<float>? pool,
+                              ILatentProbe? probe = null)
     {
         var c = model.Config;
         if (maxPositions < 1 || maxPositions > c.MaxSeqLen)
             throw new ArgumentOutOfRangeException(nameof(maxPositions), $"must be in 1..{c.MaxSeqLen}");
         _model = model;
         _trace = trace;
+        _probe = probe;
         MaxPositions = maxPositions;
         _arena = new ScratchArena(PlannedFloats(c, maxPositions), poison, pool);
         int d = c.DModel;
@@ -126,6 +131,7 @@ public sealed class InferenceSession : IDisposable
         {
             t++;
             h.CopyTo(hPrev);
+            if (thought && _probe is not null) _probe.Input(pos, t, hPrev);   // B-14: the state this iteration carries in
             hPrev.CopyTo(concat[..d]);                                   // the state goes back in, never through the vocabulary
             e.CopyTo(concat[d..]);                                       // and the prelude's output is re-injected every step
             w.Adapter.Apply(concat, x);
@@ -135,6 +141,7 @@ public sealed class InferenceSession : IDisposable
                 TransformerBlock.Forward(w.Core[l], c, _model.Rope, scratch, a[_keys[layer]], a[_values[layer]], pos, x);
             }
             Kernels.RmsNorm(x, w.StateNorm.Span, c.RmsEps, h);
+            if (thought && _probe is not null) _probe.State(pos, t, h, e);
             pHalt = DetMath.Sigmoid(Lanes.Dot(w.HaltW.Span, h) + w.HaltB);
             delta = Kernels.L2Distance(h, hPrev);
             if (thought && _trace is not null) _trace.OnStep(Lens(pos, t, pHalt, delta, h));

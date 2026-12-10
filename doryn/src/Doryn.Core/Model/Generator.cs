@@ -124,7 +124,8 @@ public sealed class Generator(RecurrentModel model)
     public int PositionsFor(int promptTokens, int maxNewTokens) =>
         (int)Math.Min(Model.Config.MaxSeqLen, promptTokens + 2L + 2L * maxNewTokens);
 
-    public GenerationResult Generate(GenerationRequest request, bool poisonArena = false, ArrayPool<float>? pool = null)
+    /// <param name="probe">B-14's seam (<see cref="ILatentProbe"/>): only <c>doryn probe-a2</c> passes one.</param>
+    public GenerationResult Generate(GenerationRequest request, bool poisonArena = false, ArrayPool<float>? pool = null, ILatentProbe? probe = null)
     {
         var c = Model.Config;
         ArgumentOutOfRangeException.ThrowIfNegative(request.MaxNewTokens);
@@ -142,7 +143,7 @@ public sealed class Generator(RecurrentModel model)
         var trace = request.TraceLatent ? new LatentTraceRecorder(request.TraceTopK) : null;
         int traceRoom = request.Mode == GenerationMode.TracePlan ? request.MaxTraceBytes : 0;
         int positions = PositionsFor(prompt.Count + extra + traceRoom, request.MaxNewTokens);
-        using var session = Model.StartSession(positions, trace, poisonArena, pool);
+        using var session = Model.StartSession(positions, trace, poisonArena, pool, probe);
         var thoughts = new List<ThoughtRecord>();
         var output = new List<int>();
 

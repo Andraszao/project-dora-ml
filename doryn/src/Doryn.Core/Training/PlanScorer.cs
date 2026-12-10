@@ -77,6 +77,17 @@ public sealed class PlanScorer
     /// <summary>The canonical form of an actions plan, or null when the JSON isn't a schema-valid actions plan.</summary>
     public static string? Canonical(JsonNode? json) => ActionPlan.Parse(json, out _) is ActionsPlan plan ? CanonicalPlan(plan) : null;
 
+    /// <summary>
+    /// Any ActionPlan's canonical form (B-14): an actions plan as <see cref="Canonical"/> gives it, a reply or a workflow as
+    /// compact JSON with sorted keys and normalised numbers. Null when the JSON isn't an ActionPlan.
+    /// </summary>
+    public static string? CanonicalShape(JsonNode? json) => ActionPlan.Parse(json, out _) switch
+    {
+        ActionsPlan plan => CanonicalPlan(plan),
+        ReplyPlan or WorkflowPlan => JsonValues.ToCompact(Sorted(json)),
+        _ => null,
+    };
+
     private static string CanonicalPlan(ActionsPlan plan)
     {
         var steps = CanonicalSteps(plan);
