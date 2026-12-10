@@ -132,7 +132,7 @@ public sealed class JsonParse() : AtomicAction("json.parse", "Parse JSON text", 
 {
     public override JsonNode? Execute(JsonObject p, ActionContext c)
     {
-        try { return JsonNode.Parse(Str(p, "text")); }
+        try { return JsonValues.Parse(Str(p, "text")); }
         catch (JsonException e) { throw new ActionException($"not JSON: {e.Message}"); }
     }
 }

@@ -11,6 +11,38 @@ namespace Doryn.Tests;
 [Trait(Bricks.Trait, Bricks.Automation)]
 public class AutomationFoundationTests
 {
+    [Theory]
+    [InlineData("""{"a":1,"a":2}""", "duplicate key \"a\" in the object at $")]
+    [InlineData("""{"a":1,"\u0061":2}""", "duplicate key \"a\" in the object at $")]
+    [InlineData("""{"x":[{"k":1},{"k":2,"k":3}]}""", "duplicate key \"k\" in the object at $.x[1]")]
+    [InlineData("""{"s":["ok","\ud800"]}""", "at $.s[1] is not valid Unicode")]
+    [InlineData("""{"\udc00":1}""", "at $ is not valid Unicode")]
+    public void TheParserRefusesWhatSystemTextJsonWouldOnlyFailOnLater(string text, string expected)
+    {
+        var e = Assert.Throws<System.Text.Json.JsonException>(() => JsonValues.Parse(text));
+        Assert.Contains(expected, e.Message);
+    }
+
+    [Fact]
+    public void TheParserKeepsValidJsonAndRefusesOnlyWithAJsonException()
+    {
+        const string nested = """{"a":{"k":1},"b":{"k":"\u00e9"},"c":[{"k":2},{"k":3}]}""";
+        Assert.Equal("""{"a":{"k":1},"b":{"k":"é"},"c":[{"k":2},{"k":3}]}""", JsonValues.ToCompact(JsonValues.Parse(nested)));
+        Assert.Null(JsonValues.Parse("null"));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonValues.Parse("[[[1]]]", maxDepth: 2));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonValues.Parse("{} x"));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonValues.Parse("{\"a\":\"x\ud800y\"}"));
+        byte[] badName = [.. System.Text.Encoding.UTF8.GetBytes("{\"a"), 0xFF, .. System.Text.Encoding.UTF8.GetBytes("\":1}")];
+        Assert.Contains("at $ is not valid Unicode", Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonValues.Parse(badName)).Message);
+        byte[] badValue = [.. System.Text.Encoding.UTF8.GetBytes("{\"a\":\"x"), 0xFF, .. System.Text.Encoding.UTF8.GetBytes("\"}")];
+        Assert.Contains("at $.a is not valid Unicode", Assert.ThrowsAny<System.Text.Json.JsonException>(() => JsonValues.Parse(badValue)).Message);
+        Assert.Contains("duplicate key", Assert.ThrowsAny<System.Text.Json.JsonException>(
+            () => JsonValues.Parse(System.Text.Encoding.UTF8.GetBytes("""{"a":1,"a":1}"""))).Message);
+        Assert.Equal(["actions", "reply"], JsonValues.TopLevelStrings("""{"kind":"actions","x":{"kind":"no"},"kind":"reply","kind":2}""", "kind"));
+        Assert.Empty(JsonValues.TopLevelStrings("""[{"kind":"actions"}]""", "kind"));
+        Assert.Empty(JsonValues.TopLevelStrings("""{"kind":"actions",""", "kind"));
+    }
+
     // ---- MiniJsonSchema ------------------------------------------------------------------------------------------------
 
     [Fact]

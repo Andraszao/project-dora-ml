@@ -327,7 +327,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   (`doryn train`, `doryn eval`) are built, in gate 6. The mechanics are gated; the text is noise. The
   benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 121 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 128 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
   gaps B-1 to B-13. All but B-11 (training) are fixed:

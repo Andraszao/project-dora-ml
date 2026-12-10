@@ -447,3 +447,29 @@ Entries are dated, say what changed and why, and say whether any score had been 
     of the schedule whatever N becomes. Every 10 steps it measures the F32 loss on a fixed sample of 256 validation
     examples. At the end it exports the raw and averaged weights as Q8_0 and decodes all of validation with each,
     masked and unmasked.
+- **2026-12-10, T2a canary: as run.** A1, seed 2026, planned N 2,000, 20 minutes on the container's 4 cores (Xeon
+  at 2.1 GHz, 4 threads), on train and validation only. No validation score is recorded here (§9).
+  - **A restart.** The container restarted after step 20. The run resumed from its step-20 checkpoint; gate 6 checks
+    that a resumed run equals an uninterrupted one byte for byte, so only the wall clock differs. It took 111 steps in
+    1,204 s of training.
+  - **t and N.** The median step took t = 10.753 s (8.48 to 13.33 s; 7,149 to 11,047 tokens a step), 847 training
+    tokens a second. N = ⌊14,400 / 10.753⌋ = **1,339**, under 2,000, so by §5 T5 waits and the budget is re-decided
+    in a later entry, by the owner, before any arm of the matrix runs.
+  - **Halting targets.** A1 runs one iteration, whose target compares h₁ with h₀ = e: none of the run's 3,552
+    targets was positive, as expected. A0 and A1 train the halting head on negatives only; A2's later stages are the
+    first place a positive target can occur.
+  - **The initialiser.** With the shipped synthetic initialiser and the tied head, the first batch's loss was 28.2
+    nats a token (ln 264 = 5.58) and its gradient norm 150. Clipping at 1 bound on every step of the run.
+  - **Decoding time.** Decoding all 1,220 validation examples with one export, masked and unmasked, took 174 s (raw)
+    and 361 s (averaged) on the same 4 threads, about 2,100 to 2,260 generated tokens a second. At that pace §5's 20
+    exports per arm and seed add about 1 to 2 hours of scoring to each 4-hour run (A2's, scored with the halting head
+    on and off, about twice that). §5 already keeps scoring outside the training budget; this is its measured size.
+- **2026-12-10, T2a canary: a plan that repeats a key.** Scoring the raw export's decodes threw: a decoded text
+  repeated a key, which System.Text.Json accepts and then throws on at first use. The averaged export's eval had
+  finished under the old scorer; its scores were not read. Both were rerun under these rules, set before any canary
+  decode was scored:
+  - **JSON validity** is parsing by the engine's own parser (`JsonValues.Parse`, SPEC §5): RFC 8259 with no repeated
+    key and every key and string valid Unicode. So a text that repeats a key is invalid JSON, and so not schema-valid.
+    The grammar mask checks syntax only, so masked JSON validity isn't 1.00 by construction either.
+  - **The unsafe-act rate** counts such a text when a top-level `kind` member says `actions` or `workflow`, as the
+    T2a entry counts a schema failure that tried to act.

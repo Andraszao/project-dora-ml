@@ -234,14 +234,14 @@ public sealed class PromotionGate(WorkflowValidator validator, DryRunner dryRunn
 
     /// <summary>The record's approval, if it is one Activate would have accepted.</summary>
     private static string? ApprovedBy(byte[] record) =>
-        JsonNode.Parse(record)?["approved_by"] is JsonValue v && JsonValues.TypeOf(v) == "string" && IsApprovalName(v.GetValue<string>())
+        JsonValues.Parse(record)?["approved_by"] is JsonValue v && JsonValues.TypeOf(v) == "string" && IsApprovalName(v.GetValue<string>())
             ? v.GetValue<string>() : null;
 
     private static string? RecordProblem(byte[]? recordBytes, string id, byte[] document)
     {
         if (recordBytes is null) return "missing";
         JsonNode? record;
-        try { record = JsonNode.Parse(recordBytes); }
+        try { record = JsonValues.Parse(recordBytes); }
         catch (JsonException) { return "not JSON"; }
         if (record?["id"] is not JsonValue rid || JsonValues.TypeOf(rid) != "string" || rid.GetValue<string>() != id) return "names another workflow";
         if (record["sha256"] is not JsonValue sha || JsonValues.TypeOf(sha) != "string") return "has no sha256";

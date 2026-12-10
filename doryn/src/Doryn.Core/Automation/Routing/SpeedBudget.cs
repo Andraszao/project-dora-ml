@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Doryn.Automation.Json;
 
 namespace Doryn.Automation.Routing;
 
@@ -42,7 +43,7 @@ public static partial class SpeedBudget
     {
         static int Job()
         {
-            var node = JsonNode.Parse(ReferenceDocument)!;
+            var node = JsonValues.Parse(ReferenceDocument)!;
             string text = node.ToJsonString();
             return text.Length + Words().Count(text);
         }

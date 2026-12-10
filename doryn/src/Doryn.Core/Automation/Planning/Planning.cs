@@ -57,6 +57,7 @@ public sealed class LatentPlanner(Generator generator, int maxNewTokens = 256, i
         {
             Prompt = request, Mode = GenerationMode.Plan, MaxNewTokens = maxNewTokens, MaxThoughtSteps = maxThoughtSteps,
         });
+        if (result.JsonError is { } refused) return new PlanResult(null, result.Text, $"not JSON: {refused}", result);
         if (result.Json is null) return new PlanResult(null, result.Text, $"no JSON object (stopped: {result.Stop})", result);
         var plan = ActionPlan.Parse(result.Json, out var problems);
         return new PlanResult(plan, result.Text, plan is null ? "not an ActionPlan: " + string.Join("; ", problems.Take(3)) : null, result);
@@ -69,7 +70,10 @@ public sealed class ScriptedPlanner(IReadOnlyDictionary<string, string> plans) :
     public PlanResult Plan(string request)
     {
         if (!plans.TryGetValue(request.Trim(), out var json)) return new PlanResult(null, "", "no scripted plan", null);
-        var plan = ActionPlan.Parse(JsonNode.Parse(json), out var problems);
+        JsonNode? document;
+        try { document = JsonValues.Parse(json); }
+        catch (JsonException e) { return new PlanResult(null, json, $"not JSON: {e.Message}", null); }
+        var plan = ActionPlan.Parse(document, out var problems);
         return new PlanResult(plan, json, plan is null ? string.Join("; ", problems) : null, null);
     }
 }

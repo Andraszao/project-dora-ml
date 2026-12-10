@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Doryn.Automation.Json;
 using Doryn.Automation.Actions;
 using Doryn.Automation.Workflows;
 
@@ -174,7 +175,7 @@ public sealed partial class DeterministicRouter
         if (json.Trim().Length == 0) return new JsonObject();
         try
         {
-            if (JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = 32 }) is JsonObject o) return o;
+            if (JsonValues.Parse(json, maxDepth: 32) is JsonObject o) return o;
             problem = "expected a JSON object";
         }
         catch (JsonException e) { problem = $"not JSON: {e.Message}"; }

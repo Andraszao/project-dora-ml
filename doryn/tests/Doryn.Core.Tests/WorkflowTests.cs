@@ -82,6 +82,8 @@ public class WorkflowTests
         Assert.Contains(findings, f => f.Message.StartsWith("$.nodes[0].action"));
         Assert.Contains(findings, f => f.Message.StartsWith("$.extra"));
         Assert.Contains("not JSON", Flows.Validator.Validate("{ nope").Findings.Single().Message);
+        string repeated = """{"schema_version":1,"id":"a","id":"b"}""";
+        Assert.Contains("not JSON: duplicate key \"id\" in the object at $", Flows.Validator.Validate(repeated).Findings.Single().Message);
         Assert.Contains("larger than", Flows.Validator.Validate(new string(' ', WorkflowValidator.MaxDocumentBytes + 1)).Findings.Single().Message);
         var badDate = Flows.Minimal();
         badDate["tests"]![0]!["fixtures"] = new JsonObject { ["now"] = "2026-02-30T00:00Z" };
@@ -190,6 +192,21 @@ public class WorkflowTests
         var none = With("upper (?<text>\\w+)");
         ((JsonObject)none["trigger"]!).Remove("examples");
         Flows.AssertFinding(none, CheckStage.Schema, "missing required property 'examples'");
+    }
+
+    [Fact]
+    public void ANodeWhoseJsonRepeatsAKeyFailsCleanly()
+    {
+        // json.parse used to return such an object; copying it into the run's trace threw out of Run.
+        var doc = Flows.Minimal();
+        doc["nodes"] = new JsonArray(JsonNode.Parse("""{"id":"up","action":"json.parse","params":{"text":"{{ inputs.text }}"}}"""));
+        doc["tests"]![0]!["inputs"]!["text"] = """{"a":1}""";
+        doc["tests"]![0]!["expect"]!["output"] = new JsonObject { ["a"] = 1 };
+        var wf = Flows.Valid(doc);
+        Assert.Equal("""{"a":1}""", JsonValues.ToCompact(Flows.Executor.Run(wf, new JsonObject { ["text"] = """{"a":1}""" }, ActionEnvironment.DryRun()).Output));
+        var run = Flows.Executor.Run(wf, new JsonObject { ["text"] = """{"a":1,"a":2}""" }, ActionEnvironment.DryRun());
+        Assert.Equal("up", run.FailedNode);
+        Assert.Contains("not JSON: duplicate key \"a\"", run.Error);
     }
 
     [Fact]

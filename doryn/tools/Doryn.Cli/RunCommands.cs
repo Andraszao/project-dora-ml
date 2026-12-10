@@ -186,7 +186,7 @@ public static class RunCommands
 
     private static bool ParsesAsJson(string text)
     {
-        try { return JsonNode.Parse(text) is not null || text.Trim() == "null"; }
+        try { return JsonValues.Parse(text) is not null || text.Trim() == "null"; }
         catch (System.Text.Json.JsonException) { return false; }
     }
 

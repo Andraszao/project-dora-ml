@@ -100,7 +100,7 @@ public sealed record DataSet(IReadOnlyList<Example> Train, IReadOnlyList<Example
     }
 
     public static List<Example> Parse(string jsonLines) =>
-        jsonLines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => Example.FromJson((JsonObject)JsonNode.Parse(l)!)).ToList();
+        jsonLines.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => Example.FromJson((JsonObject)JsonValues.Parse(l)!)).ToList();
 }
 
 /// <summary>
@@ -347,7 +347,7 @@ public sealed class DataGenerator
         static string Unquote(string t) => t.Length >= 2 && t[0] == '"' && t[^1] == '"' ? t[1..^1] : t;
         static JsonNode? ParseJson(string t)
         {
-            try { return JsonNode.Parse(t); }
+            try { return JsonValues.Parse(t); }
             catch (System.Text.Json.JsonException) { return null; }
         }
         static IReadOnlyList<string> ListItems(string t)
@@ -416,7 +416,7 @@ public sealed class DataGenerator
     public static (bool Ok, string? Problem, JsonNode? Output) RunPlan(string planText, WorkflowValidator validator, WorkflowExecutor executor)
     {
         JsonNode? json;
-        try { json = JsonNode.Parse(planText); }
+        try { json = JsonValues.Parse(planText); }
         catch (System.Text.Json.JsonException ex) { return (false, ex.Message, null); }
         if (ActionPlan.Parse(json, out var problems) is not ActionsPlan plan) return (false, string.Join("; ", problems.DefaultIfEmpty("not an actions plan")), null);
         var chain = AdHocChain.Build(plan.Steps);

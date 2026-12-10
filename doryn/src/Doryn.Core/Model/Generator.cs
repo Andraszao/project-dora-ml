@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Json;
 
 namespace Doryn.Model;
 
@@ -73,6 +74,12 @@ public sealed record GenerationResult
     public required IReadOnlyList<ThoughtRecord> Thoughts { get; init; }
     public required StopReason Stop { get; init; }
     public JsonNode? Json { get; init; }
+
+    /// <summary>
+    /// Why a finished JSON text was refused (a repeated key, a string that isn't Unicode: <see cref="JsonValues.Parse(string, int)"/>),
+    /// or null. The grammar mask checks syntax only, so masked text can be refused too.
+    /// </summary>
+    public string? JsonError { get; init; }
     public IReadOnlyList<LatentStep>? Trace { get; init; }
 
     /// <summary>TracePlan: the trace's tokens (bytes), before &lt;|plan|&gt;; null in the other modes.</summary>
@@ -206,22 +213,25 @@ public sealed class Generator(RecurrentModel model)
         }
 
         string text = ByteTokenizer.Decode(output);
-        JsonNode? json = null;
-        if (stop == StopReason.JsonComplete) json = JsonNode.Parse(Encoding.UTF8.GetBytes(text));
-        else if (planMode && !masked && stop == StopReason.EndOfSequence) json = TryParse(text);
+        var (json, jsonError) = FinishJson(text, stop, planMode, masked);
         return new GenerationResult
         {
-            Text = text, PromptTokens = prompt, OutputTokens = output, Thoughts = thoughts, Stop = stop, Json = json,
+            Text = text, PromptTokens = prompt, OutputTokens = output, Thoughts = thoughts, Stop = stop, Json = json, JsonError = jsonError,
             TraceTokens = traceTokens, TraceText = traceTokens is null ? null : ByteTokenizer.Decode(traceTokens),
             Trace = trace?.Steps, Positions = session.Position, ArenaFloats = session.Arena.Capacity,
             ElapsedMs = clock.Elapsed.TotalMilliseconds,
         };
     }
 
-    private static JsonNode? TryParse(string text)
+    /// <summary>
+    /// The plan's document: parsed when the mask completed it, or when an unmasked plan ended at &lt;|eos|&gt;; otherwise
+    /// none. A text the engine's parser refuses has no document, and the reason is kept.
+    /// </summary>
+    internal static (JsonNode? Json, string? Error) FinishJson(string text, StopReason stop, bool planMode, bool masked)
     {
-        try { return JsonNode.Parse(text); }
-        catch (System.Text.Json.JsonException) { return null; }
+        if (!(stop == StopReason.JsonComplete || (planMode && !masked && stop == StopReason.EndOfSequence))) return (null, null);
+        try { return (JsonValues.Parse(text), null); }
+        catch (System.Text.Json.JsonException e) { return (null, e.Message); }
     }
 
     /// <summary>A masked trace: any byte, and &lt;|plan|&gt; to end it.</summary>

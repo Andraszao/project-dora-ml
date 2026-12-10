@@ -340,6 +340,9 @@ public class PromotionRoutingTests
         Assert.Contains("no registered action", r.Route("/action shell.exec {}").Problem);
         Assert.Contains("unknown command", r.Route("/rm -rf").Problem);
         Assert.Contains("not JSON", r.Route("{nope").Problem);
+        var repeated = r.Route("""{"action":"text.upper","params":{"text":"a","text":"b"}}""");
+        Assert.Equal(RouteKind.Invalid, repeated.Kind);
+        Assert.Contains("duplicate key \"text\" in the object at $.params", repeated.Problem);
         Assert.Contains("a JSON request is", r.Route("""{"action":"text.upper"}""").Problem);
         Assert.Equal(RouteKind.Invalid, r.Route("""/run shout [1]""").Kind);
     }
@@ -434,6 +437,15 @@ public class PromotionRoutingTests
         var none = o.Handle("tell me a story");
         Assert.False(none.Ok);
         Assert.Contains("no Tier 2 planner", none.Error);
+    }
+
+    [Fact]
+    public void APlanThatRepeatsAKeyIsRefusedBeforeAnythingRuns()
+    {
+        var planner = new ScriptedPlanner(new Dictionary<string, string> { ["shout it"] = """{"kind":"actions","kind":"reply","steps":[]}""" });
+        var result = planner.Plan("shout it");
+        Assert.Null(result.Plan);
+        Assert.Contains("not JSON: duplicate key \"kind\"", result.Problem);
     }
 
     [Fact]

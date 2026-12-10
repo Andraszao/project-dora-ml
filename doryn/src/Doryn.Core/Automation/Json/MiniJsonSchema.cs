@@ -34,7 +34,7 @@ public sealed class MiniJsonSchema
     }
 
     public static MiniJsonSchema Parse(string json) =>
-        new(JsonNode.Parse(json) ?? throw new SchemaException("a schema can't be null"));
+        new(JsonValues.Parse(json) ?? throw new SchemaException("a schema can't be null"));
 
     /// <summary>
     /// An author-supplied schema held inside another document (a workflow's output_schema); the node is copied.

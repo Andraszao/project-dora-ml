@@ -50,6 +50,7 @@ public class ActionTests
 
     [Theory]
     [InlineData("json.parse", """{"text":"{nope"}""", "not JSON")]
+    [InlineData("json.parse", """{"text":"{\"a\":1,\"a\":2}"}""", "not JSON: duplicate key \"a\"")]
     [InlineData("json.get", """{"value":{"x":1},"path":"y"}""", "no field 'y'")]
     [InlineData("json.get", """{"value":[1],"path":"[3]"}""", "past the end")]
     [InlineData("math.eval", """{"expr":"1/0"}""", "division by zero")]

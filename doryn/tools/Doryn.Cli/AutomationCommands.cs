@@ -125,7 +125,7 @@ public static class AutomationCommands
             return 1;
         }
         JsonObject inputs;
-        try { inputs = JsonNode.Parse(args.Option("inputs", "{}")) as JsonObject ?? throw new UsageException("--inputs must be a JSON object"); }
+        try { inputs = JsonValues.Parse(args.Option("inputs", "{}")) as JsonObject ?? throw new UsageException("--inputs must be a JSON object"); }
         catch (JsonException e) { throw new UsageException($"--inputs is not JSON: {e.Message}"); }
         var run = rt.Executor.Run(wf, inputs, rt.Live);
         Cli.WriteJson(o, new JsonObject

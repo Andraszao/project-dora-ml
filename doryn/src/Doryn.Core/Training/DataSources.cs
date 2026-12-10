@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Doryn.Automation.Json;
 
 namespace Doryn.Training;
 
@@ -92,7 +93,7 @@ public sealed partial class DataSources
             if (bytes.Any(b => b is not (0x0A or (>= 0x20 and <= 0x7E))))
                 throw new DataException($"data/{name}: every byte must be printable ASCII or a line feed (PATHWAY §12)");
             JsonObject doc;
-            try { doc = JsonNode.Parse(bytes) as JsonObject ?? throw new DataException($"data/{name}: not a JSON object"); }
+            try { doc = JsonValues.Parse(bytes) as JsonObject ?? throw new DataException($"data/{name}: not a JSON object"); }
             catch (JsonException e) { throw new DataException($"data/{name}: not JSON: {e.Message}"); }
             CheckStrings(name, doc);
             if (doc["format"]?.GetValue<int>() != 1) throw new DataException($"data/{name}: format must be 1");

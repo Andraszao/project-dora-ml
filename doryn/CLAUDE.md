@@ -88,6 +88,10 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   8,192 edges, 32 MiB of outputs per run). Never add an "until" condition: that needs evaluation.
 - **Writing files.** Only `Doryn.IO.AtomicFile` writes files in `src/` and `tools/` (gate 0 greps for `File.Write*`,
   `File.Move`, `FileMode.Create` and the like). Tests may write directly.
+- **Parsing JSON.** Only `JsonValues.Parse` parses JSON in `src/` and `tools/` (gate 0 greps for `JsonNode.Parse`,
+  `JsonDocument.Parse`, `JsonSerializer.Deserialize` and `Utf8JsonReader`). It refuses a repeated key and a key or
+  string that isn't Unicode, which System.Text.Json accepts and then throws on at first use (past any
+  `catch (JsonException)`). Tests may parse directly.
 - **Honesty about the model.** Weights are untrained, so never report an accuracy, quality or "it understands"
   claim; the bench reports accuracy as `null` with its reason. Training (B-11) follows `PATHWAY.md`, the
   pre-registration: no number is published before its test split is read, once, under §9's rule.
@@ -111,7 +115,9 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   n8n, whose sandbox needs about 100 escape tests and is moving out of process. Met today.
 - **Refuse; never repair.** Unknown keys, unknown actions, values that don't parse and dropped parts are errors
   at validation. Never clamp, skip or remap them. Learned in gaonet (`_randomize.ts`) and Pocket-Sim (`parse_do`).
-  Met today.
+  Met today, and since T2a's canary for JSON itself: a document that repeats a key or holds a string that isn't
+  Unicode is refused at parse (`JsonValues.Parse`). Before that, System.Text.Json took such a document and threw on
+  first use, which crashed `workflow validate`, raw JSON calls, `json.parse` in a workflow and the scorer.
 - **Deny by default.** An empty `http_hosts`, `file_roots` or `scopes` grants nothing. Learned in n8n, whose empty
   allowlist passes everything. Met today.
 - **Closed-world dry runs.** Every effect is answered by a fixture or the run fails; a dry run never touches the
@@ -168,10 +174,10 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 
 ```
 cd doryn
-./bricks.sh 6               # gates 0-6 (about 1 minute)
-./bricks.sh                 # gates 0-7: adds the self-test, 121 planted bugs (about 25 minutes)
+./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
+./bricks.sh                 # gates 0-7: adds the self-test, 128 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
-./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 2 minutes)
+./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (not re-timed since T3-T4)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```

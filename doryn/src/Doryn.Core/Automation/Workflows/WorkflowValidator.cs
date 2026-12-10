@@ -32,8 +32,8 @@ public sealed class WorkflowValidator(ActionRegistry registry)
     {
         if (json.Length > MaxDocumentBytes) return Fail(CheckStage.Schema, $"document is larger than {MaxDocumentBytes} bytes");
         JsonNode? doc;
-        try { doc = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = 64 }); }
-        catch (Exception e) when (e is JsonException or ArgumentException) { return Fail(CheckStage.Schema, $"not JSON: {e.Message}"); }
+        try { doc = JsonValues.Parse(json, maxDepth: 64); }
+        catch (JsonException e) { return Fail(CheckStage.Schema, $"not JSON: {e.Message}"); }
         return Validate(doc);
     }
 

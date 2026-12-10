@@ -135,7 +135,7 @@ public sealed class Daemon
         JsonObject request;
         try
         {
-            request = JsonNode.Parse(body.Length == 0 ? "{}" : body, documentOptions: new JsonDocumentOptions { MaxDepth = 32 }) as JsonObject
+            request = JsonValues.Parse(body.Length == 0 ? "{}" : body, maxDepth: 32) as JsonObject
                       ?? throw new JsonException("expected an object");
         }
         catch (JsonException e) { return Error(400, $"body is not a JSON object: {e.Message}"); }
@@ -175,7 +175,7 @@ public sealed class Daemon
         catch (ArgumentException e) { return Error(400, e.Message); }
         return new DaemonResponse(200, new JsonObject
         {
-            ["text"] = result.Text, ["stop"] = result.Stop.ToString(), ["json"] = result.Json?.DeepClone(), ["trained"] = _rt.Model.Weights.Trained,
+            ["text"] = result.Text, ["stop"] = result.Stop.ToString(), ["json"] = result.Json?.DeepClone(), ["json_error"] = result.JsonError, ["trained"] = _rt.Model.Weights.Trained,
             ["thought_steps"] = new JsonArray(result.Thoughts.Select(x => (JsonNode?)x.Steps).ToArray()),
             ["trace"] = result.Trace is null ? null : new JsonArray(result.Trace.Select(s => (JsonNode?)new JsonObject
             {

@@ -129,6 +129,7 @@ public static class ModelCommands
         ["text"] = r.Text,
         ["stop"] = r.Stop.ToString(),
         ["json"] = r.Json?.DeepClone(),
+        ["json_error"] = r.JsonError,
         ["trained"] = w.Trained,
         ["fingerprint"] = r.Fingerprint(),
         ["elapsed_ms"] = Math.Round(r.ElapsedMs, 3),

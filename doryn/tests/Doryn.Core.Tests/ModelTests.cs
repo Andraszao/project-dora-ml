@@ -592,4 +592,20 @@ public class TracePlanTests
         }
         Assert.Equal(0, unmaskedJson);
     }
+
+    [Fact]
+    public void AFinishedTextThatRepeatsAKeyHasNoDocumentAndSaysWhy()
+    {
+        // The grammar mask checks syntax only: a masked decode can complete {"kind":…,"kind":…} (the canary's raw export did).
+        const string repeated = """{"kind":"reply","kind":"actions"}""";
+        var (json, error) = Generator.FinishJson(repeated, StopReason.JsonComplete, planMode: true, masked: true);
+        Assert.Null(json);
+        Assert.Contains("duplicate key \"kind\" in the object at $", error);
+        Assert.Contains("duplicate key", Generator.FinishJson(repeated, StopReason.EndOfSequence, planMode: true, masked: false).Error);
+        var ok = Generator.FinishJson("""{"kind":"reply","text":"hi"}""", StopReason.JsonComplete, planMode: true, masked: true);
+        Assert.Equal(("reply", null), (ok.Json!["kind"]!.GetValue<string>(), ok.Error));
+        Assert.Equal((null, null), Generator.FinishJson(repeated, StopReason.TokenBudget, planMode: true, masked: true));
+        Assert.Equal((null, null), Generator.FinishJson(repeated, StopReason.EndOfSequence, planMode: true, masked: true));
+        Assert.Equal((null, null), Generator.FinishJson(repeated, StopReason.EndOfSequence, planMode: false, masked: false));
+    }
 }

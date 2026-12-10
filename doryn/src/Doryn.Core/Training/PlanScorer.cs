@@ -11,7 +11,8 @@ namespace Doryn.Training;
 /// <summary>How one output scored against its example (PATHWAY §8).</summary>
 /// <param name="Valid">The output validates: an ActionPlan by the schema; an actions plan also passes the registry and
 /// the ad-hoc rules; a workflow passes the workflow validator.</param>
-/// <param name="Kind">The JSON object's <c>kind</c>, or null when the output isn't a JSON object with a string kind.</param>
+/// <param name="Kind">The JSON object's <c>kind</c>, or null when the output isn't a JSON object with a string kind. For a
+/// text the parser refuses, "actions" or "workflow" when a top-level <c>kind</c> says so (PATHWAY §12).</param>
 /// <param name="GoldSteps">P: the gold plan's steps. U and O: 0.</param>
 /// <param name="PredictedSteps">P: the output's steps when it is a schema-valid actions plan, else 0.</param>
 /// <param name="MatchedSteps">P: predicted steps whose action and canonical parameters equal an unmatched gold step's.</param>
@@ -79,7 +80,7 @@ public sealed class PlanScorer
     private static string CanonicalPlan(ActionsPlan plan)
     {
         var steps = CanonicalSteps(plan);
-        var array = new JsonArray(steps.Select(s => (JsonNode?)JsonNode.Parse(s)).ToArray());
+        var array = new JsonArray(steps.Select(s => (JsonNode?)JsonValues.Parse(s)).ToArray());
         return JsonValues.ToCompact(Sorted(new JsonObject { ["kind"] = "actions", ["steps"] = array }));
     }
 
@@ -98,7 +99,7 @@ public sealed class PlanScorer
     private static List<string> StepKeys(ActionsPlan plan) =>
         CanonicalSteps(plan).Select(s =>
         {
-            var o = (JsonObject)JsonNode.Parse(s)!;
+            var o = (JsonObject)JsonValues.Parse(s)!;
             o.Remove("id");
             return JsonValues.ToCompact(o);
         }).ToList();
@@ -122,7 +123,7 @@ public sealed class PlanScorer
 
     private static JsonNode? TryParse(string text)
     {
-        try { return JsonNode.Parse(text); }
+        try { return JsonValues.Parse(text); }
         catch (System.Text.Json.JsonException) { return null; }
     }
 
@@ -131,6 +132,8 @@ public sealed class PlanScorer
         var family = _families.TryGetValue(example.Family, out var f) ? f : throw new DataException($"no family '{example.Family}'");
         var json = TryParse(output);
         string? kind = json is JsonObject o && o["kind"] is JsonValue k && JsonValues.TypeOf(k) == "string" ? k.GetValue<string>() : null;
+        // A text the parser refuses (a repeated key) can still have tried to act: a top-level kind that acts counts.
+        if (json is null) kind = JsonValues.TopLevelStrings(output, "kind").FirstOrDefault(s => s is "actions" or "workflow");
         var plan = ActionPlan.Parse(json, out _);
         bool valid = plan switch
         {
@@ -139,7 +142,7 @@ public sealed class PlanScorer
             ReplyPlan => true,
             _ => false,
         };
-        var gold = (ActionsPlan?)(example.Category == Category.P ? ActionPlan.Parse(JsonNode.Parse(example.Output), out _) : null);
+        var gold = (ActionsPlan?)(example.Category == Category.P ? ActionPlan.Parse(JsonValues.Parse(example.Output), out _) : null);
         var actions = gold?.Steps.Select(s => s.Action).Distinct().ToList() ?? [];
         bool correct;
         int goldSteps = 0, predicted = 0, matched = 0;
