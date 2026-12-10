@@ -345,6 +345,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   - the harness drains child pipes and cleans up when interrupted.
 
   `doryn/CLAUDE.md` "Mined rules" says which rules are met and which are still open. A later pass (2026-12-10, the
-  report's §6) read the 17 branches with unmerged commits and added B-14 to B-18, all open, for after T2b: probe
-  tooling for A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and
-  candidates for the next training pass.
+  report's §6) read the 17 branches with unmerged commits and added B-14 to B-18 for after T2b: probe tooling for
+  A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and candidates
+  for the next training pass. B-17 is done: CI's first arm64 run (2026-12-10) passed gates 0–6 against the hashes
+  pinned on x64. The others are open.

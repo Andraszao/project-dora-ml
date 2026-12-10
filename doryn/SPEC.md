@@ -484,7 +484,7 @@ exact request (also its one example), and one dry-run test recorded from the obs
 software where the CPU lacks it), multiplies and adds unfused, and uses `DetMath` instead of `MathF.Exp/Sin/Cos`
 (those call the platform's libm). Parallel loops only split independent output rows. So a fixed seed gives
 bit-identical results on any machine, thread count, and with hardware intrinsics on or off. The gates pin
-golden hashes and rerun with `DOTNET_EnableHWIntrinsic=0`; CI repeats them on arm64.
+golden hashes and rerun with `DOTNET_EnableHWIntrinsic=0`; CI repeats them on arm64 (first green on 2026-12-10).
 `System.Numerics.Tensors` (a NuGet package on .NET 8) is not used: its reductions depend on the host's vector width.
 
 **Statelessness.** The engine holds only immutable weights and tables. Each request rents one `ScratchArena`

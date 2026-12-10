@@ -80,7 +80,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    # Gates 0-6 took about 6 minutes on a 4-core x64 container; arm64 had never run, so leave room.
+    # Gates 0-6 took 7.2 minutes on x64 and 6.4 on arm64 in the first run (2026-12-10).
     timeout-minutes: 45
     defaults:
       run:
@@ -112,7 +112,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: "Gate 7: planted-bug self-test"
     runs-on: ubuntu-24.04
-    # Gate 7 took 2,207 s (37 minutes) on a 4-core x64 container on 2026-12-10.
+    # Gate 7 took 37 minutes on a 4-core x64 container and 33 in CI (2026-12-10).
     timeout-minutes: 90
     defaults:
       run:
@@ -135,8 +135,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: "Runtime variants"
     runs-on: ubuntu-24.04
-    # Five configurations of gates 1-6's tests, one a Debug build; not timed since T3-T4 added the training tests.
-    timeout-minutes: 90
+    # Five configurations of gates 1-6's tests, one a Debug build: 3.5 minutes in CI (2026-12-10).
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: doryn

@@ -98,7 +98,8 @@ build (2026-12-09: all five configurations green, 314 tests each).
 | 6 | training | B-11 ([`PATHWAY.md`](PATHWAY.md)). T1: the leakage audit folds case and full-width forms, checks every 4-token window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam follows a double-precision reference through clipping and a lowered rate, keeps its moments between steps, clips by the global norm, refuses a rising learning rate and a non-finite gradient, and gives pinned bits with intrinsics on or off. T2a: the sources regenerate the committed `data/data_manifest.json` byte for byte; every source has an allowed licence and its hash; the audit reads zero; pools split three ways without sharing; quotas and limits hold; every gold plan validates and runs to its expected output; every example rebuilds from its annotations; sources with non-ASCII bytes, a disallowed licence, a 3-token cue or a 2-entry pool are refused, and so is a family whose plan fails; B0 breaks ties by the lowest id; the scorer renames steps, counts F1 and flags acting on a U or O request. T3: every backward operation and the whole model, thought iterations included, match finite differences in double; the training forward pass equals the engine bit for bit; the halting head's gradient stops at h; a batch gives the same bits on 1, 2 and 4 threads. T4: the learning rate holds, then falls and never rises; A2's stages take 40/20/20/20%; batches depend only on the seed and step and keep 70:20:10; the weight average is bias-corrected; one seed gives one hash on any thread count; a resumed run equals an uninterrupted one byte for byte; the Q8_0 export is the trained model within quantization; each arm decodes as it trained. T2b: exports come every tenth of a run and decode at the stage of their last step; a run interrupted twice, once after a crash that left its log ahead of its checkpoint, resumes to the same checkpoint, exports and curve byte for byte, and a checkpoint of other settings is refused; the halting guard disables only the head and needs more than one point; §7 ranks by accuracy, then unsafe acts, step and raw; §9's bars hold at their boundaries, the winner ships its median seed and Q-B reads every seed; the thought report counts iterations, reasons and every latent step; the exam reads test only through a sealed, complete selection whose files keep their hashes, and only once | 54 |
 
 CI (`.github/workflows/doryn.yml`) runs gates 0–6 on x64 and arm64, plus the self-test and the runtime variants, on
-PRs into `main`, on pushes to `main` and on manual runs.
+PRs into `main`, on pushes to `main` and on manual runs. Its first run (2026-12-10) was green: gates 0–6 took about
+7 minutes on each architecture, the self-test 33 and the variants 4.
 
 ## Benchmark (`doryn bench --preset small`)
 
@@ -141,9 +142,11 @@ Your numbers will differ. `bench.json` records the machine it ran on.
 - **Small model, byte tokenizer.** The vocabulary is 264 tokens: 256 bytes plus 8 special tokens. Context is 256
   bytes (`tiny`) or 1,024 bytes (`small`). Each request runs on one thread; for determinism there is no parallel
   reduction.
-- **Determinism is checked on x64 only so far.** The same weights, seed and inputs give bit-identical results, with
-  SIMD on or off. The golden hashes were pinned on x64. The CI job on arm64 checks the same hashes, but it has not
-  run yet. A change to kernel arithmetic changes the golden hashes on purpose.
+- **Determinism is checked on x64 and arm64, but not for training across them.** The same weights, seed and inputs
+  give bit-identical results, with SIMD on or off. The golden hashes were pinned on x64. CI's first arm64 run
+  (2026-12-10) passed gates 0–6 against them, with intrinsics on and, in gates 1, 2 and 6, off. No pinned hash spans
+  a training run, so the trainer's bits are compared across thread counts and intrinsics, not across architectures.
+  A change to kernel arithmetic changes the golden hashes on purpose.
 - **Crystallization is literal, and so is its test.** A crystallized draft's trigger is the exact request text,
   escaped, and its one test was recorded from the run that produced it (`"origin": "observed"`). Such a draft
   doesn't verify until someone adds an authored test, and doesn't activate without an `output_schema`, an authored
@@ -185,6 +188,6 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   its weights aren't shipped and no score is published before PATHWAY §9 (§12 records its step time and what it
   changed).
 
-  A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all open and all
-  for after T2b (§6 of the report). Two of its findings are analyses of A2's thought, pre-registered in PATHWAY §12
+  A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all for after
+  T2b (§6 of the report). B-17, a first arm64 CI run, is done; the others are open. Two of its findings are analyses of A2's thought, pre-registered in PATHWAY §12
   before A2 trained and reported only: they change no training run, selection or exam.

@@ -182,7 +182,7 @@ cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
 ./bricks.sh                 # gates 0-7: adds the self-test, 140 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
-./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (not re-timed since T3-T4)
+./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```
