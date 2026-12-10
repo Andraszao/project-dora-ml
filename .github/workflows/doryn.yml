@@ -6,7 +6,9 @@ name: doryn gates
 
 on:
   push:
-    branches: [main]
+    # TEMPORARY (2026-12-10): ccr-13b955ba-qfdvi8 is here for one run only. workflow_dispatch can't start this workflow
+    # until the file is on main, and B-17 needs a first arm64 run. The next commit removes it.
+    branches: [main, ccr-13b955ba-qfdvi8]
     paths:
       - "doryn/**"
       - "CLAUDE.md"
@@ -80,7 +82,8 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Gates 0-6 took about 6 minutes on a 4-core x64 container; arm64 had never run, so leave room.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: doryn
@@ -98,9 +101,12 @@ jobs:
         run: |
           dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll bench --preset tiny --tokens 16 --repeats 3 --out bench-${{ matrix.os }}.json > /dev/null
       - uses: actions/upload-artifact@v4
+        # The bench is informational: a storage problem must not turn a green gates job red.
+        continue-on-error: true
         with:
           name: bench-${{ matrix.os }}
           path: doryn/bench-${{ matrix.os }}.json
+          retention-days: 14
 
   self-test:
     # Gate 7: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
@@ -108,7 +114,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: "Gate 7: planted-bug self-test"
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Gate 7 took 2,207 s (37 minutes) on a 4-core x64 container on 2026-12-10.
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: doryn
@@ -130,7 +137,8 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     name: "Runtime variants"
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Five configurations of gates 1-6's tests, one a Debug build; not timed since T3-T4 added the training tests.
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: doryn
