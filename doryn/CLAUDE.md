@@ -8,8 +8,8 @@ DORYN ("son of DORA") is a **separate project** in this repo: a stateless, offli
    iterated T times → coda) with continuous thought: at `<|bot|>` the core's hidden state is fed back without passing
    through the vocabulary, until a halting head (p_halt = σ(w·h + b)), convergence (‖h_t − h_{t−1}‖₂) or the step cap
    stops it. `--trace-latent` shows the Logit Lens and p_halt per step. **The shipped weights are synthetic and
-   untrained**: B-11 (training) is pre-registered in `PATHWAY.md`; steps T1, T2a's data and baseline, T3's gradients
-   and T4's trainer exist. The mechanics are real and gated; the text is noise.
+   untrained**: B-11 (training) is pre-registered in `PATHWAY.md`; steps T1, T2a's data and baseline, T3's gradients,
+   T4's trainer and T2b's matrix tooling exist. The mechanics are real and gated; the text is noise.
 2. **Neuro-symbolic automation.** Tier 1: a deterministic router (commands, raw JSON calls, phrase triggers of active
    workflows, exact decimal arithmetic), p99 well under 1 ms. Tier 2: the model in plan mode emits a grammar-masked
    JSON ActionPlan. Tier 3: a successful ad-hoc chain becomes a draft workflow. Workflows are JSON DAGs of 20
@@ -42,9 +42,12 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              DataSources, DataGenerator (SplitMix64, symbolic teacher), DataManifest, TemplateRetrieval (B0),
              PlanScorer (PATHWAY §8) (T2a); ParameterLayout, TrainingSequence, Backward, ModelGradient, GradientBatch
              (T3: reverse mode, per-sample buffers summed in sample order); TrainingPlan (+BatchSampler), Trainer,
-             WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4)
+             WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a run
+             directory that resumes), Matrix (export schedule, HaltingGuard, Selection, Adoption, ThoughtStats) (T2b)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
-tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon)
+tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
+                         TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam)
+tools/t2b.sh             T2b's driver (PATHWAY §12): train and score 3 arms × 3 seeds in runs/t2b/, select, the one exam
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
 workflows/draft/         six example workflows (the tests load them; keep their dry runs green and their examples apart)
@@ -99,7 +102,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   has started. `AdamOptimizer` refuses a higher learning rate, and so a schedule with warmup: keep it that way. Its
   bias corrections are running products, not `Pow`. The trainer (T3, T4) must sum per-sample gradients in sample
   order, so that a seed gives one weights hash on any machine and thread count. `OverlapAudit` compares grams as
-  strings, never by hash alone.
+  strings, never by hash alone. Only `doryn exam` reads the test split: through a sealed, complete `selection.json`
+  whose files keep their SHA-256, and once (its `report.json` ends it). Don't add another reader, and don't run
+  anything heavy beside the exam: it times §8's throughput.
 
 ## Mined rules (from `DORYN_MINING_REPORT.md`)
 
@@ -175,7 +180,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 128 planted bugs (about 45 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 140 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (not re-timed since T3-T4)
 dotnet build Doryn.sln -c Release

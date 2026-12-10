@@ -2,21 +2,9 @@ using Doryn.Model;
 
 namespace Doryn.Training;
 
-/// <summary>One example decoded twice: with the JSON grammar mask, as shipped, and without it.</summary>
-/// <param name="Masked">The masked decode, scored by §8.</param>
-/// <param name="Unmasked">The unmasked decode, scored by §8: its schema validity is the model's own calibration.</param>
-/// <param name="MaskedText">The masked decode's JSON text.</param>
-/// <param name="UnmaskedText">The unmasked decode's text (the part after &lt;|plan|&gt;).</param>
-/// <param name="MaskedTrace">The trace the masked decode wrote (A1), else empty.</param>
-/// <param name="MaskedStop">Why the masked decode stopped.</param>
-/// <param name="UnmaskedStop">Why the unmasked decode stopped.</param>
-/// <param name="Tokens">Tokens the two decodes produced together, for throughput.</param>
-public sealed record DecodedExample(ExampleScore Masked, ExampleScore Unmasked, string MaskedText, string UnmaskedText, string MaskedTrace,
-                                    StopReason MaskedStop, StopReason UnmaskedStop, int Tokens);
-
 /// <summary>
 /// Scores a model the way PATHWAY.md §5 says every §8 score is measured: through <see cref="Generator"/>, greedy, on
-/// the weights it is given (the exported Q8_0 file in T4 and T5). Each example is decoded twice: grammar-masked (the
+/// the weights it is given (the exported Q8_0 file in T4 and T5). An example can be decoded grammar-masked (the
 /// shipped plan mode, whose §8 scores count) and unmasked (any token; the JSON ends at &lt;|eos|&gt;), so the model's
 /// own schema validity can be told apart from the decoder's (§12, 2026-12-10). The mask enforces JSON syntax only, so
 /// masked schema validity is measured too, not assumed to be 1.
@@ -46,32 +34,35 @@ public static class PlanEvaluation
     }
 
     /// <summary>
-    /// Decodes and scores every example. Decoding runs <paramref name="threads"/> requests at once (each request is
-    /// stateless and greedy, so the order changes nothing); scoring then runs in example order.
+    /// Decodes every example, <paramref name="threads"/> requests at once (each request is stateless and greedy, so the
+    /// order changes nothing but <see cref="GenerationResult.ElapsedMs"/>). With one thread the requests run one after
+    /// another, which is how §8's throughput is timed.
     /// </summary>
-    public static IReadOnlyList<DecodedExample> Run(RecurrentModel model, Arm arm, int stage, IReadOnlyList<Example> examples, PlanScorer scorer,
-                                                    int threads, Action<int>? progress = null)
+    public static GenerationResult[] Decode(RecurrentModel model, Arm arm, int stage, IReadOnlyList<Example> examples, bool masked, int threads,
+                                            bool traceLatent = false)
     {
         var generator = new Generator(model);
-        var masked = new GenerationResult[examples.Count];
-        var unmasked = new GenerationResult[examples.Count];
-        int done = 0;
-        Parallel.For(0, examples.Count, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, threads) }, i =>
+        var results = new GenerationResult[examples.Count];
+        if (threads <= 1)
         {
-            masked[i] = generator.Generate(Request(arm, stage, examples[i], masked: true));
-            unmasked[i] = generator.Generate(Request(arm, stage, examples[i], masked: false));
-            int n = Interlocked.Increment(ref done);
-            progress?.Invoke(n);
-        });
-        var results = new DecodedExample[examples.Count];
-        for (int i = 0; i < examples.Count; i++)
-        {
-            var m = masked[i];
-            var u = unmasked[i];
-            results[i] = new DecodedExample(scorer.Score(examples[i], m.Text), scorer.Score(examples[i], u.Text), m.Text, u.Text,
-                                            m.TraceText ?? "", m.Stop, u.Stop,
-                                            m.OutputTokens.Count + u.OutputTokens.Count + (m.TraceTokens?.Count ?? 0) + (u.TraceTokens?.Count ?? 0));
+            for (int i = 0; i < examples.Count; i++) results[i] = generator.Generate(Request(arm, stage, examples[i], masked) with { TraceLatent = traceLatent, TraceTopK = 1 });
+            return results;
         }
+        Parallel.For(0, examples.Count, new ParallelOptions { MaxDegreeOfParallelism = threads },
+                     i => results[i] = generator.Generate(Request(arm, stage, examples[i], masked) with { TraceLatent = traceLatent, TraceTopK = 1 }));
         return results;
     }
+
+    /// <summary>Scores decodes in example order.</summary>
+    public static ExampleScore[] Score(PlanScorer scorer, IReadOnlyList<Example> examples, IReadOnlyList<GenerationResult> results) =>
+        [.. examples.Select((e, i) => scorer.Score(e, results[i].Text))];
+
+    /// <summary>Tokens a request generated: the trace's and the JSON's.</summary>
+    public static int Tokens(GenerationResult r) => r.OutputTokens.Count + (r.TraceTokens?.Count ?? 0);
+
+    /// <summary>
+    /// §8's effective plan throughput of one request: the plan JSON's tokens (bytes) over the wall time from the request to
+    /// its last byte, prompt, thought and trace included. A masked decode stops at the closing brace.
+    /// </summary>
+    public static double Throughput(GenerationResult r) => r.OutputTokens.Count / Math.Max(r.ElapsedMs / 1000.0, 1e-9);
 }

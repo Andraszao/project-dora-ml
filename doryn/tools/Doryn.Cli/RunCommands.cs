@@ -9,179 +9,142 @@ using Doryn.Weights;
 
 namespace Doryn.Cli;
 
-/// <summary>B-11's training and scoring commands (PATHWAY.md §5–§8): <c>train</c> and <c>eval</c>.</summary>
+/// <summary>B-11's training and scoring commands (PATHWAY.md §5–§8): <c>train</c> and <c>eval</c>; T2b's <c>select</c> and <c>exam</c> are in <see cref="MatrixCommands"/>.</summary>
 public static class RunCommands
 {
     /// <summary>
-    /// <c>train</c>: one arm and seed on the training split. Every <c>--eval-every</c> steps (and at the end) it
-    /// writes a checkpoint and measures the F32 loss on a fixed sample of the validation split; <c>--minutes</c> stops
-    /// it early (training time only). At the end it exports the raw and averaged weights as Q8_0 <c>.dwt</c> files and
-    /// writes <c>summary.json</c>: the loss curve, the median step time t and the N = ⌊14400 / t⌋ it would give (§5).
+    /// <c>train</c>: one arm and seed on the training split, in <c>--out DIR</c> (<see cref="TrainingRun"/>). When the
+    /// directory holds a checkpoint the run resumes from it, so a run stopped by a restart is continued by running the
+    /// same command again; a checkpoint of other settings is refused. The raw and averaged weights are exported as Q8_0
+    /// <c>.dwt</c> files every N/10 steps, where the F32 validation loss is measured on a fixed sample; the state is saved
+    /// every <c>--save-every</c> steps. <c>--minutes</c> and <c>--for</c> stop this invocation early (training time, steps).
     /// </summary>
     public static int Train(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "resume");
+        args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "exports",
+                    "save-every", "for");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2"));
+        if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
-        int evalEvery = args.Int("eval-every", 0, 0, 1_000_000);
-        int evalSample = args.Int("eval-sample", 256, 1, 100_000);
-        double minutes = args.Float("minutes", 0, 0, 1e6f);
         var (_, data, manifest) = TrainingCommands.PinnedData(dir);
-        Directory.CreateDirectory(outDir);
-        string checkpointPath = Path.Combine(outDir, "checkpoint.bin");
-
-        Trainer trainer;
-        if (args.Option("resume") is { } resume)
+        var options = new TrainerOptions
         {
-            trainer = TrainingCheckpoint.Read(resume, data.Train, threads);
-            if (trainer.Options.Arm != arm) throw new UsageException($"the checkpoint is arm {trainer.Options.Arm}, not {arm}");
-            if (trainer.Options.Manifest != DataManifest.ShortHash(manifest)) throw new UsageException("the checkpoint was trained on other data");
-        }
-        else
-        {
-            var config = ModelConfig.Preset(args.Option("config", "small")) with { WeightType = WeightDType.F32 };
-            trainer = new Trainer(config, new TrainerOptions
-            {
-                Arm = arm,
-                Seed = args.ULong("seed", 2026),
-                Steps = args.Int("steps", 2000, 1, 10_000_000),
-                Threads = threads,
-                Manifest = DataManifest.ShortHash(manifest),
-            }, data.Train);
-        }
-
-        var sample = ValidationSample(data.Validation, evalSample);
-        var curve = new JsonArray();
-        var steps = new JsonArray();
-        var times = new List<double>();
-        double trained = 0;
-        long tokens = 0;
-        void Checkpoint()
-        {
-            int stage = TrainingPlan.Stage(arm, Math.Max(0, trainer.Step - 1), trainer.Options.Steps);
-            var batch = new GradientBatch(trainer.Model, threads, trainer.Options.HaltLambda);
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var loss = batch.Evaluate([.. sample.Select(e => TrainingPlan.Sequence(arm, stage, e))]);
-            var point = new JsonObject
-            {
-                ["step"] = trainer.Step,
-                ["train_seconds"] = Round(trained),
-                ["validation_token_loss"] = Round(loss.TokenLoss, 5),
-                ["validation_halt_loss"] = Round(loss.HaltLoss, 5),
-                ["validation_token_accuracy"] = Round((double)loss.CorrectTokens / Math.Max(1, loss.ScoredTokens), 5),
-                ["eval_seconds"] = Round(clock.Elapsed.TotalSeconds),
-            };
-            curve.Add(point);
-            TrainingCheckpoint.Write(trainer, checkpointPath);
-            WriteJson(Path.Combine(outDir, "steps.json"), steps);
-            o.WriteLine($"step {trainer.Step}: validation loss {loss.TokenLoss:F4}, token accuracy {point["validation_token_accuracy"]}, {trained:F0} s trained");
-        }
-
-        if (trainer.Step == 0) Checkpoint();
-        while (!trainer.Finished && (minutes == 0 || trained < minutes * 60))
-        {
-            var r = trainer.TrainStep();
-            trained += r.Seconds;
-            tokens += r.Tokens;
-            times.Add(r.Seconds);
-            steps.Add(new JsonObject
-            {
-                ["step"] = r.Step, ["stage"] = r.Stage, ["lr"] = r.LearningRate, ["token_loss"] = Round(r.Loss.TokenLoss, 5),
-                ["halt_loss"] = Round(r.Loss.HaltLoss, 5), ["halt_positives"] = r.Loss.HaltPositives, ["halt_targets"] = r.Loss.HaltTargets,
-                ["grad_norm"] = Round(r.GradientNorm, 4), ["seconds"] = Round(r.Seconds, 3), ["tokens"] = r.Tokens,
-            });
-            if (evalEvery > 0 && trainer.Step % evalEvery == 0) Checkpoint();
-        }
-        if (evalEvery == 0 || trainer.Step % evalEvery != 0) Checkpoint();
-
-        foreach (bool averaged in new[] { false, true })
-        {
-            var model = averaged ? trainer.AveragedModel() : trainer.Model;
-            var weights = model.ToWeights(WeightDType.Q8_0, trainer.Provenance(averaged), trained: true);
-            WeightFileWriter.Write(weights, Path.Combine(outDir, averaged ? "avg.dwt" : "raw.dwt"));
-        }
-        double median = Median(times);
-        var summary = new JsonObject
-        {
-            ["arm"] = arm.ToString(),
-            ["seed"] = trainer.Options.Seed,
-            ["planned_steps"] = trainer.Options.Steps,
-            ["steps_taken"] = trainer.Step,
-            ["threads"] = threads,
-            ["batch"] = trainer.Options.BatchSize,
-            ["data_manifest"] = trainer.Options.Manifest,
-            ["parameters"] = trainer.Model.Layout.Count,
-            ["weights_sha256"] = Trainer.Hash(trainer.Model.Parameters),
-            ["train_seconds"] = Round(trained),
-            ["median_step_seconds"] = Round(median, 3),
-            ["tokens_per_second"] = Round(tokens / Math.Max(trained, 1e-9), 1),
-            ["n_for_4_hours"] = median > 0 ? (long)Math.Floor(14400 / median) : null,
-            ["validation_sample"] = sample.Count,
-            ["curve"] = curve,
+            Arm = arm,
+            Seed = args.ULong("seed", 2026),
+            Steps = args.Int("steps", 0, 1, 10_000_000),
+            Threads = threads,
+            Manifest = DataManifest.ShortHash(manifest),
         };
-        WriteJson(Path.Combine(outDir, "summary.json"), summary);
+        var config = ModelConfig.Preset(args.Option("config", "small"));
+        TrainingRun run;
+        try { run = TrainingRun.Open(outDir, config, options, data.Train); }
+        catch (InvalidDataException e) { throw new DataException(e.Message); }
+        if (run.Trainer.Step > 0) o.WriteLine($"resuming {outDir} at step {run.Trainer.Step} of {options.Steps}");
+        var sample = ValidationSample(data.Validation, args.Int("eval-sample", 256, 1, 100_000));
+        run.Run(sample,
+                exports: args.Int("exports", CheckpointSchedule.Exports, 1, 1000),
+                saveEvery: args.Int("save-every", 10, 1, 1_000_000),
+                evalEvery: args.Int("eval-every", 0, 0, 1_000_000),
+                maxSteps: args.Int("for", int.MaxValue, 1, int.MaxValue),
+                maxSeconds: args.Float("minutes", 0, 0, 1e6f) * 60.0,
+                log: o);
+        var summary = run.Summary(sample.Count);
+        summary.Remove("curve");
         Cli.WriteJson(o, summary);
         return 0;
     }
 
     /// <summary>
-    /// <c>eval</c>: decodes a split (never test) with a <c>.dwt</c> through <see cref="Generator"/>, masked and unmasked
-    /// (<see cref="PlanEvaluation"/>), and scores both by §8's rules.
+    /// <c>eval</c>: decodes a split (never test) with a <c>.dwt</c> through <see cref="Generator"/> and scores it by §8's
+    /// rules: masked (with §10's thought report), and with <c>--decode both</c> unmasked too. <c>--halting off</c>
+    /// decodes the same file with the halting head disabled (<see cref="HaltingGuard"/>, §7).
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out");
+        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2"));
         int stage = args.Int("stage", arm == Arm.A2 ? 3 : 0, 0, 3);
         if (arm != Arm.A2 && stage != 0) throw new UsageException("--stage is A2's");
+        bool both = args.Option("decode", "both") switch
+        {
+            "both" => true,
+            "masked" => false,
+            var d => throw new UsageException($"--decode takes masked or both, not '{d}'"),
+        };
+        bool haltingOff = ParseHalting(args.Option("halting", "on"));
         var split = TrainingCommands.HeldSplit(args);
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         var (sources, data, manifest) = TrainingCommands.PinnedData(dir);
         var examples = data.Of(split);
         if (args.Has("limit")) examples = ValidationSample(examples, args.Int("limit", examples.Count, 1, examples.Count));
         using var file = WeightFile.OpenMapped(path);
-        var model = new RecurrentModel(file.Weights);
+        var weights = haltingOff ? HaltingGuard.Disable(file.Weights) : file.Weights;
+        var model = new RecurrentModel(weights);
+        var scorer = new PlanScorer(sources);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var decoded = PlanEvaluation.Run(model, arm, stage, examples, new PlanScorer(sources), threads);
+        var masked = PlanEvaluation.Decode(model, arm, stage, examples, masked: true, threads, traceLatent: true);
+        double maskedSeconds = clock.Elapsed.TotalSeconds;
+        var unmasked = both ? PlanEvaluation.Decode(model, arm, stage, examples, masked: false, threads) : null;
         double seconds = clock.Elapsed.TotalSeconds;
-        int produced = decoded.Sum(d => d.Tokens);
+        var maskedSide = Side(PlanEvaluation.Score(scorer, examples, masked), masked);
+        maskedSide["thought"] = ThoughtStats.Report(masked, weights.Config);
         var report = new JsonObject
         {
             ["arm"] = arm.ToString(),
             ["stage"] = stage,
             ["split"] = SplitNames.Of(split),
+            ["halting"] = haltingOff ? "off" : "on",
             ["weights"] = Path.GetFileName(path),
-            ["provenance"] = file.Weights.Provenance,
+            ["weights_sha256"] = Sha256(path),
+            ["provenance"] = weights.Provenance,
             ["data_manifest"] = DataManifest.ShortHash(manifest),
-            ["examples"] = decoded.Count,
+            ["examples"] = examples.Count,
             ["threads"] = threads,
             ["seconds"] = Round(seconds),
-            ["generated_tokens_per_second"] = Round(produced / Math.Max(seconds, 1e-9), 1),
-            ["masked"] = Side(decoded.Select(d => d.Masked).ToList(), decoded.Select(d => d.MaskedStop), decoded.Select(d => d.MaskedText)),
-            ["unmasked"] = Side(decoded.Select(d => d.Unmasked).ToList(), decoded.Select(d => d.UnmaskedStop), decoded.Select(d => d.UnmaskedText)),
-            ["samples"] = new JsonArray([.. decoded.Take(8).Select(d => (JsonNode)new JsonObject
+            ["masked_seconds"] = Round(maskedSeconds),
+            ["generated_tokens_per_second"] = Round(masked.Sum(PlanEvaluation.Tokens) / Math.Max(maskedSeconds, 1e-9), 1),
+            ["masked"] = maskedSide,
+            ["unmasked"] = unmasked is null ? null : Side(PlanEvaluation.Score(scorer, examples, unmasked), unmasked),
+            ["samples"] = new JsonArray([.. examples.Take(8).Select((e, i) => (JsonNode)new JsonObject
             {
-                ["id"] = d.Masked.Id, ["trace"] = d.MaskedTrace, ["masked"] = d.MaskedText, ["unmasked"] = d.UnmaskedText,
+                ["id"] = e.Id, ["trace"] = masked[i].TraceText ?? "", ["masked"] = masked[i].Text, ["unmasked"] = unmasked?[i].Text,
             })]),
         };
         if (args.Option("out") is { } outPath) WriteJson(outPath, report);
         Cli.WriteJson(o, report);
         return 0;
+    }
 
-        // JSON validity: the text parses as JSON at all (any value), before the schema is asked (PATHWAY §12).
-        static JsonObject Side(IReadOnlyList<ExampleScore> scores, IEnumerable<StopReason> stops, IEnumerable<string> texts)
-        {
-            var side = PlanScorer.Report(scores);
-            var parses = texts.Select(ParsesAsJson).ToList();
-            side["json_validity"] = new Share(parses.Count(x => x), parses.Count).ToJson();
-            side["stops"] = new JsonObject([.. stops.GroupBy(s => s).OrderBy(g => g.Key)
-                .Select(g => KeyValuePair.Create(g.Key.ToString(), (JsonNode?)g.Count()))]);
-            return side;
-        }
+    /// <summary>
+    /// One decode's §8 report, plus JSON validity (the text parses by the engine's parser, any value, before the schema
+    /// is asked: PATHWAY §12) and why each decode stopped.
+    /// </summary>
+    internal static JsonObject Side(IReadOnlyList<ExampleScore> scores, IReadOnlyList<GenerationResult> results)
+    {
+        var side = PlanScorer.Report(scores);
+        var parses = results.Select(r => ParsesAsJson(r.Text)).ToList();
+        side["json_validity"] = new Share(parses.Count(x => x), parses.Count).ToJson();
+        side["stops"] = new JsonObject([.. results.GroupBy(r => r.Stop).OrderBy(g => g.Key)
+            .Select(g => KeyValuePair.Create(g.Key.ToString(), (JsonNode?)g.Count()))]);
+        return side;
+    }
+
+    internal static bool ParseHalting(string value) => value switch
+    {
+        "on" => false,
+        "off" => true,
+        _ => throw new UsageException($"--halting takes on or off, not '{value}'"),
+    };
+
+    /// <summary>SHA-256 of a file's bytes, lower-case hex.</summary>
+    internal static string Sha256(string path)
+    {
+        using var stream = File.OpenRead(path);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)).ToLowerInvariant();
     }
 
     private static bool ParsesAsJson(string text)
@@ -190,7 +153,7 @@ public static class RunCommands
         catch (System.Text.Json.JsonException) { return false; }
     }
 
-    private static Arm ParseArm(string name) => name switch
+    internal static Arm ParseArm(string name) => name switch
     {
         "A0" => Arm.A0,
         "A1" => Arm.A1,
@@ -212,7 +175,7 @@ public static class RunCommands
         return [.. order.Take(count).Order().Select(i => examples[i])];
     }
 
-    private static double Median(List<double> values)
+    internal static double Median(IReadOnlyList<double> values)
     {
         if (values.Count == 0) return 0;
         var sorted = values.Order().ToList();
@@ -220,7 +183,7 @@ public static class RunCommands
         return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
     }
 
-    private static double Round(double value, int digits = 2) => Math.Round(value, digits, MidpointRounding.AwayFromZero);
+    internal static double Round(double value, int digits = 2) => Math.Round(value, digits, MidpointRounding.AwayFromZero);
 
-    private static void WriteJson(string path, JsonNode node) => AtomicFile.Write(path, Encoding.UTF8.GetBytes(JsonValues.ToIndented(node) + "\n"));
+    internal static void WriteJson(string path, JsonNode node) => AtomicFile.Write(path, Encoding.UTF8.GetBytes(JsonValues.ToIndented(node) + "\n"));
 }

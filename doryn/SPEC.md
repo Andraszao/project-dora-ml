@@ -78,10 +78,12 @@ doryn/
                                 DataSources, DataGenerator, DataManifest, TemplateRetrieval (B0), PlanScorer;
                                 ParameterLayout (+TrainableModel), TrainingSequence, Backward, ModelGradient,
                                 GradientBatch (T3); TrainingPlan (+BatchSampler), Trainer, WeightAverage,
-                                TrainingCheckpoint, PlanEvaluation (T4)
+                                TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a resumable run directory),
+                                Matrix (export schedule, halting guard, §7 selection, §9 adoption, thought report) (T2b)
 data/                           T2's sources (lexicon, fragments, values, families; MIT) and data_manifest.json;
                                 generated/ (the splits) is regenerated, not committed
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
+  tools/t2b.sh                  T2b's driver: the 3 × 3 matrix, selection and the one test read (PATHWAY §12)
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
     Fixtures/format-1.0.dwt     the pinned weight file of every shipped format minor (§3.5)
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
@@ -516,8 +518,8 @@ can still repeat a key: the generator then returns no document and says why (`Ge
 | 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
 | 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request |
-| 7 | self-test | 128 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
+| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request; T2b: the export schedule and each export's stage, a run directory that resumes after a crash to the same bytes and refuses other settings, the halting guard, §7's ranking, §9's bars, winner, median seed and Q-B, the thought report, and the exam's refusals (no sealed or complete selection, a changed file, a second read) |
+| 7 | self-test | 140 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 
@@ -526,10 +528,13 @@ a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with t
 command, workflow subcommand or option gets a "did you mean" when one is within max(2, length / 3) edits (B-9).
 
 - **Training (B-11, PATHWAY.md).** `doryn data write|check` regenerates or checks the splits and the manifest;
-  `doryn baseline` scores B0; `doryn train --arm A0|A1|A2 --out DIR` trains one arm and seed (checkpoints that resume
-  bit for bit, the validation loss curve, `raw.dwt` and `avg.dwt` in Q8_0, `summary.json` with the median step time);
-  `doryn eval --weights F.dwt --arm …` decodes a split masked and unmasked and scores it. Every one refuses the test
-  split, which T5 reads once.
+  `doryn baseline` scores B0; `doryn train --arm A0|A1|A2 --steps N --out DIR` trains one arm and seed in DIR, resuming
+  from DIR's checkpoint when there is one (bit for bit), exporting the raw and averaged weights in Q8_0 every N/10
+  steps, with the validation loss curve and `summary.json`; `doryn eval --weights F.dwt --arm …` decodes a split masked
+  (and with `--decode both` unmasked), with the thought report, optionally with the halting head off. Every one refuses
+  the test split. T2b: `doryn score --run DIR` scores every export of a run on validation at its stage, `doryn select
+  --runs DIR` applies PATHWAY §7 and seals `selection.json`, and `doryn exam --runs DIR` reads the test split once,
+  only through that sealed selection, and applies §9.
 - **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
   `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
   isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.

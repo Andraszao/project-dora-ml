@@ -387,6 +387,18 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|MaskJson = masked,|MaskJson = true,'
   '6|src/Doryn.Core/Training/PlanScorer.cs|if (json is null) kind = JsonValues.TopLevelStrings(output, "kind")|if (json is null) kind = null; _ = JsonValues.TopLevelStrings(output, "kind")'
   '6|src/Doryn.Core/Training/PlanScorer.cs|        try { return JsonValues.Parse(text); }|        try { return JsonNode.Parse(text); }'
+  '6|src/Doryn.Core/Training/Matrix.cs|TrainingPlan.Stage(arm, Math.Max(0, step - 1), n)|TrainingPlan.Stage(arm, step, n)'
+  '6|src/Doryn.Core/Training/Matrix.cs|return 100L * (correctOff - correctOn) > examples;|return 100L * (correctOff - correctOn) >= examples;'
+  '6|src/Doryn.Core/Training/Matrix.cs|HaltW = new float[w.Config.DModel], HaltB = DisabledBias,|HaltW = new float[w.Config.DModel], HaltB = w.HaltB,'
+  '6|src/Doryn.Core/Training/Matrix.cs|.ThenBy(c => c.Unsafe)|.ThenByDescending(c => c.Unsafe)'
+  '6|src/Doryn.Core/Training/Matrix.cs|10L * r.Correct * bn >= 10L * b0Correct * n + n * bn|10L * r.Correct * bn >= 10L * b0Correct * n'
+  '6|src/Doryn.Core/Training/Matrix.cs|100L * (best - Sum(a)) <= 3L * n)|100L * (best - Sum(a)) <= 30L * n)'
+  '6|src/Doryn.Core/Training/Matrix.cs|return ranked[1].Seed;|return ranked[2].Seed;'
+  '6|src/Doryn.Core/Training/Matrix.cs|g.Count(s => s.PHalt >= config.HaltThreshold)|g.Count(s => s.PHalt > 1f)'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|steps = Keep("steps", s => s < trainer.Step);|steps = Keep("steps", s => true);'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|if (trainer.Options != options)|if (trainer.Options.Arm != options.Arm)'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|if (File.Exists(reportPath)) throw|if (File.Exists(reportPath + ".x")) throw'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["selection_sha256"]!.GetValue<string>() != seal)|["selection_sha256"]!.GetValue<string>() == seal)'
 )
 
 self_test() {

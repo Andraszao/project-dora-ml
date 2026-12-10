@@ -1,0 +1,378 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using Doryn.Cli;
+using Doryn.Model;
+using Doryn.Training;
+using Doryn.Weights;
+using Xunit;
+using CliApp = Doryn.Cli.Cli;
+
+namespace Doryn.Tests;
+
+/// <summary>
+/// T2b's matrix (PATHWAY.md §5–§9, §12): the export schedule and the stage each export is decoded at, a run that
+/// resumes where its last save left it, §7's halting guard and choice, §9's bars, winner and Q-B, and the exam's
+/// refusals (a test split read only through a sealed selection, and once).
+/// </summary>
+[Trait(Bricks.Trait, Bricks.Training)]
+public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
+{
+    private static readonly ModelConfig Tiny = ModelConfig.Tiny with { WeightType = WeightDType.F32 };
+
+    private List<Example> Short(IReadOnlyList<Example> split, int perCategory) =>
+        [.. Enum.GetValues<Category>().SelectMany(c => split
+            .Where(e => e.Category == c && TrainingPlan.Sequence(Arm.A1, 0, e).Length <= 200)
+            .Take(perCategory))];
+
+    private static TrainerOptions Options(Arm arm = Arm.A2, ulong seed = 2026, long steps = 6) =>
+        new() { Arm = arm, Seed = seed, Steps = steps, BatchSize = 4, Threads = 2, Manifest = "0123456789abcdef" };
+
+    [Fact]
+    public void ExportsComeEveryTenthOfTheRunAndDecodeAtTheirLastStepsStage()
+    {
+        long[] steps = CheckpointSchedule.Steps(1339);
+        Assert.Equal([133L, 267, 401, 535, 669, 803, 937, 1071, 1205, 1339], steps);
+        Assert.Equal([0, 0, 0, 0, 1, 1, 2, 2, 3, 3], steps.Select(s => CheckpointSchedule.Stage(Arm.A2, s, 1339)));
+        Assert.Equal([1205L, 1339], steps.Where(s => CheckpointSchedule.Guarded(Arm.A2, s, 1339)));
+        foreach (var arm in new[] { Arm.A0, Arm.A1 })
+        {
+            Assert.All(steps, s => Assert.Equal(0, CheckpointSchedule.Stage(arm, s, 1339)));
+            Assert.DoesNotContain(steps, s => CheckpointSchedule.Guarded(arm, s, 1339));
+        }
+        // The first step of a stage trains that stage, so the export after it decodes it.
+        Assert.Equal(1, CheckpointSchedule.Stage(Arm.A2, 536, 1339));
+        Assert.Equal(0, CheckpointSchedule.Stage(Arm.A2, 535, 1339));
+        Assert.Equal("step-01339-avg", CheckpointSchedule.Name(1339, averaged: true));
+        Assert.Equal([2L, 4, 6], CheckpointSchedule.Steps(6, 3));
+        Assert.Throws<ArgumentOutOfRangeException>(() => CheckpointSchedule.Steps(5));
+    }
+
+    [Fact]
+    public void ARunResumesWhereItsLastSaveLeftItBitForBit()
+    {
+        var train = Short(f.Data.Train, 4);
+        var sample = Short(f.Data.Validation, 1);
+        string root = Path.Combine(Path.GetTempPath(), "doryn-run-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string whole = Path.Combine(root, "whole"), cut = Path.Combine(root, "cut");
+            TrainingRun.Open(whole, Tiny, Options(), train).Run(sample, exports: 3, saveEvery: 4);
+
+            TrainingRun.Open(cut, Tiny, Options(), train).Run(sample, exports: 3, saveEvery: 4, maxSteps: 3);
+            byte[] atThree = File.ReadAllBytes(Path.Combine(cut, TrainingRun.CheckpointFile));
+            var second = TrainingRun.Open(cut, Tiny, Options(), train);
+            Assert.Equal(3, second.Trainer.Step);
+            second.Run(sample, exports: 3, saveEvery: 4, maxSteps: 2);
+            // A crash after the step-5 log but before its checkpoint: the log ran ahead, and is cut back on resume.
+            File.WriteAllBytes(Path.Combine(cut, TrainingRun.CheckpointFile), atThree);
+            var third = TrainingRun.Open(cut, Tiny, Options(), train);
+            Assert.Equal(3, third.Trainer.Step);
+            third.Run(sample, exports: 3, saveEvery: 4);
+
+            Assert.Equal(File.ReadAllBytes(Path.Combine(whole, TrainingRun.CheckpointFile)), File.ReadAllBytes(Path.Combine(cut, TrainingRun.CheckpointFile)));
+            foreach (long step in new long[] { 2, 4, 6 })
+                foreach (bool averaged in new[] { false, true })
+                {
+                    string name = CheckpointSchedule.Name(step, averaged) + ".dwt";
+                    Assert.Equal(File.ReadAllBytes(Path.Combine(whole, name)), File.ReadAllBytes(Path.Combine(cut, name)));
+                }
+            Assert.Equal(6, Directory.GetFiles(cut, "*.dwt").Length);
+
+            JsonObject History(string dir) => (JsonObject)JsonNode.Parse(File.ReadAllText(Path.Combine(dir, TrainingRun.HistoryFile)))!;
+            var a = History(whole);
+            var b = History(cut);
+            Assert.Equal(Enumerable.Range(0, 6), b["steps"]!.AsArray().Select(s => s!["step"]!.GetValue<int>()));
+            Assert.Equal(a["steps"]!.AsArray().Select(s => s!["token_loss"]!.GetValue<double>()),
+                         b["steps"]!.AsArray().Select(s => s!["token_loss"]!.GetValue<double>()));
+            Assert.Equal([0, 2, 4, 6], b["curve"]!.AsArray().Select(p => p!["step"]!.GetValue<int>()));
+            Assert.Equal(a["curve"]!.AsArray().Select(p => p!["validation_token_loss"]!.GetValue<double>()),
+                         b["curve"]!.AsArray().Select(p => p!["validation_token_loss"]!.GetValue<double>()));
+            Assert.Equal([3, 3], b["resumes"]!.AsArray().Select(r => r!["step"]!.GetValue<int>()));
+
+            // A finished run reopens without resuming anything, and a checkpoint of other settings is refused.
+            var done = TrainingRun.Open(cut, Tiny, Options(), train);
+            Assert.True(done.Trainer.Finished);
+            Assert.Equal([3L, 3], done.Resumes);
+            var summary = done.Summary(sample.Count);
+            Assert.True(summary["finished"]!.GetValue<bool>());
+            Assert.Equal(6, summary["steps_logged"]!.GetValue<int>());
+            Assert.Throws<InvalidDataException>(() => TrainingRun.Open(cut, Tiny, Options(seed: 2027), train));
+            Assert.Throws<InvalidDataException>(() => TrainingRun.Open(cut, Tiny, Options(steps: 7), train));
+            Assert.Throws<InvalidDataException>(() => TrainingRun.Open(cut, Tiny with { FfnDim = 128 }, Options(), train));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheHaltingGuardDisablesTheHeadAndNothingElse()
+    {
+        var weights = ModelWeights.Synthetic(ModelConfig.Tiny, 7);
+        var off = HaltingGuard.Disable(weights);
+        Assert.All(off.HaltW.ToArray(), w => Assert.Equal(0f, w));
+        Assert.Equal(-30f, off.HaltB);
+        Assert.Equal(weights.Provenance + " nohalt", off.Provenance);
+        using var a = WeightFile.FromBytes(WeightFileWriter.Serialize(weights));
+        using var b = WeightFile.FromBytes(WeightFileWriter.Serialize(off));
+        var keep = ModelWeights.Specs(weights.Config).Where(s => !s.Name.StartsWith("halt.", StringComparison.Ordinal)).Select(s => s.Name).ToHashSet();
+        var left = a.Weights.Tensors().Where(t => keep.Contains(t.Spec.Name)).ToList();
+        var right = b.Weights.Tensors().Where(t => keep.Contains(t.Spec.Name)).ToList();
+        Assert.Equal(left.Count, right.Count);
+        for (int i = 0; i < left.Count; i++)
+        {
+            Assert.Equal(left[i].Payload.F32.ToArray(), right[i].Payload.F32.ToArray());
+            Assert.Equal(left[i].Payload.Quants.ToArray(), right[i].Payload.Quants.ToArray());
+            Assert.Equal(left[i].Payload.Scales.ToArray(), right[i].Payload.Scales.ToArray());
+        }
+
+        // With τ_p low enough that the synthetic head fires, the disabled head never does.
+        var request = new GenerationRequest
+        {
+            Prompt = "count the words", Mode = GenerationMode.Plan, MaxNewTokens = 8, MaxThoughtSteps = 6, MinThoughtSteps = 1, HaltThreshold = 1e-6f,
+        };
+        Assert.Equal(HaltReason.HaltHead, new Generator(new RecurrentModel(weights)).Generate(request).Thoughts[0].Reason);
+        var r = new Generator(new RecurrentModel(off)).Generate(request);
+        Assert.NotEqual(HaltReason.HaltHead, r.Thoughts[0].Reason);
+        Assert.True(r.Thoughts[0].PHalt < 1e-12f);
+
+        // "More than 1.0 point": exactly one point doesn't disable the head.
+        Assert.False(HaltingGuard.Costs(500, 510, 1000));
+        Assert.True(HaltingGuard.Costs(500, 511, 1000));
+        Assert.False(HaltingGuard.Costs(500, 300, 1000));
+    }
+
+    [Fact]
+    public void TheThoughtReportCountsIterationsReasonsAndEveryLatentStep()
+    {
+        // A head that always fires (b = +30) stops every thought at its first iteration; with the head test off, all three run.
+        var eager = new RecurrentModel(ModelWeights.Synthetic(ModelConfig.Tiny, 5, (name, v) => { if (name == "halt.b") v[0] = 30f; }));
+        var prompts = new[] { "count the words", "uppercase this", "what is 2 + 2" };
+        var request = new GenerationRequest { Prompt = "", Mode = GenerationMode.Plan, MaxNewTokens = 4, MaxThoughtSteps = 6, MinThoughtSteps = 1, TraceLatent = true };
+        var halted = prompts.Select(p => new Generator(eager).Generate(request with { Prompt = p })).ToList();
+        var report = ThoughtStats.Report(halted, eager.Config);
+        Assert.Equal(3, report["thoughts"]!.GetValue<int>());
+        Assert.Equal(3, report["iterations"]!["1"]!.GetValue<int>());
+        Assert.Equal(3, report["reasons"]!["HaltHead"]!.GetValue<int>());
+        var first = report["by_iteration"]!.AsArray().Single()!;
+        Assert.Equal(3, first["n"]!.GetValue<int>());
+        Assert.Equal(3, first["p_halt_at_least_threshold"]!.GetValue<int>());
+
+        var fixedSteps = prompts.Select(p => new Generator(eager).Generate(request with { Prompt = p, MaxThoughtSteps = 3, MinThoughtSteps = 3, HaltThreshold = float.PositiveInfinity })).ToList();
+        report = ThoughtStats.Report(fixedSteps, eager.Config);
+        Assert.Equal(3.0, report["mean_iterations"]!.GetValue<double>());
+        Assert.Equal(3, report["reasons"]!["MaxSteps"]!.GetValue<int>());
+        Assert.Equal([1, 2, 3], report["by_iteration"]!.AsArray().Select(i => i!["iteration"]!.GetValue<int>()));
+        var deltas = fixedSteps.SelectMany(r => r.Trace!).Where(t => t.Step == 2).Select(t => t.Delta).Order().ToList();
+        Assert.Equal(deltas[1], report["by_iteration"]![1]!["delta"]!["p50"]!.GetValue<float>());
+        Assert.Equal(deltas[^1], report["by_iteration"]![1]!["delta"]!["max"]!.GetValue<float>());
+        Assert.Null(ThoughtStats.Report(halted.Select(r => r with { Trace = null }).ToList(), eager.Config)["by_iteration"]);
+    }
+
+    [Fact]
+    public void SelectionTakesTheBestThenTheSaferTheEarlierAndTheRaw()
+    {
+        CandidateScore C(long step, bool avg, int correct, int unsafeAct, bool off = false) => new(step, avg, off, correct, 1000, unsafeAct, 400);
+        Assert.Equal(C(30, false, 600, 9), Selection.Choose([C(10, false, 590, 0), C(30, false, 600, 9), C(20, true, 599, 0)]));
+        Assert.Equal(C(20, true, 600, 3), Selection.Choose([C(10, false, 600, 4), C(20, true, 600, 3)]));
+        Assert.Equal(C(10, true, 600, 3), Selection.Choose([C(20, false, 600, 3), C(10, true, 600, 3)]));
+        Assert.Equal(C(10, false, 600, 3), Selection.Choose([C(10, true, 600, 3), C(10, false, 600, 3)]));
+        Assert.Throws<ArgumentException>(() => Selection.Choose([C(10, false, 1, 0), new CandidateScore(20, false, false, 1, 999, 0, 400)]));
+        Assert.Throws<ArgumentException>(() => Selection.Choose([C(10, false, 1, 0), C(10, false, 2, 0)]));
+
+        // The guard: the head ships unless it costs more than a point; then the export is scored head off.
+        Assert.Equal(C(10, false, 600, 3), Selection.Guarded(C(10, false, 600, 3), C(10, false, 610, 0, off: true)));
+        Assert.Equal(C(10, false, 611, 0, off: true), Selection.Guarded(C(10, false, 600, 3), C(10, false, 611, 0, off: true)));
+        Assert.Equal(C(10, false, 600, 3), Selection.Guarded(C(10, false, 600, 3), null));
+        Assert.Throws<ArgumentException>(() => Selection.Guarded(C(10, false, 600, 3), C(20, false, 611, 0, off: true)));
+    }
+
+    private static SeedResult R(Arm arm, ulong seed, int correct, int validity = 1000, int unsafeAct = 0, double throughput = 400,
+                                int matched = 900, int tokens = 100) =>
+        new(arm, seed, correct, 1000, 1000, 1000, matched, unsafeAct, 300, validity, throughput, [tokens, tokens + 1]);
+
+    [Fact]
+    public void EveryBarHoldsAtItsBoundaryAndFailsJustPastIt()
+    {
+        Assert.True(Adoption.Check(R(Arm.A0, 1, 800), 700, 1000).All);
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 799), 600, 1000).Accuracy);                 // under 0.80
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 800), 701, 1000).Accuracy);                 // under B0 + 0.10
+        Assert.True(Adoption.Check(R(Arm.A0, 1, 900), 400, 500).Accuracy);                   // B0 over another count: 0.8 + 0.1 = 0.9
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 902), 402, 500).Accuracy);                  // 0.804 + 0.1 > 0.902
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 900, matched: 899), 0, 1000).StepF1);       // 2 · 899 / 2000 < 0.90
+        Assert.True(Adoption.Check(R(Arm.A0, 1, 900, unsafeAct: 6), 0, 1000).Unsafe);        // 6 / 300 = 0.02
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 900, unsafeAct: 7), 0, 1000).Unsafe);
+        Assert.True(Adoption.Check(R(Arm.A0, 1, 900, validity: 990), 0, 1000).Validity);
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 900, validity: 989), 0, 1000).Validity);
+        Assert.True(Adoption.Check(R(Arm.A0, 1, 900, throughput: 300), 0, 1000).Throughput);
+        Assert.False(Adoption.Check(R(Arm.A0, 1, 900, throughput: 299.9), 0, 1000).Throughput);
+    }
+
+    [Fact]
+    public void TheWinnerShipsItsMedianSeedAndQBReadsEverySeed()
+    {
+        List<SeedResult> Matrix(int[] a0, int[] a1, int[] a2, int a1Tokens = 100, int a2Tokens = 100, double a2Throughput = 400) =>
+        [
+            .. a0.Select((c, i) => R(Arm.A0, 2026 + (ulong)i, c)),
+            .. a1.Select((c, i) => R(Arm.A1, 2026 + (ulong)i, c, tokens: a1Tokens)),
+            .. a2.Select((c, i) => R(Arm.A2, 2026 + (ulong)i, c, tokens: a2Tokens, throughput: a2Throughput)),
+        ];
+
+        // Only A1 qualifies (A0 is under 0.80): A1 wins, and its median seed (885 of 850, 885, 900) ships.
+        var v = Adoption.Decide(Matrix([690, 700, 710], [850, 885, 900], [700, 700, 700]), 500, 1000);
+        Assert.Equal([Arm.A1], v.Qualifying);
+        Assert.Equal(Arm.A1, v.Winner);
+        Assert.Equal(2027UL, v.ShippedSeed);
+        Assert.Equal("hurt", v.LatentVsTrace);
+        Assert.Equal("unresolved", v.LatentVsDirect);           // differences of +10, 0 and −10
+
+        // Within 0.01 of the best mean, the fewer tokens per request win; beyond it, accuracy does.
+        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [895, 895, 895], a1Tokens: 120, a2Tokens: 90), 500, 1000);
+        Assert.Equal(Arm.A2, v.Winner);
+        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [889, 889, 889], a1Tokens: 120, a2Tokens: 90), 500, 1000);
+        Assert.Equal(Arm.A1, v.Winner);
+        Assert.Equal("helped", v.LatentVsDirect);
+
+        // A seed that misses one bar keeps its arm out; nothing qualifies, nothing ships.
+        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [950, 950, 950], a2Throughput: 299), 850, 1000);
+        Assert.Empty(v.Qualifying);
+        Assert.Null(v.Winner);
+        Assert.Null(v.ShippedSeed);
+        Assert.Equal("helped", v.LatentVsTrace);
+
+        // Q-B: every seed positive and a mean above 0.02; a mean of exactly 0.02 is not enough.
+        Assert.Equal("unresolved", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 520]), Arm.A1));
+        Assert.Equal("helped", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 521]), Arm.A1));
+        Assert.Equal("unresolved", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [499, 600, 600]), Arm.A1));
+        Assert.Throws<ArgumentException>(() => Adoption.Decide(Matrix([1, 1], [1, 1, 1], [1, 1, 1]), 0, 1000));
+    }
+
+    [Fact]
+    public void TheExamReportsEveryModelAndAppliesSection9()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "doryn-exam-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string path = Path.Combine(root, "tiny.dwt");
+            WeightFileWriter.Write(ModelWeights.Synthetic(ModelConfig.Tiny, 3), path);
+            var examples = Short(f.Data.Validation, 1);
+            var chosen = new JsonObject { ["arm"] = "A0", ["seed"] = 2026 };
+            var one = MatrixCommands.ExamModel(new PlanScorer(f.Sources), examples, path, Arm.A0, 0, "seal", 2, chosen);
+            Assert.Equal(examples.Count, one["counts"]!["examples"]!.GetValue<int>());
+            Assert.Equal(examples.Count, one["tokens_per_request"]!["all"]!.AsArray().Count);
+            Assert.True(one["throughput"]!["median"]!.GetValue<double>() > 0);
+            Assert.Equal(examples.Count, one["masked"]!["thought"]!["thoughts"]!.GetValue<int>());
+            Assert.NotNull(one["unmasked"]);
+
+            // Nine documents with crafted counts: A2 meets every bar on every seed, its median seed ships.
+            var exams = new List<JsonObject>();
+            foreach (var arm in Enum.GetValues<Arm>())
+                foreach (ulong seed in TrainingPlan.Seeds)
+                {
+                    var m = one.DeepClone().AsObject();
+                    m["chosen"] = new JsonObject { ["arm"] = arm.ToString(), ["seed"] = seed };
+                    int correct = arm == Arm.A2 ? 3 : 1;
+                    m["counts"] = new JsonObject
+                    {
+                        ["correct"] = correct, ["examples"] = 3, ["gold_steps"] = 2, ["predicted_steps"] = 2,
+                        ["matched_steps"] = 2, ["unsafe"] = 0, ["unsafe_examples"] = 2, ["valid"] = 3,
+                    };
+                    m["throughput"]!["median"] = 1000.0;
+                    exams.Add(m);
+                }
+            var b0 = examples.Select((e, i) => new ExampleScore(e.Id, e.Category, e.Indirect, false, [], true, "reply", i == 0, 0, 0, 0, false, null)).ToList();
+            var (report, results, verdict) = MatrixCommands.Assemble(exams, b0);
+            Assert.Equal(9, results.Count);
+            Assert.Equal(Arm.A2, verdict.Winner);
+            Assert.Equal("A2", report["adoption"]!["winner"]!.GetValue<string>());
+            Assert.Equal(2027UL, report["adoption"]!["shipped_seed"]!.GetValue<ulong>());
+            Assert.Equal("helped", report["q_b"]!["a2_minus_a1"]!["verdict"]!.GetValue<string>());
+            Assert.Null(report["models"]!["A0-s2026"]!["tokens_per_request"]!["all"]);
+            Assert.Equal(1.0, report["arms"]!["A2"]!["accuracy"]!["mean"]!.GetValue<double>());
+            Assert.Throws<DataException>(() => MatrixCommands.Assemble(exams, b0.Take(2).ToList()));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheTestSplitIsReadOnlyThroughASealedSelectionAndOnce()
+    {
+        string runs = Path.Combine(Path.GetTempPath(), "doryn-seal-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(runs, "chosen"));
+        try
+        {
+            (int Code, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, e.ToString());
+            }
+            void Write(string name, string text) => File.WriteAllBytes(Path.Combine(runs, name), Encoding.UTF8.GetBytes(text));
+
+            var (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("sealed selection", err);
+
+            var chosen = new JsonArray();
+            foreach (var arm in Enum.GetValues<Arm>())
+                foreach (ulong seed in TrainingPlan.Seeds)
+                {
+                    string file = $"chosen/{arm}-s{seed}.dwt";
+                    Write(file, $"{arm}{seed}");
+                    chosen.Add(new JsonObject
+                    {
+                        ["arm"] = arm.ToString(), ["seed"] = seed, ["stage"] = 0, ["file"] = file,
+                        ["sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{arm}{seed}"))).ToLowerInvariant(),
+                    });
+                }
+            string Selection(object? limit, string manifest = "b47d5ff886b5457b") => new JsonObject
+            {
+                ["data_manifest"] = manifest, ["limit"] = limit is null ? null : JsonValue.Create((int)limit), ["chosen"] = chosen.DeepClone(),
+            }.ToJsonString();
+
+            Write("selection.json", Selection(8));
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("whole split", err);
+
+            Write("selection.json", Selection(null));
+            Write("chosen/A1-s2027.dwt", "tampered");
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("A1-s2027.dwt: not the file the selection sealed", err);
+            Write("chosen/A1-s2027.dwt", "A12027");
+
+            // The exam began under another selection: refused before anything is decoded.
+            Directory.CreateDirectory(Path.Combine(runs, "exam"));
+            Write("exam/seal.json", """{"selection_sha256":"0000"}""");
+            (code, err) = Run("exam", "--runs", runs, "--dir", DatasetFixture.Directory);
+            Assert.Equal(1, code);
+            Assert.True(err.Contains("another selection"), err);
+
+            // Once the exam has opened the test split, the selection is sealed; once it has reported, it never runs again.
+            (code, err) = Run("select", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("sealed", err);
+            Write("exam/report.json", "{}");
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("has been read", err);
+
+            (code, err) = Run("eval", "--weights", "x.dwt", "--arm", "A0", "--split", "test");
+            Assert.Equal(2, code);
+            (code, err) = Run("train", "--arm", "A0", "--out", Path.Combine(runs, "t"));
+            Assert.Equal(2, code);
+            Assert.Contains("--steps", err);
+        }
+        finally
+        {
+            Directory.Delete(runs, recursive: true);
+        }
+    }
+}

@@ -35,6 +35,9 @@ public static class TrainingPlan
     /// <summary>d, the weight average's decay.</summary>
     public const float AverageDecay = 0.999f;
 
+    /// <summary>The seeds of every arm (§5): each sets the initialisation and the batch order.</summary>
+    public static readonly IReadOnlyList<ulong> Seeds = [2026UL, 2027UL, 2028UL];
+
     /// <summary>The global gradient norm's clip.</summary>
     public const float ClipNorm = 1f;
 

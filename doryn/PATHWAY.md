@@ -481,3 +481,47 @@ Entries are dated, say what changed and why, and say whether any score had been 
   - A2's stages 1, 2 and 3 start at steps 535, 803 and 1,071;
   - nine runs of 1,339 steps take about 36 hours of training on the reference machine at the canary's pace, and
     checkpoint scoring adds the hours measured above.
+- **2026-12-10, T2b: how the matrix runs, set before any arm trains.** No arm of the matrix had trained; the canary's
+  validation scores had been seen (its entry). These rules fill in what §5, §7, §8 and §10 leave open. `doryn train`,
+  `score`, `select` and `exam` implement them, and `tools/t2b.sh` runs them in order from one build, copied to
+  `runs/t2b/bin/` from the commit that adds this entry.
+  - **Order.** Seeds 2026, 2027 and 2028 in turn, and arms A0, A1 and A2 within each seed. One run at a time uses all
+    4 cores; each run's exports are scored on validation before the next run starts.
+  - **Exports.** After ⌊N·i/10⌋ steps for i = 1 to 10 (133, 267, 401, 535, 669, 803, 937, 1,071, 1,205 and 1,339),
+    the raw and averaged weights are exported as Q8_0 through `AtomicFile`. An export is decoded at the stage of its
+    last step (step − 1), so A2's exports up to 535 decode at stage 0, 669 and 803 at stage 1, 937 and 1,071 at stage 2,
+    and 1,205 and 1,339 at stage 3. A0 and A1 always decode at stage 0.
+  - **Restarts.** A run saves its whole state every 10 steps and at every export. Run again, `doryn train` resumes from
+    the run's checkpoint and refuses one of other settings. Gate 6 checks that a run interrupted twice, once with its
+    log ahead of its checkpoint, ends with the same checkpoint, exports and curve, byte for byte, as an uninterrupted
+    one. The step log keeps the steps up to the checkpoint and records each resume.
+  - **The loss curve** (reported only) is the F32 loss on the fixed 256-example validation sample at step 0 and at
+    each export.
+  - **Validation scores for §7.** Every export is decoded masked (the shipped decode) on all 1,220 validation examples,
+    4 requests at once, with the thought report. Unmasked decodes are for the chosen models only.
+  - **Halting guard.** A2's stage-3 exports are decoded with the head on and with it disabled (w = 0, b = −30, §7).
+    Earlier stages run a fixed number of iterations (the minimum equals the cap), where the head can't act. An export's
+    score for §7 is the one of the configuration the guard would ship: the head stays on unless turning it off gains
+    more than 1.0 point, that is 100 × (correct off − correct on) > n. §7's ranking (accuracy, then unsafe acts, then
+    the earlier step, then raw) is applied to those scores.
+  - **The chosen nine** are written to `runs/t2b/chosen/`, with the head disabled where the guard says so, then
+    decoded again on validation, masked and unmasked (§10). `selection.json` records each choice and each file's
+    SHA-256.
+  - **The test read.** `doryn exam` is the only command that reads the test split. It refuses unless every arm and
+    seed has a choice made on the whole validation split and every chosen file still has its recorded SHA-256. It
+    records the selection's SHA-256 when it starts and refuses another selection after that; once its report exists it
+    refuses to run. It decodes each chosen model on test masked, one request at a time on one thread, which gives §8's
+    scores and throughput; then unmasked on 4 threads (reported only); then B0. A restart continues the same exam
+    from the models already decoded. Nothing else heavy runs on the machine during the exam.
+  - **Throughput** is a request's plan JSON bytes over its wall time from the start of the request to the closing
+    brace (prompt, thought and any trace included); §9 reads the median over test. The machine's pace
+    (`SpeedBudget`) is recorded beside it.
+  - **§9's tie rule.** Arms "within 0.01" are those whose mean test accuracy is within 0.01 of the best qualifying arm's.
+    Tokens per request are the masked decode's trace and JSON tokens; the median is taken over the arm's three seeds'
+    test requests together. Then the higher mean accuracy, then A0, A1, A2. The median seed is the second of three
+    ordered by test accuracy, then by seed.
+  - **The export.** The winner's median seed is copied to `exam/winner.dwt` through `AtomicFile`. If no arm qualifies,
+    the arm §9's ordering ranks first, at its median seed, is copied to `exam/best-not-adopted.dwt`, which does not ship.
+  - **Thought report (§10).** For each decode: iterations per request, halting reasons, and at each iteration the
+    minimum, 10th, 50th and 90th percentiles and maximum of ‖h_t − h_{t−1}‖₂ and of p_halt, with the counts at or under
+    τ_δ and at or over τ_p. The iterations the head saved are A2's stage-3 mean iterations with the head on against off.

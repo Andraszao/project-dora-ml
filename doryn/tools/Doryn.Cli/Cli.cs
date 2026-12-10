@@ -32,11 +32,15 @@ public static class Cli
         training (PATHWAY.md)
           data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
           baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
-          train --arm A0|A1|A2 --out DIR [--seed 2026] [--steps N] [--minutes M] [--eval-every K] [--eval-sample 256]
-                [--threads T] [--config small|tiny] [--resume DIR/checkpoint.bin] [--dir data]
-                                         one arm and seed; checkpoints, the validation loss curve, raw.dwt and avg.dwt
-          eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--limit n] [--threads T] [--out FILE]
-                                         decode masked and unmasked through the generator, scored by PATHWAY section 8
+          train --arm A0|A1|A2 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
+                [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
+                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
+          eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
+                [--limit n] [--threads T] [--out FILE]
+                                         decode through the generator, scored by PATHWAY section 8, with the thought report
+          score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
+          select --runs DIR [--threads T] [--limit n]   section 7: one checkpoint per arm and seed on validation; seals selection.json
+          exam --runs DIR [--threads T]  the test split, read once: the nine chosen models and B0, sections 8 and 9
 
         daemon and benchmarks
           serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
@@ -44,7 +48,7 @@ public static class Cli
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "exam", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -73,6 +77,9 @@ public static class Cli
                 "baseline" => TrainingCommands.Baseline(args, stdout),
                 "train" => RunCommands.Train(args, stdout),
                 "eval" => RunCommands.Eval(args, stdout),
+                "score" => MatrixCommands.Score(args, stdout),
+                "select" => MatrixCommands.Select(args, stdout),
+                "exam" => MatrixCommands.Exam(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
             };
         }
@@ -82,7 +89,8 @@ public static class Cli
             stderr.WriteLine("run 'doryn help' for usage");
             return 2;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WeightFileException or ArgumentException or Training.DataException)
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or WeightFileException or ArgumentException
+                                   or Training.DataException)
         {
             stderr.WriteLine($"doryn: {e.Message}");
             return 1;
