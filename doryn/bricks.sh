@@ -418,7 +418,7 @@ MUTATIONS=(
   '0|tools/Doryn.Cli/Cli.cs|public static void WriteJson(TextWriter w, JsonNode? node)|public static readonly Type Probe = typeof(Doryn.Model.LatentStateRecorder); public static void WriteJson(TextWriter w, JsonNode? node)'
   '2|src/Doryn.Core/Model/RecurrentModel.cs|_probe.State(pos, t, h, e);|_probe.State(pos, t, hPrev, e);'
   '2|src/Doryn.Core/Model/RecurrentModel.cs|_probe.Input(pos, t, hPrev);|_probe.Input(pos, t + 1, hPrev);'
-  '2|src/Doryn.Core/Model/Generator.cs|Model.StartSession(positions, trace, poisonArena, pool, probe);|Model.StartSession(positions, trace, poisonArena, pool);'
+  '2|src/Doryn.Core/Model/Generator.cs|pool, probe, prefillRows);|pool, null, prefillRows);'
   '2|src/Doryn.Core/Model/LatentProbe.cs|step != _patchStep) return;|step < 0) return;'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|!reference.SameActions(other.Actions)) return PlanChange.ActionFlip;|reference.Kind == null) return PlanChange.ActionFlip;'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|>= 2L * examples)) return DepthUsed;|> 2L * examples)) return DepthUsed;'
@@ -429,6 +429,20 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|2 * end < first;|2 * end < 0;'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|["lens_tv"] = Auc([.. flips.Select(i => Tv(i, at))], [.. same.Select(i => Tv(i, at))]),|["lens_tv"] = Auc([.. same.Select(i => Tv(i, at))], [.. flips.Select(i => Tv(i, at))]),'
   '6|tools/Doryn.Cli/ProbeCommands.cs|if (!File.Exists(exam))|if (!File.Exists(exam) && exam.Length < 0)'
+  # B-16: the schema-aware plan mask and the batched prefill of its forced runs.
+  '1|src/Doryn.Core/Tensors/Kernels.MatMul.cs|var s = scales.Slice(r * blocks, blocks);|var s = scales.Slice(0, blocks);'
+  '1|src/Doryn.Core/Tensors/Kernels.MatMul.cs|y.Row(i)[r] = Lanes.Dot(x.Row(i), wr);|y.Row(i)[r] = Lanes.Dot(x.Row(0), wr);'
+  '2|src/Doryn.Core/Model/TransformerBlock.cs|rope.Apply(ks.Slice(j * kv, kv), pos0 + j);|rope.Apply(ks.Slice(j * kv, kv), pos0);'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|if (c.TokenSteps == 1)|if (c.TokenSteps >= 1)'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|Kernels.RmsNorm(xs.Slice((n - 1) * d, d), w.FinalNorm.Span|Kernels.RmsNorm(xs.Slice(0, d), w.FinalNorm.Span'
+  '2|src/Doryn.Core/Model/Generator.cs|session.Prefill(runTokens.AsSpan(0, fed));|session.Prefill(runTokens.AsSpan(0, fed / 2));'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|if (ps[p].Required) break;|if (ps[p].Required && p < 0) break;'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|if (!native && !(whole && _templates && Earlier > 0)) return false;|if (!native && !(whole && _templates)) return false;'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|_steps >= PlanSchema.MaxSteps) return false;|_steps > PlanSchema.MaxSteps) return false;'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|Phase.AfterStep => 2,                                           // ]}|Phase.AfterStep => 1,'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|if (Earlier == 0|if (Earlier < 0'
+  '2|src/Doryn.Core/Model/PlanGrammar.cs|PlanSchema.IdLength + PlanSchema.TemplateTail : _whole|PlanSchema.IdLength : _whole'
+  '5|tools/Doryn.Cli/ModelCommands.cs|Schema = args.Has("schema-mask") ? PlanSchema.AdHoc(ActionRegistry.Default()) : null,|Schema = null,'
 )
 
 self_test() {

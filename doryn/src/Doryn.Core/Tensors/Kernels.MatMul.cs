@@ -40,6 +40,38 @@ public static partial class Kernels
         }
     }
 
+    /// <summary>
+    /// B-16: <see cref="MatMul"/> with its loops swapped, so each weight row is read once for all of x's rows (a batched
+    /// prefill). Every output is the same <see cref="Lanes.Dot"/> of the same two rows, so y equals MatMul's bit for bit.
+    /// </summary>
+    public static void MatMulBatched(ReadOnlyTensorSpan x, ReadOnlyTensorSpan w, TensorSpan y)
+    {
+        if (x.Cols != w.Cols || y.Rows != x.Rows || y.Cols != w.Rows)
+            throw new ArgumentException($"MatMulBatched shapes: x [{x.Rows},{x.Cols}] · W [{w.Rows},{w.Cols}]ᵀ → y [{y.Rows},{y.Cols}]");
+        for (int r = 0; r < w.Rows; r++)
+        {
+            var wr = w.Row(r);
+            for (int i = 0; i < x.Rows; i++)
+                y.Row(i)[r] = Lanes.Dot(x.Row(i), wr);
+        }
+    }
+
+    /// <summary>B-16: <see cref="MatMulQ8"/> with its loops swapped, the same <see cref="DotQ8"/> per output, so the same bits.</summary>
+    public static void MatMulQ8Batched(ReadOnlyTensorSpan x, ReadOnlySpan<sbyte> quants, ReadOnlySpan<float> scales, int rows, int cols, TensorSpan y)
+    {
+        if (x.Cols != cols || y.Rows != x.Rows || y.Cols != rows || cols % Q8_0.BlockSize != 0
+            || quants.Length != rows * cols || scales.Length != rows * cols / Q8_0.BlockSize)
+            throw new ArgumentException($"MatMulQ8Batched shapes: x [{x.Rows},{x.Cols}] · Q8 [{rows},{cols}]ᵀ → y [{y.Rows},{y.Cols}]");
+        int blocks = cols / Q8_0.BlockSize;
+        for (int r = 0; r < rows; r++)
+        {
+            var q = quants.Slice(r * cols, cols);
+            var s = scales.Slice(r * blocks, blocks);
+            for (int i = 0; i < x.Rows; i++)
+                y.Row(i)[r] = DotQ8(x.Row(i), q, s);
+        }
+    }
+
     /// <summary>One Q8_0 row against floats, in the order <see cref="MatMulQ8"/> documents.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float DotQ8(ReadOnlySpan<float> x, ReadOnlySpan<sbyte> q, ReadOnlySpan<float> scales)

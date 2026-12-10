@@ -16,7 +16,7 @@ public static class Cli
           info F.dwt                     header, shapes, footprint
           verify F.dwt                   every checksum and layout rule
           think --weights F.dwt --prompt TEXT [--max-thought N] [--min-thought N] [--max-new N] [--plan]
-                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json]
+                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json] [--schema-mask]
           selfcheck                      kernel determinism probe against the pinned hash
 
         automation (shared options: --store DIR, --sandbox DIR, --allow-network, --weights F.dwt, --no-crystallize)

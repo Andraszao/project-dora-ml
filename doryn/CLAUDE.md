@@ -30,7 +30,7 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
   Tensors/   Brick 1: ScratchArena, TensorSpan, Lanes (fixed 8-lane SIMD), DetMath, Q8_0, Kernels.*, Reference, KernelProbe
   Model/     Brick 2: ModelConfig, ModelWeights, WeightMatrix, TransformerBlock, RecurrentModel (+InferenceSession),
              LatentLoop (HaltingPolicy, traces), LatentProbe (B-14's seam: ILatentProbe, LatentStateRecorder),
-             ByteTokenizer, JsonGrammar, Sampler, Generator
+             ByteTokenizer, JsonGrammar, PlanGrammar (B-16: PlanSchema, the opt-in schema mask), Sampler, Generator
   Weights/   Brick 3: Crc32C, WeightFileFormat, WeightFileWriter, WeightFileReader (mapped, zero-copy)
   IO/        Brick 3: AtomicFile, the only code that writes files (temp, flush to disk, rename; gate 0 enforces it)
   Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives, registry
@@ -69,7 +69,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 - **Determinism is a contract, not a hope.** Kernels reduce over a fixed 8-lane width in a fixed order, multiply and
   add unfused, and use `DetMath` (never `MathF.Exp/Sin/Cos`). Don't add `System.Numerics.Tensors`, `Parallel.For` over
   a reduction, FMA, or a libm call to a kernel. Golden hashes live in `tests/Doryn.Core.Tests/Golden.cs`; change one
-  only with a deliberate, explained change to the arithmetic (and `KernelProbe.Expected` with it).
+  only with a deliberate, explained change to the arithmetic (and `KernelProbe.Expected` with it). A batched kernel
+  (B-16's `MatMulBatched`, `MatMulQ8Batched`, `TransformerBlock.ForwardRows`, `InferenceSession.Prefill`) swaps loops
+  and reuses the one-row dot product, so it gives single steps' bits; never reorder a reduction to batch it.
 - **Stateless requests.** All per-request memory lives in one `ScratchArena`, zeroed on exit. Nothing a request
   computes may reach the next one: no static caches of activations, no mutable fields on `RecurrentModel`.
 - **CQS.** Validators, the router, `PromotionGate.Check`, `ScheduleBook.Due`, `Crystallizer.Draft` are queries;
@@ -184,7 +186,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 154 planted bugs (about 45 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 167 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
 dotnet build Doryn.sln -c Release

@@ -58,6 +58,20 @@ public sealed record GenerationRequest
     /// <summary>TracePlan: the longest trace, in bytes, before &lt;|plan|&gt; is fed (PATHWAY §3.3: 256).</summary>
     public int MaxTraceBytes { get; init; } = 256;
 
+    /// <summary>
+    /// B-16: plan modes with <see cref="MaskJson"/>: the schema-aware mask (<see cref="PlanGrammar"/>) in place of the
+    /// JSON-syntax mask. Null, the default, keeps the mask as shipped and as T2b decodes, unchanged by one bit. Opt-in:
+    /// it changes what a model can write, so an evaluation that uses it is pre-registered as its own arm first.
+    /// </summary>
+    public PlanSchema? Schema { get; init; }
+
+    /// <summary>
+    /// B-16: with <see cref="Schema"/>, each run of forced bytes is fed in one batched pass
+    /// (<see cref="InferenceSession.Prefill"/>); false feeds them one at a time. A forced byte never calls the sampler,
+    /// so both give the same result bit for bit (gate 2).
+    /// </summary>
+    public bool BatchedPrefill { get; init; } = true;
+
     public HaltingPolicy Policy(ModelConfig c) => new HaltingPolicy(
         MaxThoughtSteps ?? c.MaxThoughtSteps,
         MinThoughtSteps ?? Math.Min(c.MinThoughtSteps, MaxThoughtSteps ?? c.MaxThoughtSteps),
@@ -118,6 +132,9 @@ public sealed record GenerationResult
 /// </summary>
 public sealed class Generator(RecurrentModel model)
 {
+    /// <summary>B-16: the longest run of forced bytes fed in one batched pass; a longer run takes several.</summary>
+    public const int PrefillRows = 32;
+
     public RecurrentModel Model { get; } = model;
 
     /// <summary>Positions a request can use: the prompt, two forced tokens, and up to two per new token (an emitted &lt;|bot|&gt; is followed by a forced &lt;|eot|&gt;).</summary>
@@ -133,6 +150,9 @@ public sealed class Generator(RecurrentModel model)
         if (planMode && request.MaxNewTokens < 2)
             throw new ArgumentException("plan mode needs at least 2 new tokens ({})");
         ArgumentOutOfRangeException.ThrowIfNegative(request.MaxTraceBytes);
+        var schema = planMode && request.MaskJson ? request.Schema : null;
+        if (schema is not null && request.MaxNewTokens < schema.MinPlanBytes)
+            throw new ArgumentException($"the schema mask needs at least {schema.MinPlanBytes} new tokens (the shortest plan)");
         var policy = request.Policy(c);
         var prompt = ByteTokenizer.PromptTemplate(request.Prompt);
         int extra = planMode ? 1 : 0;
@@ -143,7 +163,8 @@ public sealed class Generator(RecurrentModel model)
         var trace = request.TraceLatent ? new LatentTraceRecorder(request.TraceTopK) : null;
         int traceRoom = request.Mode == GenerationMode.TracePlan ? request.MaxTraceBytes : 0;
         int positions = PositionsFor(prompt.Count + extra + traceRoom, request.MaxNewTokens);
-        using var session = Model.StartSession(positions, trace, poisonArena, pool, probe);
+        int prefillRows = schema is null ? 0 : Math.Min(PrefillRows, positions);
+        using var session = Model.StartSession(positions, trace, poisonArena, pool, probe, prefillRows);
         var thoughts = new List<ThoughtRecord>();
         var output = new List<int>();
 
@@ -190,6 +211,47 @@ public sealed class Generator(RecurrentModel model)
                 if (session.Position + 1 > session.MaxPositions) { stop = StopReason.ContextFull; ended = true; }
                 else Feed(SpecialTokens.Plan);
             }
+        }
+        if (schema is not null && !ended)
+        {
+            // B-16: the schema mask. A forced byte (the only one the mask allows) skips the sampler, and a run of them is
+            // fed in one batched pass, or one at a time: the same bytes, the same cache, the same logits after it.
+            var plan = new PlanGrammar(schema);
+            Span<byte> run = stackalloc byte[prefillRows];
+            var runTokens = new int[prefillRows];
+            int made = 0;
+            while (made < request.MaxNewTokens)
+            {
+                int left = request.MaxNewTokens - made;
+                int forced = plan.ForcedRun(left, run);
+                if (forced == 0)
+                {
+                    plan.FillMask(left, mask);
+                    int chosen = sampler.Next(session.Logits, mask, work);
+                    made++;
+                    output.Add(chosen);
+                    plan.Accept((byte)chosen);
+                    if (plan.IsComplete) { stop = StopReason.JsonComplete; break; }
+                    if (session.Position + 1 > session.MaxPositions) { stop = StopReason.ContextFull; break; }
+                    Feed(chosen);
+                    continue;
+                }
+                int fed = 0;
+                bool finished = false;
+                for (int i = 0; i < forced; i++)
+                {
+                    made++;
+                    output.Add(run[i]);
+                    plan.Accept(run[i]);
+                    if (plan.IsComplete) { stop = StopReason.JsonComplete; finished = true; break; }
+                    if (session.Position + fed + 1 > session.MaxPositions) { stop = StopReason.ContextFull; finished = true; break; }
+                    runTokens[fed++] = run[i];
+                }
+                if (request.BatchedPrefill) session.Prefill(runTokens.AsSpan(0, fed));
+                else for (int i = 0; i < fed; i++) Feed(runTokens[i]);
+                if (finished) break;
+            }
+            ended = true;                                               // the v1 loop below doesn't run
         }
         for (int produced = 0; !ended && produced < request.MaxNewTokens; produced++)
         {
