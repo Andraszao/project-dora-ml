@@ -77,6 +77,9 @@ A request (one user turn, English, at most 200 bytes) and the gold output, an Ac
 
 ### 3.3 Families, templates and sizes
 
+*Templates and their split were replaced on 2026-12-10, before any data existed, by compositional requests (§12).
+The families, sizes and rules here still hold.*
+
 - **Families.**
   - P: 40 families. These are the 15 scope-free actions alone, plus 25 chains of 2–3 steps in which each step reads
     the previous step's output and the types fit.
@@ -98,6 +101,8 @@ A request (one user turn, English, at most 200 bytes) and the gold output, an Ac
 - **Sequence length.** A training sequence longer than 768 tokens is refused at generation. It is never truncated.
 
 ### 3.4 Splits
+
+*Since 2026-12-10 (§12) the unit of the split is the fragment or value pool, not the template.*
 
 The template is the unit of the split. Within each family, the direct and indirect templates are shuffled separately
 (SplitMix64, seed 2026):
@@ -350,3 +355,52 @@ Entries are dated, say what changed and why, and say whether any score had been 
   the ideographic space itself, then lower-cases with the runtime's invariant casing. Other compatibility forms
   (superscripts, ligatures) and decomposed accents are not unified, so T2 adds a rule: **requests and values are
   printable ASCII**, and T2's gate refuses any that aren't.
+- **2026-12-10, T2: compositional requests replace §3.3's templates and §3.4's template split.** No data, run or
+  score existed. The owner's review of T1 asked for requests composed from phrase fragments, partitioned by pool, so
+  that the audit reads zero by construction. Twelve whole-sentence templates per family would have put every word of a
+  test phrasing outside training, and a model trained from scratch can't learn a word it never saw. What T2 builds
+  instead:
+  - **Sources** (all MIT, written in this repository): `data/lexicon.json` (cues and the closed word lists),
+    `data/fragments.json` (layouts, openers, closers, object phrases, anaphors, connectors), `data/values.json` (value
+    pools) and `data/families.json` (the 61 families of §3.3, each with its plan template, trace and gold reply).
+  - **Shared by every split:** the *cues*, the fixed words that select an action ("uppercase", "replace {find} with
+    {with}"), at most 3 consecutive fixed tokens between slots, and the closed lists: 8 named separators ("commas"),
+    4 arithmetic operator phrases and the indent phrases. Separators are this closed list, not a 60-value pool.
+  - **Partitioned by pool id:** every other pool (fragments and values). A pool is shuffled with SplitMix64(2026 XOR
+    FNV-1a 64 of its id); validation and test each get max(1, round(0.15 n)) entries and training the rest. A pool
+    with fewer than 3 entries is refused.
+  - So the test split measures generalisation to new sentence frames, wrappers, object phrases, connectors, values and
+    their combinations, with known cue words. That is narrower than §11's "the author's other phrasings".
+  - **Tags.** Each cue is tagged direct or indirect; an instance is indirect when any of its cues is. Each P family's
+    validation and test sets have 8 indirect instances of 20; training draws indirect cues with probability 0.4.
+    Every action has at least 2 indirect cues.
+  - **Sizes kept:** per P family 320 training instances (8 × 40) and 20 each for validation and test; per U and O
+    family 160, 20 and 20. Requests within a split are distinct.
+  - **Dedup at generation.** Training is generated first. A validation candidate that shares a request 4-gram, a whole
+    short request (§3.5's rule) or a whole normalised value with training is redrawn; a test candidate likewise against
+    training and validation. A family that can't fill its quota in 200 draws per instance is refused. The manifest
+    records how many candidates were redrawn. The gate's audit of the finished splits must still read zero.
+  - **A value** is a slot's text as it appears in the request. The value audit compares these.
+  - Pool order and per-family generation seeds come from the same seed, so the splits regenerate bit for bit.
+- **2026-12-10, T2: no `repeat` or `execution_order` in plans.** No data existed. The owner's T2 brief listed them
+  among the plans to generate. They are fields of workflow documents (SPEC §4). An `actions` plan is a list of
+  steps (`id`, `action`, `params`), its schema refuses other keys, and §3.2 keeps workflow proposals out of this
+  pass. A later pass that trains `workflow` proposals would pre-register them.
+- **2026-12-10, T2: plan and trace spelling.** No data existed. Gold plans are compact JSON with keys in the order
+  `kind`, `steps` (`id`, `action`, `params`), actions written `name@1`, and steps `a`, `b`, `c`. A chain step reads the
+  previous output through `{{ nodes.<id>.output }}` (with a path such as `.value` where the output is an object). A
+  trace cue is the first run of fixed words of the step's cue as the request spells it. Trace lines are joined by a
+  line feed.
+- **2026-12-10, T2-T4: the gates.** The owner asked that T2-T4's checks join gate 6 ("training") rather than add
+  gates. §2's gate checks are unchanged; they all run in gate 6.
+- **2026-12-10, T2a: a canary before the budget.** No data, run or score existed. The owner split T5's preparation:
+  after T4, a canary runs B0 on validation and arm A1 with seed 2026, the Small model, for about 20 minutes on the
+  training split, scored on validation only. It reports validation loss, schema validity and throughput, and its
+  median step time is §5's t. N, and the decision §5 requires when N < 2,000, are recorded here before T5. The test
+  split is not read. The canary's weights are not a §7 candidate, and its validation scores will have been seen by
+  every later entry.
+- **2026-12-10, T2a: schema validity without the mask (reported only).** No score existed. The owner asked for
+  schema validity both unconstrained and grammar-masked, to separate the model's calibration from the decoder's
+  mask. Both are reported, with JSON validity. The mask (`JsonGrammar`) enforces JSON syntax, an object root,
+  printable strings, depth and length; it does not know the ActionPlan schema. So masked schema validity is measured,
+  not 1.00 by construction. §9's bar 4 stays on the masked decode, which is what ships.
