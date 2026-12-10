@@ -353,4 +353,5 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   B-16 is built, opt-in (`think --plan --schema-mask`): a mask that knows the ActionPlan schema and the scope-free
   actions, with each run of forced bytes fed in one batched pass, bit for bit as single steps; on the validation gold
   plans it forces 64.4% of the bytes (a dated measurement). Without it nothing changes, and T2b doesn't use it.
+  B-18 is drafted in `doryn/PATHWAY_NEXT.md`, which binds nothing until adopted into PATHWAY §12 after T2b.
   The others are open.

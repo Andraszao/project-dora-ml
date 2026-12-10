@@ -206,3 +206,7 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   per plan; 74.4% of the bytes of action plans and 26.0% of replies). Without `--schema-mask` nothing changes by one
   bit, and T2b doesn't use it: the mask changes what a model can write, so a future pass pre-registers it as an arm.
   Both B-14 and B-16 were written while T2b trained, on the branch `doryn-post-t2b`, and compiled only after its exam.
+  B-18's candidates for the next pass are drafted in [`PATHWAY_NEXT.md`](PATHWAY_NEXT.md): thought rescaling if T2b's
+  thought-norm reading calls for it, an optimizer reset at A2's stage boundaries, compound and conflicting phrasing
+  families, one retry with the validator's hint, and the schema mask as a decode arm, read on a fresh test split. The
+  draft binds nothing until the owner adopts parts of it into PATHWAY §12 after T2b.
