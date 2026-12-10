@@ -6,9 +6,7 @@ name: doryn gates
 
 on:
   push:
-    # TEMPORARY (2026-12-10): ccr-13b955ba-qfdvi8 is here for one run only. workflow_dispatch can't start this workflow
-    # until the file is on main, and B-17 needs a first arm64 run. The next commit removes it.
-    branches: [main, ccr-13b955ba-qfdvi8]
+    branches: [main]
     paths:
       - "doryn/**"
       - "CLAUDE.md"
