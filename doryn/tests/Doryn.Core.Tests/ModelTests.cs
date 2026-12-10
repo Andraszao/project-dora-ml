@@ -504,3 +504,92 @@ public class SamplerTests
         Assert.All(Enumerable.Range(0, 30), _ => Assert.Equal(2, topOne.Next(logits, default, work)));
     }
 }
+
+/// <summary>The trace-first plan mode (PATHWAY §4, arm A1) and unmasked decoding (§12, 2026-12-10).</summary>
+[Trait(Bricks.Trait, Bricks.Model)]
+public class TracePlanTests
+{
+    [Fact]
+    public void AnEmptyTraceDecodesExactlyAsPlanMode()
+    {
+        // With no room for a trace, <|plan|> is fed right after <|eot|>: the same inputs as plan mode, so the same JSON.
+        var g = new Generator(Models.Tiny());
+        var plan = g.Generate(new GenerationRequest { Prompt = "add 2 and 3", MaxNewTokens = 32, Mode = GenerationMode.Plan });
+        var trace = g.Generate(new GenerationRequest { Prompt = "add 2 and 3", MaxNewTokens = 32, Mode = GenerationMode.TracePlan, MaxTraceBytes = 0 });
+        Assert.Equal(plan.OutputTokens, trace.OutputTokens);
+        Assert.Equal(plan.Stop, trace.Stop);
+        Assert.Empty(trace.TraceTokens!);
+        Assert.Equal("", trace.TraceText);
+        Assert.Null(plan.TraceTokens);
+    }
+
+    [Fact]
+    public void AMaskedTraceIsBytesWithinItsBudgetAndTheJsonCompletes()
+    {
+        var g = new Generator(Models.Tiny());
+        foreach (int room in new[] { 1, 7, 40 })
+        {
+            var r = g.Generate(new GenerationRequest { Prompt = "shout hello", MaxNewTokens = 24, Mode = GenerationMode.TracePlan, MaxTraceBytes = room });
+            Assert.InRange(r.TraceTokens!.Count, 0, room);
+            Assert.All(r.TraceTokens!, t => Assert.False(SpecialTokens.IsSpecial(t)));
+            Assert.Equal(StopReason.JsonComplete, r.Stop);
+            Assert.NotNull(r.Json);
+            // The trace's bytes, <|plan|> and the JSON all took positions: the prompt, <|eot|>, trace, <|plan|>, JSON − its last byte.
+            Assert.Equal(ByteTokenizer.PromptTemplate("shout hello").Count + 2 + r.TraceTokens!.Count + r.OutputTokens.Count - 1, r.Positions);
+        }
+    }
+
+    [Fact]
+    public void AnUnmaskedDecodeHoldsNoSpecialTokenAndSaysWhyItStopped()
+    {
+        var g = new Generator(Models.Tiny());
+        foreach (var mode in new[] { GenerationMode.Plan, GenerationMode.TracePlan })
+        foreach (string prompt in new[] { "add 2 and 3", "make it loud", "x" })
+        {
+            var request = new GenerationRequest { Prompt = prompt, MaxNewTokens = 40, Mode = mode, MaskJson = false, MaxTraceBytes = 16 };
+            var r = g.Generate(request);
+            Assert.All(r.OutputTokens, t => Assert.False(SpecialTokens.IsSpecial(t)));
+            Assert.Contains(r.Stop, new[] { StopReason.EndOfSequence, StopReason.SpecialToken, StopReason.TokenBudget, StopReason.ContextFull });
+            Assert.Equal(r.Fingerprint(), g.Generate(request).Fingerprint());
+            if (r.Json is not null) Assert.Equal(StopReason.EndOfSequence, r.Stop);
+        }
+    }
+
+    [Fact]
+    public void AnUnmaskedDecodeStopsAtAnUnexpectedSpecialToken()
+    {
+        // Logits read one dimension only (final_norm keeps dim 0), and <|user|> and <|assistant|> sit at ±1000 there:
+        // whatever the sign of the hidden state, one of them wins every unmasked argmax.
+        var model = Models.Tiny(WeightDType.F32, edit: (name, v) =>
+        {
+            int d = ModelConfig.Tiny.DModel;
+            if (name == "final_norm") { v.AsSpan().Clear(); v[0] = 1f; }
+            if (name == "embed") { v[SpecialTokens.User * d] = 1000f; v[SpecialTokens.Assistant * d] = -1000f; }
+        });
+        var g = new Generator(model);
+        foreach (var mode in new[] { GenerationMode.Plan, GenerationMode.TracePlan })
+        {
+            var free = g.Generate(new GenerationRequest { Prompt = "add 2 and 3", MaxNewTokens = 16, Mode = mode, MaskJson = false, MaxTraceBytes = 8 });
+            Assert.Equal(StopReason.SpecialToken, free.Stop);
+            Assert.Empty(free.OutputTokens);
+            Assert.Null(free.Json);
+            var masked = g.Generate(new GenerationRequest { Prompt = "add 2 and 3", MaxNewTokens = 16, Mode = mode, MaxTraceBytes = 8 });
+            Assert.Equal(StopReason.JsonComplete, masked.Stop);
+        }
+    }
+
+    [Fact]
+    public void AnUnmaskedDecodeCanFailWhereTheMaskCannot()
+    {
+        // A synthetic model's argmax is noise: unmasked, it doesn't write a JSON object; masked, it always does.
+        var g = new Generator(Models.Tiny());
+        int unmaskedJson = 0;
+        foreach (string prompt in new[] { "add 2 and 3", "make it loud", "count the words", "what time is it" })
+        {
+            Assert.NotNull(g.Generate(new GenerationRequest { Prompt = prompt, MaxNewTokens = 40, Mode = GenerationMode.Plan }).Json);
+            if (g.Generate(new GenerationRequest { Prompt = prompt, MaxNewTokens = 40, Mode = GenerationMode.Plan, MaskJson = false }).Json is not null)
+                unmaskedJson++;
+        }
+        Assert.Equal(0, unmaskedJson);
+    }
+}

@@ -74,8 +74,11 @@ doryn/
       Orchestrator.cs           one request through Tier 1 → 2 → 3
     Bench/                      Brick 5: BenchmarkRunner (Footprint, scaling runs), MachineProbe (sysfs caches,
                                 MemoryProbe)
-    Training/                   Brick 6 (B-11, steps T1 and T2a): OverlapAudit (n-gram leakage audit), AdamOptimizer,
-                                DataSources, DataGenerator, DataManifest, TemplateRetrieval (B0), PlanScorer
+    Training/                   Brick 6 (B-11, steps T1–T4): OverlapAudit (n-gram leakage audit), AdamOptimizer,
+                                DataSources, DataGenerator, DataManifest, TemplateRetrieval (B0), PlanScorer;
+                                ParameterLayout (+TrainableModel), TrainingSequence, Backward, ModelGradient,
+                                GradientBatch (T3); TrainingPlan (+BatchSampler), Trainer, WeightAverage,
+                                TrainingCheckpoint, PlanEvaluation (T4)
 data/                           T2's sources (lexicon, fragments, values, families; MIT) and data_manifest.json;
                                 generated/ (the splits) is regenerated, not committed
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
@@ -113,7 +116,10 @@ token ─► Embed ─► Prelude (P blocks) ─► e
   records the top-k tokens, p_halt and δ_t. Tracing is a pure observer: outputs are bit-identical with it on or off.
 - **Constrained decoding:** in plan mode the engine forces `<|plan|>`, then masks every token the incremental
   JSON automaton would reject, and stops when the value closes. The result is then checked against
-  `action-plan.schema.json`.
+  `action-plan.schema.json`. Trace-plan mode (B-11's arm A1) first decodes a trace, bytes until the model writes
+  `<|plan|>` (at most `MaxTraceBytes`, then `<|plan|>` is fed), then the JSON as in plan mode. `MaskJson = false`
+  decodes without the mask, so training can report the model's own schema validity: any token may win, `<|eos|>` ends
+  the JSON, and any other special token stops the decode.
 - **Tokenizer (v1):** byte-level. Ids 0–255 are bytes; 256 `<|pad|>`, 257 `<|bos|>`, 258 `<|eos|>`, 259 `<|bot|>`,
   260 `<|eot|>`, 261 `<|user|>`, 262 `<|assistant|>`, 263 `<|plan|>`. Vocabulary 264.
 - **Block:** pre-norm LLaMA-style. RMSNorm → Q,K,V (grouped-query) → RoPE (interleaved pairs) → causal softmax
@@ -498,12 +504,12 @@ just after a write can still bring back the old file.
 |---|---|---|
 | 0 | scaffold | solution builds with warnings as errors; every file write in `src/` and `tools/` goes through `AtomicFile`; SPEC's action table (§4.2a) is the live registry's (`doryn registry --check SPEC.md`); every `MUTATIONS` entry is well formed and its text occurs exactly once, so each planted bug can be planted; the planted-bug counts, gate list and ranges in the docs match bricks.sh, and the figures the code defines match the code; an interrupted self-test leaves no scratch files; every test class has exactly one brick trait; the core references only the runtime |
 | 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison |
-| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; golden generation hash, also without intrinsics |
+| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; trace-plan mode (an empty trace decodes as plan mode) and unmasked decoding (stops at an unexpected special token); golden generation hash, also without intrinsics |
 | 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
 | 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | training | `Brick=6-training`, B-11's steps T1 and T2a (PATHWAY.md §3–§5, §8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate |
-| 7 | self-test | 100 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
+| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request |
+| 7 | self-test | 121 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 
@@ -511,6 +517,11 @@ just after a write can still bring back the old file.
 a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with the reason on stderr). A misspelt
 command, workflow subcommand or option gets a "did you mean" when one is within max(2, length / 3) edits (B-9).
 
+- **Training (B-11, PATHWAY.md).** `doryn data write|check` regenerates or checks the splits and the manifest;
+  `doryn baseline` scores B0; `doryn train --arm A0|A1|A2 --out DIR` trains one arm and seed (checkpoints that resume
+  bit for bit, the validation loss curve, `raw.dwt` and `avg.dwt` in Q8_0, `summary.json` with the median step time);
+  `doryn eval --weights F.dwt --arm …` decodes a split masked and unmasked and scores it. Every one refuses the test
+  split, which T5 reads once.
 - **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
   `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
   isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.

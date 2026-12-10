@@ -1,0 +1,228 @@
+using Doryn.Model;
+using Doryn.Training;
+using Doryn.Weights;
+using Xunit;
+
+namespace Doryn.Tests;
+
+/// <summary>
+/// T4's trainer (PATHWAY.md §5, §6): the schedules, the batches, the weight average, one seed one hash on any thread
+/// count, a resumed run equal to an uninterrupted one, and the Q8_0 export.
+/// </summary>
+[Trait(Bricks.Trait, Bricks.Training)]
+public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
+{
+    private static readonly ModelConfig Tiny = ModelConfig.Tiny with { WeightType = WeightDType.F32 };
+
+    /// <summary>Training examples short enough for Tiny's 256 positions as A1 sequences, a few of each category.</summary>
+    private List<Example> Short(int perCategory) =>
+        [.. Enum.GetValues<Category>().SelectMany(c => f.Data.Train
+            .Where(e => e.Category == c && TrainingPlan.Sequence(Arm.A1, 0, e).Length <= 200)
+            .Take(perCategory))];
+
+    private TrainerOptions Options(Arm arm = Arm.A1, ulong seed = 2026, long steps = 6, int threads = 1, float decay = TrainingPlan.AverageDecay) =>
+        new() { Arm = arm, Seed = seed, Steps = steps, BatchSize = 4, Threads = threads, AverageDecay = decay, Manifest = "0123456789abcdef" };
+
+    [Fact]
+    public void TheLearningRateHoldsThenFallsAndNeverRises()
+    {
+        const long n = 1000;
+        var rates = Enumerable.Range(0, (int)n).Select(s => TrainingPlan.LearningRate(s, n)).ToList();
+        Assert.All(rates.Take(700), r => Assert.Equal(1e-3f, r));
+        Assert.Equal(1e-4f, rates[^1]);
+        for (int s = 1; s < n; s++) Assert.True(rates[s] <= rates[s - 1], $"step {s} rises");
+        Assert.True(rates[850] < 1e-3f && rates[850] > 1e-4f);
+        Assert.Equal(1e-3f, TrainingPlan.LearningRate(0, 1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => TrainingPlan.LearningRate(n, n));
+
+        // Adam refuses a schedule that would rise, so a broken schedule can't train quietly.
+        var adam = new AdamOptimizer(4, TrainingPlan.LearningRate(999, n));
+        Assert.Throws<InvalidOperationException>(() => adam.LearningRate = TrainingPlan.LearningRate(0, n));
+    }
+
+    [Fact]
+    public void A2sStagesTakeFortyTwentyTwentyTwenty()
+    {
+        const long n = 100;
+        var stages = Enumerable.Range(0, (int)n).Select(s => TrainingPlan.Stage(Arm.A2, s, n)).ToList();
+        Assert.Equal([40, 20, 20, 20], Enumerable.Range(0, 4).Select(k => stages.Count(s => s == k)));
+        Assert.Equal(stages.Order(), stages);
+        Assert.All(Enumerable.Range(0, (int)n), s => Assert.Equal(0, TrainingPlan.Stage(Arm.A1, s, n)));
+        Assert.Equal([1, 2, 4, 6], Enumerable.Range(0, 4).Select(TrainingPlan.ThoughtSteps));
+
+        var e = f.Data.Train.First(x => x.Category == Category.P && x.Trace.Split('\n').Length == 3);
+        Assert.Equal(TrainingPlan.Sequence(Arm.A1, 0, e).Tokens, TrainingPlan.Sequence(Arm.A2, 0, e).Tokens);
+        var last = TrainingPlan.Sequence(Arm.A2, 3, e);
+        Assert.Equal(TrainingPlan.Sequence(Arm.A0, 0, e).Tokens, last.Tokens);
+        Assert.Equal(6, last.ThoughtSteps);
+        Assert.Equal(2, TrainingPlan.Sequence(Arm.A2, 1, e).ThoughtSteps);
+    }
+
+    [Fact]
+    public void BatchesDependOnTheSeedAndStepAndKeepSeventyTwentyTen()
+    {
+        var a = new BatchSampler(f.Data.Train, 2026);
+        var b = new BatchSampler(f.Data.Train, 2026);
+        var other = new BatchSampler(f.Data.Train, 2027);
+        Assert.Equal(a.Batch(17).Select(e => e.Id), b.Batch(17).Select(e => e.Id));
+        Assert.NotEqual(a.Batch(17).Select(e => e.Id), a.Batch(18).Select(e => e.Id));
+        Assert.NotEqual(a.Batch(17).Select(e => e.Id), other.Batch(17).Select(e => e.Id));
+
+        var counts = new int[3];
+        for (int step = 0; step < 2000; step++)
+            foreach (var e in a.Batch(step)) counts[(int)e.Category]++;
+        double total = counts.Sum();
+        Assert.InRange(counts[0] / total, 0.69, 0.71);
+        Assert.InRange(counts[1] / total, 0.19, 0.21);
+        Assert.InRange(counts[2] / total, 0.09, 0.11);
+        Assert.Throws<ArgumentException>(() => new BatchSampler(f.Data.Validation, 2026));
+    }
+
+    [Fact]
+    public void TheWeightAverageIsBiasCorrected()
+    {
+        var constant = new WeightAverage(3, 0.999f);
+        for (int t = 0; t < 5; t++) constant.Update([1.5f, -2f, 0.25f]);
+        var into = new float[3];
+        constant.Average(into);
+        Assert.Equal([1.5f, -2f, 0.25f], into.Select(x => MathF.Round(x, 5, MidpointRounding.AwayFromZero)));
+
+        var last = new WeightAverage(2, 0f);
+        last.Update([1f, 2f]);
+        last.Update([3f, -4f]);
+        last.Average(into.AsSpan(0, 2));
+        Assert.Equal([3f, -4f], into.Take(2));
+
+        // ŵ_t = Σ d^{t−i} (1 − d) w_i / (1 − dᵗ), step by step.
+        var avg = new WeightAverage(1, 0.9f);
+        var ws = new[] { 1f, 5f, -2f, 7f };
+        for (int t = 1; t <= ws.Length; t++)
+        {
+            avg.Update([ws[t - 1]]);
+            double num = 0;
+            for (int i = 1; i <= t; i++) num += Math.Pow(0.9, t - i) * 0.1 * ws[i - 1];
+            avg.Average(into.AsSpan(0, 1));
+            Assert.Equal(num / (1 - Math.Pow(0.9, t)), into[0], 4);
+        }
+        Assert.Throws<InvalidOperationException>(() => new WeightAverage(1, 0.5f).Average(into.AsSpan(0, 1)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new WeightAverage(1, 1f));
+    }
+
+    [Fact]
+    public void OneSeedGivesOneHashOnAnyThreadCount()
+    {
+        var train = Short(4);
+        string Run(int threads, ulong seed)
+        {
+            var t = new Trainer(Tiny, Options(seed: seed, steps: 3, threads: threads), train);
+            while (!t.Finished) t.TrainStep();
+            return Trainer.Hash(t.Model.Parameters);
+        }
+        string one = Run(1, 2026);
+        Assert.Equal(one, Run(1, 2026));
+        Assert.Equal(one, Run(3, 2026));
+        Assert.NotEqual(one, Run(1, 2027));
+    }
+
+    [Fact]
+    public void AResumedRunEqualsAnUninterruptedOne()
+    {
+        var train = Short(4);
+        var whole = new Trainer(Tiny, Options(arm: Arm.A2, steps: 5), train);
+        while (!whole.Finished) whole.TrainStep();
+
+        var first = new Trainer(Tiny, Options(arm: Arm.A2, steps: 5), train);
+        first.TrainStep();
+        first.TrainStep();
+        var resumed = TrainingCheckpoint.Deserialize(TrainingCheckpoint.Serialize(first), train, threads: 2);
+        Assert.Equal(2, resumed.Step);
+        while (!resumed.Finished) resumed.TrainStep();
+
+        // Parameters, moments, average and every setting: the whole state, byte for byte. The averaged weights too: they
+        // also need dᵗ, which a checkpoint that dropped it would write the same wrong way twice.
+        Assert.Equal(TrainingCheckpoint.Serialize(whole), TrainingCheckpoint.Serialize(resumed));
+        Assert.Equal(Trainer.Hash(whole.AveragedModel().Parameters), Trainer.Hash(resumed.AveragedModel().Parameters));
+
+        var bytes = TrainingCheckpoint.Serialize(first);
+        bytes[bytes.Length / 2] ^= 1;
+        Assert.Throws<InvalidDataException>(() => TrainingCheckpoint.Deserialize(bytes, train, 1));
+        Assert.Throws<InvalidOperationException>(() => whole.TrainStep());
+    }
+
+    [Fact]
+    public void TheAverageFollowsTheLiveWeights()
+    {
+        // d = 0 averages to the last step's weights exactly.
+        var t = new Trainer(Tiny, Options(steps: 2, decay: 0f), Short(2));
+        t.TrainStep();
+        t.TrainStep();
+        Assert.Equal(Trainer.Hash(t.Model.Parameters), Trainer.Hash(t.AveragedModel().Parameters));
+        Assert.Equal(2, t.Average.Steps);
+        Assert.Equal(2, t.Optimizer.Step);
+    }
+
+    [Fact]
+    public void TheLossFallsOnARepeatedBatch()
+    {
+        // Three examples, one per category, drawn again and again: the model must fit them.
+        var t = new Trainer(Tiny, Options(steps: 40), Short(1));
+        var first = t.TrainStep();
+        StepReport last = first;
+        while (!t.Finished) last = t.TrainStep();
+        Assert.True(last.Loss.TokenLoss < 0.5 * first.Loss.TokenLoss, $"{first.Loss.TokenLoss} → {last.Loss.TokenLoss}");
+        Assert.Equal(1e-4f, last.LearningRate);
+    }
+
+    [Fact]
+    public void TheQ8ExportIsTheTrainedModelWithinQuantization()
+    {
+        var t = new Trainer(Tiny, Options(steps: 2), Short(2));
+        t.TrainStep();
+        t.TrainStep();
+        var weights = t.Model.ToWeights(WeightDType.Q8_0, t.Provenance(averaged: false), trained: true);
+        using var file = WeightFile.FromBytes(WeightFileWriter.Serialize(weights));
+        Assert.True(file.Weights.Trained);
+        Assert.Equal("A1 s2026 t2/2 m0123456789abcdef raw", file.Weights.Provenance);
+        var back = TrainableModel.FromWeights(file.Weights);
+        Assert.Equal(t.Model.Layout.Count, back.Layout.Count);
+        var layout = t.Model.Layout;
+        for (int i = 0; i < layout.Specs.Count; i++)
+        {
+            var spec = layout.Specs[i];
+            var live = t.Model.Parameters.AsSpan(layout.Offsets[i], (int)spec.Elements);
+            var exported = back.Parameters.AsSpan(layout.Offsets[i], (int)spec.Elements);
+            for (int j = 0; j < live.Length; j += Q8_0Block)
+            {
+                int n = Math.Min(Q8_0Block, live.Length - j);
+                float max = 0;
+                for (int k = 0; k < n; k++) max = Math.Max(max, Math.Abs(live[j + k]));
+                for (int k = 0; k < n; k++)
+                {
+                    float bound = spec.IsWeightMatrix ? max / 127f * 0.5001f + 1e-7f : 0f;
+                    Assert.True(Math.Abs(live[j + k] - exported[j + k]) <= bound, $"{spec.Name}[{j + k}]");
+                }
+            }
+        }
+        // Tiny has 256 positions: the shipped budgets (256 trace bytes, 512 JSON bytes) fit only Small's 1,024.
+        var request = PlanEvaluation.Request(Arm.A1, 0, Short(1)[0], masked: true) with { MaxTraceBytes = 16, MaxNewTokens = 48 };
+        var r = new Generator(new RecurrentModel(file.Weights)).Generate(request);
+        Assert.Equal(StopReason.JsonComplete, r.Stop);
+    }
+
+    [Fact]
+    public void EachArmDecodesAsItTrained()
+    {
+        var e = Short(1)[0];
+        var a0 = PlanEvaluation.Request(Arm.A0, 0, e, masked: true);
+        Assert.Equal((GenerationMode.Plan, 1, 1, true), (a0.Mode, a0.MaxThoughtSteps, a0.MinThoughtSteps, a0.MaskJson));
+        var a1 = PlanEvaluation.Request(Arm.A1, 0, e, masked: false);
+        Assert.Equal((GenerationMode.TracePlan, 1, 1, false, 256), (a1.Mode, a1.MaxThoughtSteps, a1.MinThoughtSteps, a1.MaskJson, a1.MaxTraceBytes));
+        var a2 = PlanEvaluation.Request(Arm.A2, 2, e, masked: true);
+        Assert.Equal((GenerationMode.TracePlan, 4, 4), (a2.Mode, a2.MaxThoughtSteps, a2.MinThoughtSteps));
+        var shipped = PlanEvaluation.Request(Arm.A2, 3, e, masked: true);
+        Assert.Equal((GenerationMode.Plan, 6, 1), (shipped.Mode, shipped.MaxThoughtSteps, shipped.MinThoughtSteps));
+        Assert.All(new[] { a0, a1, a2, shipped }, r => Assert.Equal((0f, 512, e.Request), (r.Temperature, r.MaxNewTokens, r.Prompt)));
+    }
+
+    private const int Q8_0Block = Doryn.Tensors.Q8_0.BlockSize;
+}

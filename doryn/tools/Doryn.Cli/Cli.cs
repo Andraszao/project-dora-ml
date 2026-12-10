@@ -32,6 +32,11 @@ public static class Cli
         training (PATHWAY.md)
           data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
           baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
+          train --arm A0|A1|A2 --out DIR [--seed 2026] [--steps N] [--minutes M] [--eval-every K] [--eval-sample 256]
+                [--threads T] [--config small|tiny] [--resume DIR/checkpoint.bin] [--dir data]
+                                         one arm and seed; checkpoints, the validation loss curve, raw.dwt and avg.dwt
+          eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--limit n] [--threads T] [--out FILE]
+                                         decode masked and unmasked through the generator, scored by PATHWAY section 8
 
         daemon and benchmarks
           serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
@@ -39,7 +44,7 @@ public static class Cli
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -66,6 +71,8 @@ public static class Cli
                 "registry" => AutomationCommands.Registry(args, stdout),
                 "data" => TrainingCommands.Data(args, stdout),
                 "baseline" => TrainingCommands.Baseline(args, stdout),
+                "train" => RunCommands.Train(args, stdout),
+                "eval" => RunCommands.Eval(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
             };
         }

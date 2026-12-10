@@ -424,3 +424,26 @@ Entries are dated, say what changed and why, and say whether any score had been 
     when the workflow validator passes it. U's slot word must appear as a run of §3.5 tokens in the reply.
   - **Generated splits are not committed** (about 13 MB). The manifest pins their SHA-256, and gate 6 regenerates
     them and requires the committed manifest byte for byte.
+- **2026-12-10, T3-T4: the trainer, as built, before the canary.** No arm had been scored. A 45-second smoke run of
+  `doryn train` (5 steps of A1, a throwaway model, the loss on one validation example) checked the plumbing and timed a
+  step before this entry; it is not the canary.
+  - **Loss.** A sequence's loss is the mean cross-entropy over its scored tokens plus λ times the mean binary
+    cross-entropy over its thought's iterations. A batch's loss and gradient are the mean over its 32 sequences, so a
+    short sequence weighs as much as a long one. §5 didn't say whether tokens or sequences are averaged.
+  - **Halting targets** come from the F32 forward pass's own ‖h_t − h_{t−1}‖₂. The head's gradient reaches only
+    `halt.w` and `halt.b` (gate 6 checks that λ = 0.1 and λ = 0 give the same bits everywhere else).
+  - **Batches.** Each of a step's 32 sequences draws its category (P 0.7, U 0.2, O 0.1), then an example uniformly,
+    with replacement, from SplitMix64 seeded by a hash of the seed and the step. A batch depends on nothing else, so
+    a resumed run needs no generator state.
+  - **Schedules.** Steps 0 to ⌊0.7 N⌋ − 1 run at 1e-3; from step ⌊0.7 N⌋ the rate falls linearly to 1e-4 at step
+    N − 1. A2's stages start at steps ⌊0.4 N⌋, ⌊0.6 N⌋ and ⌊0.8 N⌋. The weight average's dᵗ is a running product, like
+    Adam's corrections.
+  - **Checkpoints** hold the parameters, Adam's moments and products, the average and the settings, with a CRC-32C;
+    gate 6 checks that a resumed run equals an uninterrupted one byte for byte.
+  - **Decoding for §8.** Greedy. A1 (and A2 before its last stage) writes a trace first: bytes until the model
+    writes `<|plan|>`, at most 256, after which `<|plan|>` is fed. The JSON may take 512 bytes. Unmasked decoding lets
+    any token win; `<|eos|>` ends the JSON and any other special token stops the decode, which then scores invalid.
+  - **The canary** runs A1 with seed 2026 and a planned N of 2,000, so its 20 minutes stay in the constant-rate part
+    of the schedule whatever N becomes. Every 10 steps it measures the F32 loss on a fixed sample of 256 validation
+    examples. At the end it exports the raw and averaged weights as Q8_0 and decodes all of validation with each,
+    masked and unmasked.

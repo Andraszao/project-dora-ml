@@ -111,6 +111,21 @@ public sealed class AdamOptimizer
         return norm;
     }
 
+    /// <summary>The moments, t, the running products β₁ᵗ and β₂ᵗ and the rate, for a checkpoint (<see cref="TrainingCheckpoint"/>).</summary>
+    internal (float[] M, float[] V, long Step, double Beta1Power, double Beta2Power, float LearningRate) State =>
+        (_m, _v, Step, _beta1Power, _beta2Power, _learningRate);
+
+    /// <summary>Restores the moments, t and the running products a checkpoint stored (the rate is the constructor's).</summary>
+    internal void Restore(ReadOnlySpan<float> m, ReadOnlySpan<float> v, long step, double beta1Power, double beta2Power)
+    {
+        if (m.Length != _m.Length || v.Length != _v.Length) throw new ArgumentException("the moments have the wrong length");
+        m.CopyTo(_m);
+        v.CopyTo(_v);
+        Step = step;
+        _beta1Power = beta1Power;
+        _beta2Power = beta2Power;
+    }
+
     private static float Positive(float value, string name) =>
         value > 0 && float.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(name, $"{name} must be positive and finite; got {value:R}");
 

@@ -11,6 +11,12 @@ public enum GenerationMode
     Chat,
     /// <summary>&lt;|plan|&gt; then one grammar-masked JSON object, always complete within the budget.</summary>
     Plan,
+    /// <summary>
+    /// A trace first (PATHWAY.md §4, arm A1): bytes until the model emits &lt;|plan|&gt; or
+    /// <see cref="GenerationRequest.MaxTraceBytes"/> runs out (then &lt;|plan|&gt; is fed), then the JSON as in
+    /// <see cref="Plan"/>.
+    /// </summary>
+    TracePlan,
 }
 
 public enum StopReason
@@ -19,6 +25,9 @@ public enum StopReason
     TokenBudget,
     JsonComplete,
     ContextFull,
+    /// <summary>An unmasked decode chose a special token where none belongs (anything but &lt;|plan|&gt; in a trace,
+    /// anything but &lt;|eos|&gt; in the JSON).</summary>
+    SpecialToken,
 }
 
 /// <summary>Everything one request may set. Unset halting fields fall back to the model's config.</summary>
@@ -38,6 +47,16 @@ public sealed record GenerationRequest
     public bool TraceLatent { get; init; }
     public int TraceTopK { get; init; } = 5;
 
+    /// <summary>
+    /// Plan modes: mask the JSON with the grammar (the default, as shipped). False decodes it unmasked: any token may
+    /// win, &lt;|eos|&gt; ends the JSON and another special token stops the decode, and in a trace any token may win too.
+    /// Training reports both (PATHWAY.md §12, 2026-12-10), to tell the model's calibration from the decoder's mask.
+    /// </summary>
+    public bool MaskJson { get; init; } = true;
+
+    /// <summary>TracePlan: the longest trace, in bytes, before &lt;|plan|&gt; is fed (PATHWAY §3.3: 256).</summary>
+    public int MaxTraceBytes { get; init; } = 256;
+
     public HaltingPolicy Policy(ModelConfig c) => new HaltingPolicy(
         MaxThoughtSteps ?? c.MaxThoughtSteps,
         MinThoughtSteps ?? Math.Min(c.MinThoughtSteps, MaxThoughtSteps ?? c.MaxThoughtSteps),
@@ -55,6 +74,12 @@ public sealed record GenerationResult
     public required StopReason Stop { get; init; }
     public JsonNode? Json { get; init; }
     public IReadOnlyList<LatentStep>? Trace { get; init; }
+
+    /// <summary>TracePlan: the trace's tokens (bytes), before &lt;|plan|&gt;; null in the other modes.</summary>
+    public IReadOnlyList<int>? TraceTokens { get; init; }
+
+    /// <summary>TracePlan: the trace's text; null in the other modes.</summary>
+    public string? TraceText { get; init; }
     public required int Positions { get; init; }
     public required int ArenaFloats { get; init; }
     public required double ElapsedMs { get; init; }
@@ -67,6 +92,11 @@ public sealed record GenerationResult
         h.Add(-1);
         foreach (int t in OutputTokens) h.Add(t);
         h.Add((int)Stop);
+        if (TraceTokens is not null)
+        {
+            h.Add(-2);
+            foreach (int t in TraceTokens) h.Add(t);
+        }
         foreach (var r in Thoughts)
         {
             h.Add(r.Position); h.Add(r.Token); h.Add(r.Steps); h.Add((int)r.Reason); h.Add(r.PHalt); h.Add(r.Delta);
@@ -91,17 +121,20 @@ public sealed class Generator(RecurrentModel model)
     {
         var c = Model.Config;
         ArgumentOutOfRangeException.ThrowIfNegative(request.MaxNewTokens);
-        if (request.Mode == GenerationMode.Plan && request.MaxNewTokens < 2)
+        bool planMode = request.Mode != GenerationMode.Chat;
+        if (planMode && request.MaxNewTokens < 2)
             throw new ArgumentException("plan mode needs at least 2 new tokens ({})");
+        ArgumentOutOfRangeException.ThrowIfNegative(request.MaxTraceBytes);
         var policy = request.Policy(c);
         var prompt = ByteTokenizer.PromptTemplate(request.Prompt);
-        int extra = request.Mode == GenerationMode.Plan ? 1 : 0;
+        int extra = planMode ? 1 : 0;
         if (prompt.Count + 1 + extra > c.MaxSeqLen)
             throw new ArgumentException($"prompt is {prompt.Count} tokens; the model's context is {c.MaxSeqLen}");
 
         var clock = Stopwatch.StartNew();
         var trace = request.TraceLatent ? new LatentTraceRecorder(request.TraceTopK) : null;
-        int positions = PositionsFor(prompt.Count + extra, request.MaxNewTokens);
+        int traceRoom = request.Mode == GenerationMode.TracePlan ? request.MaxTraceBytes : 0;
+        int positions = PositionsFor(prompt.Count + extra + traceRoom, request.MaxNewTokens);
         using var session = Model.StartSession(positions, trace, poisonArena, pool);
         var thoughts = new List<ThoughtRecord>();
         var output = new List<int>();
@@ -121,14 +154,45 @@ public sealed class Generator(RecurrentModel model)
         var mask = new bool[c.VocabSize];
         var work = new float[c.VocabSize];
         StopReason stop = StopReason.TokenBudget;
-        for (int produced = 0; produced < request.MaxNewTokens; produced++)
+        bool masked = request.MaskJson;
+        List<int>? traceTokens = null;
+        bool ended = false;
+        if (request.Mode == GenerationMode.TracePlan)
+        {
+            // The trace: bytes until the model writes <|plan|>; masked, nothing else may win. Out of room, <|plan|> is fed.
+            traceTokens = [];
+            while (traceTokens.Count < request.MaxTraceBytes)
+            {
+                if (masked) FillTraceMask(mask);
+                else mask.AsSpan().Fill(true);
+                int next = sampler.Next(session.Logits, mask, work);
+                if (next == SpecialTokens.Plan) break;
+                if (SpecialTokens.IsSpecial(next))
+                {
+                    stop = next == SpecialTokens.Eos ? StopReason.EndOfSequence : StopReason.SpecialToken;
+                    ended = true;
+                    break;
+                }
+                traceTokens.Add(next);
+                if (session.Position + 1 > session.MaxPositions) { stop = StopReason.ContextFull; ended = true; break; }
+                Feed(next);
+            }
+            if (!ended)
+            {
+                if (session.Position + 1 > session.MaxPositions) { stop = StopReason.ContextFull; ended = true; }
+                else Feed(SpecialTokens.Plan);
+            }
+        }
+        for (int produced = 0; !ended && produced < request.MaxNewTokens; produced++)
         {
             int remaining = request.MaxNewTokens - produced;
-            bool plan = request.Mode == GenerationMode.Plan;
+            bool plan = planMode && masked;
             if (plan) FillJsonMask(grammar, remaining, mask);
+            else if (planMode) mask.AsSpan().Fill(true);
             else FillChatMask(mask);
             int next = sampler.Next(session.Logits, mask, work);
             if (!plan && next == SpecialTokens.Eos) { stop = StopReason.EndOfSequence; break; }
+            if (planMode && !plan && SpecialTokens.IsSpecial(next)) { stop = StopReason.SpecialToken; break; }
             output.Add(next);
             if (plan)
             {
@@ -144,12 +208,28 @@ public sealed class Generator(RecurrentModel model)
         string text = ByteTokenizer.Decode(output);
         JsonNode? json = null;
         if (stop == StopReason.JsonComplete) json = JsonNode.Parse(Encoding.UTF8.GetBytes(text));
+        else if (planMode && !masked && stop == StopReason.EndOfSequence) json = TryParse(text);
         return new GenerationResult
         {
             Text = text, PromptTokens = prompt, OutputTokens = output, Thoughts = thoughts, Stop = stop, Json = json,
+            TraceTokens = traceTokens, TraceText = traceTokens is null ? null : ByteTokenizer.Decode(traceTokens),
             Trace = trace?.Steps, Positions = session.Position, ArenaFloats = session.Arena.Capacity,
             ElapsedMs = clock.Elapsed.TotalMilliseconds,
         };
+    }
+
+    private static JsonNode? TryParse(string text)
+    {
+        try { return JsonNode.Parse(text); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    /// <summary>A masked trace: any byte, and &lt;|plan|&gt; to end it.</summary>
+    private static void FillTraceMask(Span<bool> mask)
+    {
+        mask.Clear();
+        mask[..256].Fill(true);
+        mask[SpecialTokens.Plan] = true;
     }
 
     /// <summary>Chat: any byte, &lt;|bot|&gt; (think again) and &lt;|eos|&gt;; never the template's other specials.</summary>
