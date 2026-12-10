@@ -29,13 +29,17 @@ public static class Cli
           workflow run ID [--inputs JSON]
           registry [--json | --markdown | --check SPEC.md]   the registered actions; --check compares SPEC.md's table
 
+        training (PATHWAY.md)
+          data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
+          baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
+
         daemon and benchmarks
           serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
           bench [--preset tiny|small | --weights F.dwt] [--steps 1,4,8,16,24] [--tokens 32] [--repeats 5] [--out FILE] [--store DIR]
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -60,6 +64,8 @@ public static class Cli
                 "serve" => Daemon.Serve(args, stdout),
                 "bench" => BenchCommand.Run(args, stdout),
                 "registry" => AutomationCommands.Registry(args, stdout),
+                "data" => TrainingCommands.Data(args, stdout),
+                "baseline" => TrainingCommands.Baseline(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
             };
         }
@@ -69,7 +75,7 @@ public static class Cli
             stderr.WriteLine("run 'doryn help' for usage");
             return 2;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WeightFileException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or WeightFileException or ArgumentException or Training.DataException)
         {
             stderr.WriteLine($"doryn: {e.Message}");
             return 1;

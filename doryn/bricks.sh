@@ -335,13 +335,22 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/AdamOptimizer.cs|norm > clip ?|norm < clip ?'
   '6|src/Doryn.Core/Training/AdamOptimizer.cs|if (!double.IsFinite(norm))|if (double.IsInfinity(norm))'
   '6|src/Doryn.Core/Training/AdamOptimizer.cs|parameters[i] -= lr * mHat / (MathF.Sqrt(vHat) + eps);|parameters[i] -= lr * (mHat / (MathF.Sqrt(vHat) + eps));'
+  '6|src/Doryn.Core/Training/DataGenerator.cs|if (split != Split.Train && Overlaps(candidate, seenGrams, seenValues))|if (split == Split.Test && Overlaps(candidate, seenGrams, seenValues))'
+  '6|src/Doryn.Core/Training/DataGenerator.cs|new PoolShare(perm[(2 * held)..], perm[held..(2 * held)], perm[..held])|new PoolShare(perm[held..], perm[held..(2 * held)], perm[..held])'
+  '6|src/Doryn.Core/Training/DataSources.cs|public const int MaxCueRunTokens = 2;|public const int MaxCueRunTokens = 3;'
+  '6|src/Doryn.Core/Training/DataManifest.cs|report["test_vs_validation"]!.GetValue<int>() != 0)|report["test_vs_validation"]!.GetValue<int>() < 0)'
+  '6|src/Doryn.Core/Training/TemplateRetrieval.cs|if (s > bestScore) { bestScore = s; best = i; }|if (s >= bestScore) { bestScore = s; best = i; }'
+  '6|src/Doryn.Core/Training/TemplateRetrieval.cs|if (holdsOther) runs.Add(request[gapStart..t.Start].Trim(TrimChars));|if (holdsOther) runs.Add(request[gapStart..t.Start].Trim());'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|rename.TryAdd(plan.Steps[i].Id, DataGenerator.StepId(i));|rename.TryAdd(plan.Steps[i].Id, plan.Steps[i].Id);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|example.Category != Category.P && kind is "actions" or "workflow"|example.Category != Category.P && kind is "workflow"'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!))|ru.Text.Length > 0'
 )
 
 self_test() {
   local only="${1:-}" root failures=0 n=0
   root="$LOG_DIR/self-test"
   mkdir -p "$root"
-  copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs -cf - . | tar -xf - -C "$1"; }
+  copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs --exclude=./data/generated -cf - . | tar -xf - -C "$1"; }
 
   # Control: an unmutated copy must be green on every gate that has a planted bug, or "caught" proves nothing.
   copy_tree "$root/control"

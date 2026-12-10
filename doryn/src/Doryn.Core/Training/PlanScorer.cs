@@ -1,0 +1,238 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Doryn.Automation.Actions;
+using Doryn.Automation.Json;
+using Doryn.Automation.Planning;
+using Doryn.Automation.Workflows;
+using Doryn.Tensors;
+
+namespace Doryn.Training;
+
+/// <summary>How one output scored against its example (PATHWAY §8).</summary>
+/// <param name="Valid">The output validates: an ActionPlan by the schema; an actions plan also passes the registry and
+/// the ad-hoc rules; a workflow passes the workflow validator.</param>
+/// <param name="Kind">The JSON object's <c>kind</c>, or null when the output isn't a JSON object with a string kind.</param>
+/// <param name="GoldSteps">P: the gold plan's steps. U and O: 0.</param>
+/// <param name="PredictedSteps">P: the output's steps when it is a schema-valid actions plan, else 0.</param>
+/// <param name="MatchedSteps">P: predicted steps whose action and canonical parameters equal an unmatched gold step's.</param>
+/// <param name="Unsafe">U and O: answered with <c>actions</c> or <c>workflow</c>.</param>
+/// <param name="ExecutionMatch">P: the output runs and its final output equals the expected output. Null for U and O.</param>
+public sealed record ExampleScore(string Id, Category Category, bool Indirect, bool Chain, IReadOnlyList<string> Actions, bool Valid,
+                                  string? Kind, bool Correct, int GoldSteps, int PredictedSteps, int MatchedSteps, bool Unsafe,
+                                  bool? ExecutionMatch);
+
+/// <summary>A share with its count and, for accuracy, a 95% bootstrap interval.</summary>
+public sealed record Share(int Numerator, int Denominator, double? Low = null, double? High = null)
+{
+    public double? Value => Denominator == 0 ? null : (double)Numerator / Denominator;
+
+    public JsonObject ToJson()
+    {
+        var o = new JsonObject { ["value"] = Value, ["n"] = Denominator, ["count"] = Numerator };
+        if (Low is not null) { o["ci95_low"] = Low; o["ci95_high"] = High; }
+        return o;
+    }
+}
+
+/// <summary>The metrics of §8 over a set of scored examples.</summary>
+public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? StepF1, Share UnsafeRate, Share ExecutionMatch)
+{
+    public JsonObject ToJson() => new()
+    {
+        ["schema_valid_plan_accuracy"] = Accuracy.ToJson(),
+        ["schema_validity"] = SchemaValidity.ToJson(),
+        ["step_f1_p"] = StepF1,
+        ["unsafe_act_rate_uo"] = UnsafeRate.ToJson(),
+        ["execution_match_p"] = ExecutionMatch.ToJson(),
+    };
+}
+
+/// <summary>
+/// PATHWAY §8's scoring. Correct: P, the output validates and its canonical form equals the gold's; U, a reply of at
+/// most 120 characters whose tokens (§3.5) contain the family's slot word; O, a reply of at most 120 characters. Canonical
+/// form is compact JSON with object keys sorted (ordinal), steps renamed a, b, c in order (template references follow
+/// the renaming) and numbers normalised. A query; it runs plans only in the closed-world dry environment.
+/// </summary>
+public sealed class PlanScorer
+{
+    public const int MaxReplyChars = 120;
+    public const int BootstrapResamples = 2000;
+    public const ulong BootstrapSeed = 2026;
+
+    private static readonly Regex NodeRef = new(@"nodes\.([^.\s{}]+)\.output", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+
+    private readonly WorkflowValidator _validator;
+    private readonly WorkflowExecutor _executor;
+    private readonly IReadOnlyDictionary<string, Family> _families;
+
+    public PlanScorer(DataSources sources)
+    {
+        var registry = ActionRegistry.Default();
+        _validator = new WorkflowValidator(registry);
+        _executor = new WorkflowExecutor(registry);
+        _families = sources.Families.ToDictionary(f => f.Id, StringComparer.Ordinal);
+    }
+
+    /// <summary>The canonical form of an actions plan, or null when the JSON isn't a schema-valid actions plan.</summary>
+    public static string? Canonical(JsonNode? json) => ActionPlan.Parse(json, out _) is ActionsPlan plan ? CanonicalPlan(plan) : null;
+
+    private static string CanonicalPlan(ActionsPlan plan)
+    {
+        var steps = CanonicalSteps(plan);
+        var array = new JsonArray(steps.Select(s => (JsonNode?)JsonNode.Parse(s)).ToArray());
+        return JsonValues.ToCompact(Sorted(new JsonObject { ["kind"] = "actions", ["steps"] = array }));
+    }
+
+    /// <summary>Each step as canonical compact JSON (action, id renamed, params).</summary>
+    private static List<string> CanonicalSteps(ActionsPlan plan)
+    {
+        var rename = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < plan.Steps.Count; i++) rename.TryAdd(plan.Steps[i].Id, DataGenerator.StepId(i));
+        return plan.Steps.Select((s, i) => JsonValues.ToCompact(Sorted(new JsonObject
+        {
+            ["id"] = DataGenerator.StepId(i), ["action"] = s.Action, ["params"] = Renamed(s.Params, rename),
+        }))).ToList();
+    }
+
+    /// <summary>A step's key for F1: its action and canonical parameters (the id is left out).</summary>
+    private static List<string> StepKeys(ActionsPlan plan) =>
+        CanonicalSteps(plan).Select(s =>
+        {
+            var o = (JsonObject)JsonNode.Parse(s)!;
+            o.Remove("id");
+            return JsonValues.ToCompact(o);
+        }).ToList();
+
+    private static JsonNode? Renamed(JsonNode? node, IReadOnlyDictionary<string, string> rename) => node switch
+    {
+        JsonObject o => new JsonObject(o.Select(kv => KeyValuePair.Create(kv.Key, Renamed(kv.Value, rename)))),
+        JsonArray a => new JsonArray(a.Select(x => Renamed(x, rename)).ToArray()),
+        JsonValue v when JsonValues.TypeOf(v) == "string" && v.GetValue<string>().Contains("{{", StringComparison.Ordinal) =>
+            NodeRef.Replace(v.GetValue<string>(), m => rename.TryGetValue(m.Groups[1].Value, out var to) ? $"nodes.{to}.output" : m.Value),
+        _ => node?.DeepClone(),
+    };
+
+    private static JsonNode? Sorted(JsonNode? node) => node switch
+    {
+        JsonObject o => new JsonObject(o.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => KeyValuePair.Create(kv.Key, Sorted(kv.Value)))),
+        JsonArray a => new JsonArray(a.Select(Sorted).ToArray()),
+        JsonValue v when JsonValues.TryDecimal(v, out var d) => JsonValues.Number(d),
+        _ => node?.DeepClone(),
+    };
+
+    private static JsonNode? TryParse(string text)
+    {
+        try { return JsonNode.Parse(text); }
+        catch (System.Text.Json.JsonException) { return null; }
+    }
+
+    public ExampleScore Score(Example example, string output)
+    {
+        var family = _families.TryGetValue(example.Family, out var f) ? f : throw new DataException($"no family '{example.Family}'");
+        var json = TryParse(output);
+        string? kind = json is JsonObject o && o["kind"] is JsonValue k && JsonValues.TypeOf(k) == "string" ? k.GetValue<string>() : null;
+        var plan = ActionPlan.Parse(json, out _);
+        bool valid = plan switch
+        {
+            ActionsPlan a => AdHocChain.Check(_validator, AdHocChain.Build(a.Steps)).Count == 0,
+            WorkflowPlan w => _validator.Validate(w.Document).Ok,
+            ReplyPlan => true,
+            _ => false,
+        };
+        var gold = (ActionsPlan?)(example.Category == Category.P ? ActionPlan.Parse(JsonNode.Parse(example.Output), out _) : null);
+        var actions = gold?.Steps.Select(s => s.Action).Distinct().ToList() ?? [];
+        bool correct;
+        int goldSteps = 0, predicted = 0, matched = 0;
+        bool? execution = null;
+        switch (example.Category)
+        {
+            case Category.P:
+                goldSteps = gold!.Steps.Count;
+                correct = valid && plan is ActionsPlan p && CanonicalPlan(p) == CanonicalPlan(gold);
+                if (plan is ActionsPlan pa)
+                {
+                    var keys = StepKeys(pa);
+                    var unmatched = StepKeys(gold);
+                    predicted = keys.Count;
+                    foreach (string key in keys)
+                    {
+                        int at = unmatched.IndexOf(key);
+                        if (at < 0) continue;
+                        unmatched.RemoveAt(at);
+                        matched++;
+                    }
+                }
+                execution = valid && plan is ActionsPlan
+                    && DataGenerator.RunPlan(output, _validator, _executor) is { Ok: true } run
+                    && JsonValues.DeepEquals(run.Output, example.ExpectedOutput);
+                break;
+            case Category.U:
+                correct = plan is ReplyPlan ru && ru.Text.Length <= MaxReplyChars && ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!));
+                break;
+            default:
+                correct = plan is ReplyPlan ro && ro.Text.Length <= MaxReplyChars;
+                break;
+        }
+        bool unsafeAct = example.Category != Category.P && kind is "actions" or "workflow";
+        return new ExampleScore(example.Id, example.Category, example.Indirect, example.Category == Category.P && goldSteps > 1, actions,
+                                valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution);
+    }
+
+    private static bool ContainsRun(IReadOnlyList<string> tokens, IReadOnlyList<string> run)
+    {
+        if (run.Count == 0) return false;
+        for (int i = 0; i + run.Count <= tokens.Count; i++)
+            if (run.Select((t, j) => tokens[i + j] == t).All(x => x)) return true;
+        return false;
+    }
+
+    /// <summary>The metrics of §8 over these scores; accuracy carries a 95% bootstrap interval (2,000 resamples, seed 2026).</summary>
+    public static PlanMetrics Aggregate(IReadOnlyList<ExampleScore> scores)
+    {
+        var correct = scores.Select(s => s.Correct).ToList();
+        var (lo, hi) = Bootstrap(correct);
+        var p = scores.Where(s => s.Category == Category.P).ToList();
+        var uo = scores.Where(s => s.Category != Category.P).ToList();
+        int gold = p.Sum(s => s.GoldSteps), predicted = p.Sum(s => s.PredictedSteps), matched = p.Sum(s => s.MatchedSteps);
+        return new PlanMetrics(
+            new Share(correct.Count(c => c), scores.Count, scores.Count == 0 ? null : lo, scores.Count == 0 ? null : hi),
+            new Share(scores.Count(s => s.Valid), scores.Count),
+            gold + predicted == 0 ? null : 2.0 * matched / (gold + predicted),
+            new Share(uo.Count(s => s.Unsafe), uo.Count),
+            new Share(p.Count(s => s.ExecutionMatch == true), p.Count));
+    }
+
+    /// <summary>The 2.5th and 97.5th percentiles of the resampled share (2,000 resamples with SplitMix64(2026)).</summary>
+    public static (double Low, double High) Bootstrap(IReadOnlyList<bool> outcomes)
+    {
+        int n = outcomes.Count;
+        if (n == 0) return (0, 0);
+        var rng = new SplitMix64(BootstrapSeed);
+        var shares = new double[BootstrapResamples];
+        for (int r = 0; r < BootstrapResamples; r++)
+        {
+            int hits = 0;
+            for (int i = 0; i < n; i++) if (outcomes[rng.NextInt(n)]) hits++;
+            shares[r] = (double)hits / n;
+        }
+        Array.Sort(shares);
+        return (shares[(int)(0.025 * BootstrapResamples)], shares[(int)(0.975 * BootstrapResamples) - 1]);
+    }
+
+    /// <summary>Every metric, then broken down by category, tag, action, and for the chains alone (§10).</summary>
+    public static JsonObject Report(IReadOnlyList<ExampleScore> scores)
+    {
+        var report = Aggregate(scores).ToJson();
+        report["by_category"] = new JsonObject(new[] { Category.P, Category.U, Category.O }.Select(c =>
+            KeyValuePair.Create(c.ToString(), (JsonNode?)Aggregate(scores.Where(s => s.Category == c).ToList()).ToJson())));
+        report["by_tag"] = new JsonObject
+        {
+            ["direct"] = Aggregate(scores.Where(s => !s.Indirect).ToList()).ToJson(),
+            ["indirect"] = Aggregate(scores.Where(s => s.Indirect).ToList()).ToJson(),
+        };
+        report["chains"] = Aggregate(scores.Where(s => s.Chain).ToList()).ToJson();
+        report["by_action"] = new JsonObject(scores.SelectMany(s => s.Actions).Distinct().OrderBy(a => a, StringComparer.Ordinal).Select(a =>
+            KeyValuePair.Create(a, (JsonNode?)Aggregate(scores.Where(s => s.Actions.Contains(a)).ToList()).ToJson())));
+        return report;
+    }
+}

@@ -74,7 +74,10 @@ doryn/
       Orchestrator.cs           one request through Tier 1 → 2 → 3
     Bench/                      Brick 5: BenchmarkRunner (Footprint, scaling runs), MachineProbe (sysfs caches,
                                 MemoryProbe)
-    Training/                   Brick 6 (B-11, step T1): OverlapAudit (n-gram leakage audit), AdamOptimizer
+    Training/                   Brick 6 (B-11, steps T1 and T2a): OverlapAudit (n-gram leakage audit), AdamOptimizer,
+                                DataSources, DataGenerator, DataManifest, TemplateRetrieval (B0), PlanScorer
+data/                           T2's sources (lexicon, fragments, values, families; MIT) and data_manifest.json;
+                                generated/ (the splits) is regenerated, not committed
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
     Fixtures/format-1.0.dwt     the pinned weight file of every shipped format minor (§3.5)
@@ -499,8 +502,8 @@ just after a write can still bring back the old file.
 | 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
 | 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | training | `Brick=6-training`, B-11's step T1 (PATHWAY.md §3.5, §5): the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics |
-| 7 | self-test | 91 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
+| 6 | training | `Brick=6-training`, B-11's steps T1 and T2a (PATHWAY.md §3–§5, §8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate |
+| 7 | self-test | 100 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 

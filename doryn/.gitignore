@@ -3,3 +3,4 @@ obj/
 runs/
 *.dwt
 !tests/**/Fixtures/*.dwt
+data/generated/

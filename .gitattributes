@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# doryn: the data sources and manifest are hashed byte for byte (data_manifest.json); keep LF everywhere
+doryn/data/*.json text eol=lf

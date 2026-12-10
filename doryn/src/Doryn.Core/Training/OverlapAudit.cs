@@ -3,6 +3,12 @@ using System.Text;
 
 namespace Doryn.Training;
 
+/// <summary>A normalised token and the span of the text it came from.</summary>
+public readonly record struct TokenSpan(string Token, int Start, int Length)
+{
+    public int End => Start + Length;
+}
+
 /// <summary>One text to audit: an example's id and its text (a request, or one literal value).</summary>
 public readonly record struct AuditItem(string Id, string Text);
 
@@ -62,18 +68,27 @@ public static class OverlapAudit
     /// text as it is, and a host ICU's tables would differ between machines. So other compatibility forms (superscripts,
     /// ligatures) and decomposed accents are not unified; T2 keeps requests and values printable ASCII.
     /// </remarks>
-    public static IReadOnlyList<string> Tokens(string text)
+    public static IReadOnlyList<string> Tokens(string text) => TokenSpans(text).Select(t => t.Token).ToList();
+
+    /// <summary>The same tokens as <see cref="Tokens"/>, each with where it stands in <paramref name="text"/> (UTF-16 offsets).</summary>
+    public static IReadOnlyList<TokenSpan> TokenSpans(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        var tokens = new List<string>();
+        var tokens = new List<TokenSpan>();
         var current = new StringBuilder();
+        int start = 0, at = 0;
         foreach (Rune raw in text.EnumerateRunes())
         {
             Rune r = Rune.ToLowerInvariant(Fold(raw));
-            if (IsTokenRune(r)) current.Append(r.ToString());
-            else if (current.Length > 0) { tokens.Add(current.ToString()); current.Clear(); }
+            if (IsTokenRune(r))
+            {
+                if (current.Length == 0) start = at;
+                current.Append(r.ToString());
+            }
+            else if (current.Length > 0) { tokens.Add(new TokenSpan(current.ToString(), start, at - start)); current.Clear(); }
+            at += raw.Utf16SequenceLength;
         }
-        if (current.Length > 0) tokens.Add(current.ToString());
+        if (current.Length > 0) tokens.Add(new TokenSpan(current.ToString(), start, at - start));
         return tokens;
     }
 

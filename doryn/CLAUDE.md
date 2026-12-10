@@ -8,7 +8,7 @@ DORYN ("son of DORA") is a **separate project** in this repo: a stateless, offli
    iterated T times → coda) with continuous thought: at `<|bot|>` the core's hidden state is fed back without passing
    through the vocabulary, until a halting head (p_halt = σ(w·h + b)), convergence (‖h_t − h_{t−1}‖₂) or the step cap
    stops it. `--trace-latent` shows the Logit Lens and p_halt per step. **The shipped weights are synthetic and
-   untrained**: B-11 (training) is pre-registered in `PATHWAY.md` and only its step T1 exists. The mechanics are real
+   untrained**: B-11 (training) is pre-registered in `PATHWAY.md`; steps T1 and T2a's data and baseline exist. The mechanics are real
    and gated; the text is noise.
 2. **Neuro-symbolic automation.** Tier 1: a deterministic router (commands, raw JSON calls, phrase triggers of active
    workflows, exact decimal arithmetic), p99 well under 1 ms. Tier 2: the model in plan mode emits a grammar-masked
@@ -38,7 +38,10 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              ExactMath, SpeedBudget), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer), Suggest.cs,
              Orchestrator.cs
   Bench/     Brick 5: BenchmarkRunner (Footprint), MachineProbe (sysfs caches), MemoryProbe
-  Training/  Brick 6 (B-11, T1): OverlapAudit (exact n-gram leakage audit), AdamOptimizer (ported from dora-bio, MIT)
+  Training/  Brick 6 (B-11): OverlapAudit (exact n-gram leakage audit), AdamOptimizer (ported from dora-bio, MIT) (T1);
+             DataSources, DataGenerator (SplitMix64, symbolic teacher), DataManifest, TemplateRetrieval (B0),
+             PlanScorer (PATHWAY §8) (T2a)
+data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon)
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
@@ -164,7 +167,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 1 minute)
-./bricks.sh                 # gates 0-7: adds the self-test, 91 planted bugs (about 20 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 100 planted bugs (about 20 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 2 minutes)
 dotnet build Doryn.sln -c Release

@@ -80,7 +80,7 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 ## What is tested
 
 `./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 20 minutes), which
-plants 91 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
+plants 100 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
 control copy must stay green. Gate 0 checks that the counts in this table, the gate list and the figures the code
 defines (actions, vocabulary, context, thought steps) match the docs, and that SPEC's action table is the registry's.
 `./bricks.sh --variants` reruns gates 1–6's tests with tiered compilation off, tiered PGO off, server GC and a Debug
@@ -94,7 +94,7 @@ build (2026-12-09: all five configurations green, 314 tests each).
 | 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; the committed format-1.0 fixture matches its pinned SHA-256, reads back as the model it was written from, and the writer reproduces it; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 8 |
 | 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; action versions are exact and recorded at activation; dead outputs are refused at activation; repeat nodes unroll into acyclic graphs within their caps; "did you mean" suggestions; Tier 1 p99 within the pace-scaled budget | 34 |
 | 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes; misspelt commands and options get a suggestion; `registry --json/--markdown/--check` | 11 |
-| 6 | training | B-11's first step (T1, [`PATHWAY.md`](PATHWAY.md)): the leakage audit folds case and full-width forms, checks every 4-token window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam follows a double-precision reference through clipping and a lowered rate, keeps its moments between steps, clips by the global norm, refuses a rising learning rate and a non-finite gradient, and gives pinned bits with intrinsics on or off | 12 |
+| 6 | training | B-11 ([`PATHWAY.md`](PATHWAY.md)). T1: the leakage audit folds case and full-width forms, checks every 4-token window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam follows a double-precision reference through clipping and a lowered rate, keeps its moments between steps, clips by the global norm, refuses a rising learning rate and a non-finite gradient, and gives pinned bits with intrinsics on or off. T2a: the sources regenerate the committed `data/data_manifest.json` byte for byte; every source has an allowed licence and its hash; the audit reads zero; pools split three ways without sharing; quotas and limits hold; every gold plan validates and runs to its expected output; every example rebuilds from its annotations; sources with non-ASCII bytes, a disallowed licence, a 3-token cue or a 2-entry pool are refused, and so is a family whose plan fails; B0 breaks ties by the lowest id; the scorer renames steps, counts F1 and flags acting on a U or O request | 21 |
 
 CI (`.github/workflows/doryn.yml`) runs gates 0–6 on x64 and arm64, plus the self-test and the runtime variants, on
 PRs into `main`, on pushes to `main` and on manual runs.
@@ -176,5 +176,6 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   - **B-9:** suggestions are only text in an error message. Nothing ever runs under a suggested name.
   - **B-10:** a repeat's count is a literal. There is no "until" condition and no repeat inside a repeat.
 
-  Still open: B-11 (training). It is pre-registered in [`PATHWAY.md`](PATHWAY.md); step T1 (the leakage audit and the
-  optimizer, gate 6) is built, and nothing has been trained.
+  Still open: B-11 (training). It is pre-registered in [`PATHWAY.md`](PATHWAY.md). Step T1 (the leakage audit and the
+  optimizer) and T2a's data (`doryn data write|check`), B0 baseline (`doryn baseline`) and scorer are built, in gate 6.
+  Nothing has been trained.
