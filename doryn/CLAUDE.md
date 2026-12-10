@@ -23,7 +23,7 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 ## Layout
 
 ```
-SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-13)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
+SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-18)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)

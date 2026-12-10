@@ -24,6 +24,11 @@ with a gate check and at least one planted bug (15 new, 79 in all). Their §3 ma
 code. Its first step adds the n-gram leakage audit and the optimizer, with gate 6 and 12 planted bugs (91 in all); the
 self-test is now gate 7. Nothing has been trained, so B-11 stays open.
 
+**Status update (2026-12-10, unmerged branches):** the first pass read each repository's default branch only. §6 adds
+the 17 other branches that hold unmerged commits (164 in all), and backlog items B-14 to B-18, all open. Nothing in §6
+changes T2b: its arms, data, selection and exam stay as `PATHWAY.md` set them. Two of its findings became analyses
+that are reported only, pre-registered in `PATHWAY.md` §12 before A2 trained.
+
 **Method:**
 
 - I read the five small repositories myself.
@@ -456,7 +461,8 @@ Status key: ✓ DORYN already has it; ≈ DORYN does it differently, on purpose;
 
 The first pass built none of these. The second pass (2026-12-09) fixed B-1, B-2, B-3, B-8, B-12 and B-13, and the
 third fixed B-4, B-5, B-6, B-7, B-9 and B-10. Their **Done** notes say what was built, which sometimes differs from
-the proposal. Each fix has a gate check and at least one planted bug. Only B-11 is open.
+the proposal. Each fix has a gate check and at least one planted bug. Of B-1 to B-13, only B-11 is open. B-14 to
+B-18 come from §6's audit of the unmerged branches (2026-12-10) and are listed there, all open.
 
 | # | Gap | Evidence | Proposed change |
 |---|---|---|---|
@@ -488,3 +494,118 @@ the proposal. Each fix has a gate check and at least one planted bug. Only B-11 
 | Bio-Dora, genetic-algo-art, maths, n8n-flows | none (empty, or prose only) | nothing to copy |
 
 This is a reading of the licence files, not legal advice.
+
+---
+
+## 6. Addendum (2026-12-10): the unmerged branches
+
+The first pass read each repository's default branch only. This addendum reads the other branches. Like the first
+pass, it changes no application code.
+
+**Method.**
+
+- I listed every branch of the 12 repositories through the GitHub API and compared each with its repository's
+  default branch.
+- I read the commit messages of every branch that has commits the default branch lacks. For the 6 branches that bear
+  on DORYN, I also read the changed files and the documents named below.
+- DORYN's own working branch in `project-dora-ml` is left out.
+- A branch's own copy of a file is cited as `branch:path`.
+
+**What exists.** 17 branches hold 164 commits that their default branch lacks:
+
+- maths: 7 branches, 99 commits;
+- project-sand: 2 branches, 39 commits;
+- hex_kitchen: 2 branches, 11 commits;
+- gaonet: 2 branches, 9 commits;
+- project-dora-ml: 3 branches, 4 commits;
+- Bio-Dora: 1 branch, 2 commits.
+
+Eight other branches add nothing reviewable:
+
+- five have no commits beyond their default branch: maths `ccr-1b3ddf9d-61d3sr`, hex_kitchen
+  `claude/hex-kitchen-progression-feel-4n1fl6` and `claude/unlocks-schedule-alignment-xnqvqy`, and gaonet
+  `claude/substrate-v3-explore` and `claude/substrate-v3-watertight-plan-kjc3fn`;
+- three gaonet branches share no history with `main`, so they can't be compared:
+  - `backup/pre-image-purge`, a backup made before an image purge;
+  - `claude/gaogao-3d-genome-gvrkfg`, a 3D "genome lens", last changed 2026-07-15;
+  - `ws/opus-execution`, last changed 2026-07-07.
+
+  Their last commits are web-app work with nothing for DORYN.
+
+The other 6 repositories have their default branch only. Pocket-Sim's default branch is itself a `ccr-*` branch, which
+the first pass read.
+
+| Repository | Branch | Commits ahead | What it adds | For DORYN |
+|---|---|---|---|---|
+| maths | `claude/terracore-spatial-engine-d1k76u` | 45 | TerraCore: a C++ core (geodesy, S2 cells, a vector-tile mesher) loaded in Godot 4.5 as a GDExtension, a .NET domain and server, a Godot .NET client. Fuzz targets for its rule and tile parsers, a seed corpus, and a replay runner (`terracore/native/fuzz/`) | **B-15**: fuzzing with a committed replay corpus |
+| maths | `ccr-a053e800-e7kgfq` | 18 | an image shuffler and "Pictoku", a daily picture puzzle | none |
+| maths | `claude/pickleball-game-gdd-cx5ouo` | 14 | a pickleball game design document and a graybox prototype | none |
+| maths | `ccr-b602ef85-iwnvvu` | 7 | "Kiln & Keep", a Godot 4.7 mobile prototype | none |
+| maths | `ccr-d22bfc84-ej99vx` | 6 | the neuralese study: CPU-sized PyTorch experiments in continuous thought (a Coconut replica, probes, a signalling game), 1,551 lines in `neuralese/` | **§12 thought-norm check; B-18** |
+| maths | `ccr-be86cf41-2xqxe3` | 5 | notes on Calabi–Yau threefolds, waves at junctions and T-duality on a grid | none |
+| maths | `ccr-fa16a079-b68e8r` | 4 | a 3D coordinate grid and a string-art sketch | none |
+| project-sand | `ccr-d4d612e6-yz590z` | 35 | GPU granular sand: a grain layer, force fields, colliders, a sand lab, audio, and headless gates in CI | a minimum flow depth that stops endless creep (below) |
+| project-sand | `ccr-be86cf41-2xqxe3` | 4 | "String City": OpenStreetMap roads as vibrating strings | none |
+| hex_kitchen | `claude/hex-kitchen-beat-ladder` | 10 (17 behind) | the beat ladder in the game; a measured "feel audit" | none new: its codegen and `--check` pattern is §2's |
+| hex_kitchen | `claude/ladder-opening-realign-wip` | 1 (17 behind) | work in progress on the ladder's opening | none |
+| gaonet | `claude/gaogao-refinement-recommendations-l9z82j` | 8 | print-ready exports, a perceptibility gate, a screenshot harness, `DECISIONS.md` | none new: `DECISIONS.md` is the standing-decisions log that `PATHWAY.md` §12 already keeps |
+| gaonet | `claude/substrate-v3-branch-review-rrtmpi` | 1 (27 behind) | a written review of two substrate-v3 branches | none |
+| Bio-Dora | `ccr-d22bfc84-ej99vx` | 2 | a pre-registered probing study of dora-bio: probes, activation patching and verdicts per seed (`PREREG.md`, `biodora/`, `results/prereg-01/`) | **§12 analysis (b); B-14** |
+| project-dora-ml | `ccr-d22bfc84-ej99vx` | 1 | dora-bio brick 57: every layer of a forward pass exported, an independent reader, matched noise pairs | **B-14**: the export pattern (MIT, may be ported) |
+| project-dora-ml | `claude/artificial-life-gdd-rkj1ve` | 2 (142 behind) | a design document for an artificial-life game | none |
+| project-dora-ml | `claude/project-description-z6ny17` | 1 | a dora-bio PATHWAY note: a challenge submission that closed unsubmitted | none |
+
+**The findings that matter, as read.**
+
+- **Readable is not the same as used** (Bio-Dora, `ccr-d22bfc84-ej99vx:results/prereg-01/summary.md`).
+  - **Probes read the code well.** MLP probes read dora-bio's noise-correlation code at a pixel AUC near 0.93 at the
+    best layer.
+  - **Patching shows the network barely uses it.** Patching that probed direction from one scene into another closed
+    0.000 to 0.003 of the behaviour gap, on 50 pairs per seed. Patching the whole layer closed all of it (1.000).
+  - **Lesson for DORYN:** what `--trace-latent`'s Logit Lens shows may not be what the next iterations use.
+    `PATHWAY.md` §12 (2026-12-10) pre-registers a causal check on A2: iteration ablation and cross-request state
+    patching, against the lens.
+- **Fed-back thoughts must keep an embedding's scale** (maths, `ccr-d22bfc84-ej99vx:neuralese/README.md`).
+  - The study's model is trained from scratch with a Coconut-style curriculum, seed 0.
+  - With thoughts rescaled to the average embedding length, it answers 0.997 of 2,000 held-out problems.
+  - Fed raw, the last hidden state is more than 10 times longer, and accuracy falls to 0.452.
+  - Its other change from the paper was moving `<eot>` after the written steps ("in-place layout"). Following the
+    paper, it also resets the optimizer at each stage and gives each stage its own warmup, two things DORYN's
+    pre-registration rules out.
+  - Its results come from one seed.
+  - DORYN feeds the state back through `StateNorm` and an adapter, not raw. §12's thought-norm check measures whether
+    that is enough.
+  - **What the branch doesn't have:** any halting loss. Its thoughts are a fixed number of new positions, with no
+    halting.
+- **An absolute floor ends endless motion** (project-sand, `ccr-d4d612e6-yz590z:shaders/sand_sim.glsl`,
+  `FLOW_MIN_DEPTH`).
+  - A thinning flow on a face at exactly its failure slope would creep forever and keep the simulation awake. Below
+    0.1 mm it rejoins the bed, and the simulation goes idle.
+  - DORYN's convergence rule (‖h_t − h_{t−1}‖₂ ≤ τ_δ) is the same kind of floor. T2b's thought report shows whether
+    A2's state ever reaches it.
+  - I found no check that compares 30 and 60 frames a second: the branch's gates run at a fixed 30.
+- **Fuzz with a corpus that replays** (maths, `claude/terracore-spatial-engine-d1k76u:terracore/native/fuzz/`).
+  - The branch has fuzz targets for TerraCore's rule and tile parsers, a seed generator, a seed corpus, and a replay
+    runner that reruns the corpus without the fuzzer.
+  - DORYN's parsers (`JsonGrammar`, `JsonValues.Parse`, the router, the daemon's request reader) are tested only by
+    examples. The canary's repeated-key crash (`PATHWAY.md` §12) is the kind of input a fuzzer finds first.
+  - The number of inputs replayed was not checked.
+
+**Licences.**
+
+- No audited branch adds a licence file except project-dora-ml's, which keeps the repository's MIT licence.
+- So dora-bio brick 57's export code (`ccr-d22bfc84-ej99vx:dora-bio/src/DoraBio.Core/ActivationExport.cs`) may be
+  ported, with its notice.
+- maths (TerraCore and the neuralese study), Bio-Dora, project-sand, hex_kitchen and gaonet carry no licence on these
+  branches. Everything taken from them here is an idea or a pattern, re-implemented in C#. Their code is never copied.
+- §5's row "Bio-Dora, maths: nothing to copy" still holds for code. Their branches now also contribute ideas.
+
+**Backlog (all open; none changes T2b).**
+
+| # | Gap | Evidence | Proposed change |
+|---|---|---|---|
+| B-14 | The A2 analyses pre-registered in `PATHWAY.md` §12 (2026-12-10) can't run: the latent loop has no way to fix its iteration count from outside or to replace the state fed into one iteration, and there is no per-iteration export | Bio-Dora's patching study; dora-bio brick 57's export and independent reader (MIT) | A seam in the latent loop, used only by an analysis command, never by `select` or `exam`. With no intervention, decodes stay bit for bit `Generator`'s, and a gate checks that. Export each iteration's state and lens, with brick 57's pattern: every value recomputes from the one before, and an independent reader checks the bytes. Built and run after T2b's exam, on validation only |
+| B-15 | `JsonGrammar`, `JsonValues.Parse`, the router and the daemon's request reader are tested by examples, not fuzzed | TerraCore's fuzz targets and replay runner; the canary's repeated-key crash | A deterministic fuzz harness: SplitMix64-seeded mutations of a seed corpus of plans, workflows, raw JSON calls and HTTP requests. Its committed replay corpus runs in the owning gates, and every failure found becomes a corpus entry. Properties: the grammar's complete documents are exactly those `JsonValues.Parse` accepts, within the grammar's limits; nothing throws past its documented exceptions; the router stays within its budget; the daemon answers 4xx and keeps serving |
+| B-16 | The plan mask checks JSON syntax only and allows whitespace, so almost no byte is ever forced: the model spells every key and action name byte by byte | Measured on the 1,220 validation gold outputs (187,505 bytes) under a mask that knows the ActionPlan schema, the registry's 20 names and compact canonical spelling. 71% of the bytes, and a median of 70% per output, have exactly one allowed continuation. Free bytes are counted as: the kind's first byte; each action name up to its unique prefix (`text.r` for `text.replace@1`, 6 bytes); each parameter's value; whether another step follows; and a reply's text | A schema-aware mask as a second, opt-in decode, plus batched prefill of each forced run: one forward pass over the run fills the cache as single steps would. Forced bytes still need forward passes for the cache, so the saving is the batching, not skipping them. Gates: under the v1 mask, decodes don't change by one bit; under the new mask, batched prefill equals step-by-step decoding bit for bit. The new mask changes what the model outputs, so it never replaces T2b's decode. A future pass pre-registers it as an arm |
+| B-17 | arm64 determinism is claimed but CI's arm64 job has never run | DORYN's README; gaonet's Chromium-against-Node parity tests and per-version golden digests (§2) | Run `.github/workflows/doryn.yml` by manual dispatch, or with the first PR into `main`, and record the result. Nothing needs porting: `DetMath` already gives the deterministic functions that gaonet takes from fdlibm |
+| B-18 | Candidates for the next training pass, each to be pre-registered in `PATHWAY.md` §12 before it trains | the neuralese study; Pocket-Sim's validator, which names each reference that fails to resolve and suggests one by edit distance (§2; no other structured hint was found); T2b's own results | 1. Thought rescaling, only if §12's thought-norm check reads "outside embedding scale" or "drifts". 2. A fix-hint retry arm: on a refused plan, the validator's one-line hint (a missing scope, an unread output) is appended and the model decodes once more. It is scored as its own arm, because §9 measures one attempt. The hint is text and nothing is repaired automatically, so "refuse; never repair" holds. 3. Conflicting and compound phrasing families (two requests in one; cues that point at two actions), as new families with their own leakage audit. 4. A per-stage optimizer reset, as a named ablation |

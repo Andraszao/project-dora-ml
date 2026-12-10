@@ -21,11 +21,12 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   runs a small sub-DAG a literal 1–64 times; it is unrolled when the workflow is parsed, so every graph that runs is
   still acyclic. Active workflows run through Tier 1.
 
-> **Read this before anything else: the model's weights are synthetic and untrained.** No model has been trained.
-> Training (B-11) is pre-registered in [`PATHWAY.md`](PATHWAY.md), and only its first step, a leakage audit and an
-> optimizer, is built. The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache,
-> the weight format and grammar masking. Its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the
-> whole workflow engine do not need the model and work fully.
+> **Read this before anything else: the model's shipped weights are synthetic and untrained.** Training (B-11) is
+> pre-registered in [`PATHWAY.md`](PATHWAY.md). Its tooling is built, and its matrix (T2b) started on 2026-12-10, but
+> no trained weights ship and no score is published before PATHWAY §9's one read of the test split. The model's
+> mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight format and grammar
+> masking. Its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the whole workflow engine do not need
+> the model and work fully.
 
 `SPEC.md` is the contract. It holds the directory tree, the architecture, the `.dwt` binary weight format (§3), the
 workflow schema (§4) and the gates (§6). `CLAUDE.md` gives the working rules.
@@ -130,12 +131,13 @@ Your numbers will differ. `bench.json` records the machine it ran on.
 
 ## Limitations
 
-- **Untrained weights.** Nothing has been trained, so Tier 2 can't produce useful plans. B-11's pre-registration
-  ([`PATHWAY.md`](PATHWAY.md)) fixes the data rules, splits, leakage audit, arms and adoption rule before any training
-  code; of the trainer, only the audit and the optimizer exist. With weights loaded, `doryn run` will usually refuse
-  the plan. The grammar mask guarantees syntactically valid JSON, not a valid ActionPlan, and the plan is checked
-  against `action-plan.schema.json` afterwards. A trained `.dwt` would load unchanged, if one existed (header flag
-  bit 0 marks trained weights). Any accuracy figure would also need a held-out evaluation set, and none exists yet.
+- **Untrained weights.** No trained weights ship, so Tier 2 can't produce useful plans. B-11's pre-registration
+  ([`PATHWAY.md`](PATHWAY.md)) fixed the data rules, splits, leakage audit, arms and adoption rule before any training
+  code. The trainer is built and T2b's matrix is running, but nothing it trains ships before its exam. With the
+  shipped weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees syntactically valid
+  JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json` afterwards. A trained `.dwt`
+  loads unchanged (header flag bit 0 marks trained weights). No accuracy figure is published before PATHWAY §9's one
+  read of the held-out test split.
 - **Small model, byte tokenizer.** The vocabulary is 264 tokens: 256 bytes plus 8 special tokens. Context is 256
   bytes (`tiny`) or 1,024 bytes (`small`). Each request runs on one thread; for determinism there is no parallel
   reduction.
@@ -182,3 +184,7 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   `exam` and `tools/t2b.sh`). Only T2a's 20-minute canary has trained, on the train split and scored on validation;
   its weights aren't shipped and no score is published before PATHWAY §9 (§12 records its step time and what it
   changed).
+
+  A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all open and all
+  for after T2b (§6 of the report). Two of its findings are analyses of A2's thought, pre-registered in PATHWAY §12
+  before A2 trained and reported only: they change no training run, selection or exam.

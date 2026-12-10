@@ -525,3 +525,99 @@ Entries are dated, say what changed and why, and say whether any score had been 
   - **Thought report (§10).** For each decode: iterations per request, halting reasons, and at each iteration the
     minimum, 10th, 50th and 90th percentiles and maximum of ‖h_t − h_{t−1}‖₂ and of p_halt, with the counts at or under
     τ_δ and at or over τ_p. The iterations the head saved are A2's stage-3 mean iterations with the head on against off.
+- **2026-12-10, T2b: two analyses of A2's thought, reported only, set before A2 trains.** No A2 run of the matrix had
+  started: A0 with seed 2026 had reached its first export (step 133). No A2 checkpoint existed and none had been scored.
+  The owner asked for these two analyses after the unmerged-branch addendum of `DORYN_MINING_REPORT.md` (§6 there):
+  Bio-Dora's probing study found a code that probes read well but that patching shows the network barely uses, and the
+  neuralese study in `maths` found that fed-back thoughts must stay near an embedding's length.
+  - **What they change: nothing that §5 to §9 decide.** Not training, the loss, the checkpoints, the exports,
+    `doryn select`, `doryn exam`, §9's verdict or what ships. They read the validation split only, never test. They
+    run after `runs/t2b/exam/report.json` exists, so the selection is sealed before they start and they can't slow the
+    matrix or the exam. Their readings below are fixed now and are reported, whatever they show, with T2b's results.
+  - **Models.** For each A2 seed, the raw exports at steps 535, 803, 1,071 and 1,339: the last export of stages 0, 1, 2
+    and 3. Analyses (a) and (b) use step 1,339 only. Every decode is masked and greedy, on the exported Q8_0 file
+    through `Generator`, as §8's scores are. Where a protocol below doesn't fix the number of core iterations at
+    `<|bot|>`, the halting head is as §7's guard set it for that export. A correct output is §8's "correct".
+  - **(a) Iteration ablation.** Decode all 1,220 validation examples with exactly k core iterations at `<|bot|>`
+    (`MinThoughtSteps` = `MaxThoughtSteps` = k) for k = 1 to 6, and once as shipped (1 to 6 iterations, halting as
+    the guard left it).
+    - **Per k:** the correct count, and each output's change against the k = 6 decode, the depth A2 trained at:
+      - identical;
+      - a slot flip: same kind and action sequence, and a canonical parameter differs;
+      - an action flip: the kind or the action sequence differs;
+      - invalid in either decode.
+    - **The Logit Lens against the cause.** At each iteration t of the k = 6 decode:
+      - the lens distribution, the softmax of FinalNorm(h_t)·Embedᵀ over all 264 tokens, as `--trace-latent` computes
+        it;
+      - its total-variation distance from the lens at t = 6;
+      - the state distance ‖h_t − h_6‖₂ / ‖h_6‖₂.
+
+      For k = 1 to 5, the area under the ROC curve (AUC) of each distance at t = k for predicting that stopping at k
+      flips the plan (a slot or action flip).
+    - **Reading:**
+      - "depth beyond one iteration is used" if 100 × (correct at k = 6 − correct at k = 1) ≥ 2 × 1,220 on every seed;
+      - "not used" if the two counts are within 1 point (12.2 examples) on every seed;
+      - otherwise "unresolved".
+  - **(b) Cross-request state patching.** Every decode here runs exactly 6 iterations (`MinThoughtSteps` =
+    `MaxThoughtSteps` = 6), so neither the halting head nor convergence can stop the loop early.
+    - **Eligible examples:** validation P examples whose 6-iteration decode is correct. If fewer than 20 are eligible,
+      (b) is reported as not run, with the count.
+    - **Pairs:**
+      - an ordered pair (A, B) of eligible examples from different families whose gold action sequences differ;
+      - 500 pairs per seed, drawn with replacement by SplitMix64 (seed 2026) from all such pairs;
+      - **controls:** 500 pairs (B′, B) drawn the same way, where B′ ≠ B comes from B's own family and has the same
+        gold action sequence.
+    - **The patch:** decode B, but feed A's state h₅ (from A's own unpatched decode) into the sixth iteration:
+      u₆ = Adapter([h₅ᴬ ; e_B]). Everything else is B's own: its prompt, its cache and its prelude output e_B, which
+      every iteration re-injects. Each iteration overwrites the position's keys and values, so the sixth iteration's
+      state and cache are the thought's only route to the tokens after it. The patch therefore replaces the carried
+      state and nothing else.
+    - **Per pair:**
+      - an action transfer: the patched plan's kind and action sequence equal A's gold;
+      - retained: they equal B's gold;
+      - other: anything else, invalid output included.
+
+      Among action transfers, the parameters are counted as A's gold values, B's gold values, or neither.
+    - **The Logit Lens against the cause** (Bio-Dora's readable-versus-used question). Per pair:
+      - the total-variation distance between A's and B's lens distributions at t = 6;
+      - the state distance ‖h₅ᴬ − h₅ᴮ‖₂ / ‖h₅ᴮ‖₂.
+
+      The AUC of each for predicting an action transfer.
+    - **Reading the transfers:**
+      - "the carried state holds the plan's actions" if the action-transfer rate is at least 0.50 on every seed and
+        the controls' rate of anything but retained is at most 0.10;
+      - "it doesn't" if the action-transfer rate is at most 0.10 on every seed;
+      - otherwise "partial".
+    - **Reading the lens:**
+      - "the lens tracks what the state carries" if the lens AUC is at least 0.75 on every seed;
+      - "readable but not what is used" if the lens AUC is at most 0.60 on every seed and the state distance's AUC
+        is higher than the lens's on every seed;
+      - otherwise "unresolved".
+
+      An AUC with no positives or no negatives is reported as undefined.
+  - **Thought-norm ratio.**
+    - **What is measured:** for each model listed under "Models" and each validation example, the ratio
+      ‖h_t‖₂ / ‖e‖₂ at every iteration t at `<|bot|>`. Here e is the prelude's output at that position, the vector
+      every iteration re-injects.
+    - **Decode:** exactly the stage's iteration count (1, 2, 4 and 6 for stages 0 to 3).
+    - **Reported:** the minimum, 10th, 50th and 90th percentiles and maximum of the ratio per stage and iteration, and
+      the same quantiles of ‖e‖₂. A0 and A1 at step 1,339 (one iteration) are reported beside them.
+    - **Reading:**
+      - "outside embedding scale" if the 90th percentile exceeds 10 or the 10th falls under 0.1 at any iteration of
+        any seed (the neuralese study's unscaled thoughts were more than 10 times an embedding's length);
+      - "drifts" if the median at the last iteration of stage 3 differs from iteration 1's by more than a factor of 2
+        on every seed;
+      - otherwise "in scale".
+
+      DORYN's fed-back state passes through `StateNorm` and the adapter, unlike the neuralese study's raw feedback, so
+      this checks whether that design already avoids the problem.
+  - **Tooling.** It is built later, with its own tests and planted bugs, before these analyses run
+    (`DORYN_MINING_REPORT.md` B-14). It has two parts:
+    - a seam in the latent loop that fixes the iteration count and can replace the state fed into one iteration. Only
+      the analysis command uses it, never `doryn select` or `doryn exam`. With no intervention, every decode stays bit
+      for bit what `Generator` gives.
+    - an export of each iteration's state and lens, read back by an independent reader.
+
+    Results go to `runs/t2b/probe/`.
+  - **Gates for this entry.** The owner asked that this Markdown-only change run gate 0 alone, so that the matrix keeps
+    its four cores. The full gates run before T2b's results are committed.
