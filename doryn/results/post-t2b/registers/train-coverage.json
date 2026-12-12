@@ -1,0 +1,82 @@
+{
+ "categories": {
+  "P": 12800,
+  "U": 2400,
+  "O": 960
+ },
+ "paths": true,
+ "P_requests": {
+  "every_literal_a_register": 9920,
+  "only_closed_set_transforms_left": 2240,
+  "a_free_copy_left": 640
+ },
+ "slots": {
+  "text": "1600/1600",
+  "padded": "1600/1600",
+  "rtext": "1600/1600",
+  "find": "1920/1920",
+  "with": "1920/1920",
+  "splittext": "1280/1280",
+  "sep": "0/2240",
+  "parts": "960/960",
+  "expr": "0/640",
+  "numbers": "960/960",
+  "cron": "640/640",
+  "jsontext": "1600/1600",
+  "object": "1600/1600",
+  "path": "1280/1280",
+  "b": "960/960",
+  "sep2": "0/640",
+  "k": "640/640",
+  "prefix": "1280/1280",
+  "find2": "320/320",
+  "with2": "320/320",
+  "rpadded": "320/320"
+ },
+ "registers_per_request": {
+  "0": 2880,
+  "1": 6400,
+  "2": 3451,
+  "3": 2059,
+  "4": 565,
+  "5": 553,
+  "6": 177,
+  "7": 75
+ },
+ "requests_with_dollar": 0,
+ "requests_over_16": 0,
+ "spurious": {
+  "U/string": 320,
+  "U/path": 160,
+  "U/object": 160,
+  "O/string": 160,
+  "O/object": 160
+ },
+ "spurious_examples": {
+  "U/string": [
+   "topaz",
+   "tea",
+   "road"
+  ],
+  "U/path": [
+   "album.handle",
+   "author.login",
+   "pet.login"
+  ],
+  "U/object": [
+   "{\"color\":\"sand53\"}",
+   "{\"status\":\"sent52\"}",
+   "{\"status\":\"late32\"}"
+  ],
+  "O/string": [
+   "pack the blue suitcase",
+   "the elevator is broken",
+   "walk the dog twice"
+  ],
+  "O/object": [
+   "{\"status\":\"done4\"}",
+   "{\"tag\":\"navy63\"}",
+   "{\"priority\":\"plum42\"}"
+  ]
+ }
+}

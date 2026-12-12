@@ -1,0 +1,82 @@
+{
+ "categories": {
+  "P": 800,
+  "U": 300,
+  "O": 120
+ },
+ "paths": true,
+ "P_requests": {
+  "every_literal_a_register": 620,
+  "only_closed_set_transforms_left": 140,
+  "a_free_copy_left": 40
+ },
+ "slots": {
+  "text": "100/100",
+  "padded": "100/100",
+  "rtext": "100/100",
+  "find": "120/120",
+  "with": "120/120",
+  "splittext": "80/80",
+  "sep": "0/140",
+  "parts": "60/60",
+  "expr": "0/40",
+  "numbers": "60/60",
+  "cron": "40/40",
+  "jsontext": "100/100",
+  "object": "100/100",
+  "path": "80/80",
+  "b": "60/60",
+  "sep2": "0/40",
+  "k": "40/40",
+  "prefix": "80/80",
+  "with2": "20/20",
+  "find2": "20/20",
+  "rpadded": "20/20"
+ },
+ "registers_per_request": {
+  "0": 340,
+  "1": 440,
+  "2": 221,
+  "3": 133,
+  "4": 35,
+  "5": 37,
+  "6": 9,
+  "7": 5
+ },
+ "requests_with_dollar": 0,
+ "requests_over_16": 0,
+ "spurious": {
+  "U/string": 40,
+  "U/path": 20,
+  "U/object": 20,
+  "O/string": 20,
+  "O/object": 20
+ },
+ "spurious_examples": {
+  "U/string": [
+   "velvet",
+   "pizza",
+   "heron"
+  ],
+  "U/path": [
+   "user.label",
+   "team.handle",
+   "user.login"
+  ],
+  "U/object": [
+   "{\"priority\":\"rust34\"}",
+   "{\"color\":\"sand49\"}",
+   "{\"status\":\"sent48\"}"
+  ],
+  "O/string": [
+   "the river is calm tonight",
+   "the bakery opens early",
+   "Invoice Overdue Notice"
+  ],
+  "O/object": [
+   "{\"tag\":\"coral11\"}",
+   "{\"status\":\"sent48\"}",
+   "{\"tag\":\"coral15\"}"
+  ]
+ }
+}
