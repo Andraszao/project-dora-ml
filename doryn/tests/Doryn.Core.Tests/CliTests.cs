@@ -149,6 +149,24 @@ public class CliTests
     }
 
     [Fact]
+    public void ThinkTakesTheSchemaMaskOnlyForAPlan()
+    {
+        // B-16, opt-in. At the shortest plan's length every byte is forced, whatever the weights: the empty reply.
+        using var s = new CliScratch();
+        string path = s.File("t.dwt");
+        s.Json("init-weights", "--out", path, "--preset", "tiny");
+        var chat = s.Run("think", "--weights", path, "--prompt", "x", "--schema-mask");
+        Assert.Equal(2, chat.Code);
+        Assert.Contains("--schema-mask needs --plan", chat.Err);
+        var plan = s.Json("think", "--weights", path, "--prompt", "x", "--plan", "--schema-mask", "--max-new", "26", "--json");
+        Assert.Equal("""{"kind":"reply","text":""}""", plan["text"]!.GetValue<string>());
+        Assert.Equal("JsonComplete", plan["stop"]!.GetValue<string>());
+        var tooShort = s.Run("think", "--weights", path, "--prompt", "x", "--plan", "--schema-mask", "--max-new", "25");
+        Assert.Equal(1, tooShort.Code);
+        Assert.Contains("at least 26", tooShort.Err);
+    }
+
+    [Fact]
     public void SelfCheckMatchesThePinnedKernelHash()
     {
         using var s = new CliScratch();

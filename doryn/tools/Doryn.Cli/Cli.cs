@@ -16,7 +16,7 @@ public static class Cli
           info F.dwt                     header, shapes, footprint
           verify F.dwt                   every checksum and layout rule
           think --weights F.dwt --prompt TEXT [--max-thought N] [--min-thought N] [--max-new N] [--plan]
-                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json]
+                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json] [--schema-mask]
           selfcheck                      kernel determinism probe against the pinned hash
 
         automation (shared options: --store DIR, --sandbox DIR, --allow-network, --weights F.dwt, --no-crystallize)
@@ -36,11 +36,13 @@ public static class Cli
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
                                          one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
           eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
-                [--limit n] [--threads T] [--out FILE]
-                                         decode through the generator, scored by PATHWAY section 8, with the thought report
+                [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped]
+                                         decode through the generator, scored by PATHWAY section 8, with the thought report;
+                                         --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time
           score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
           select --runs DIR [--threads T] [--limit n]   section 7: one checkpoint per arm and seed on validation; seals selection.json
           exam --runs DIR [--threads T]  the test split, read once: the nine chosen models and B0, sections 8 and 9
+          probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]   after the exam: A2's thought on validation (section 12, report only)
 
         daemon and benchmarks
           serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
@@ -48,7 +50,7 @@ public static class Cli
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "exam", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "exam", "probe-a2", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -80,6 +82,7 @@ public static class Cli
                 "score" => MatrixCommands.Score(args, stdout),
                 "select" => MatrixCommands.Select(args, stdout),
                 "exam" => MatrixCommands.Exam(args, stdout),
+                "probe-a2" => ProbeCommands.ProbeA2(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
             };
         }

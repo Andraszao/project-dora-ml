@@ -60,6 +60,20 @@ public sealed class WeightMatrix
             Kernels.MatMulQ8(ReadOnlyTensorSpan.Vector(x), Quants.Span, Scales.Span, Rows, Cols, TensorSpan.Vector(y));
     }
 
+    /// <summary>
+    /// B-16: y = W·x for <paramref name="n"/> vectors at once (x: [n, Cols] then anything, y: [n, Rows] then anything),
+    /// each output exactly as <see cref="Apply"/> computes it, with the matrix read once for all n.
+    /// </summary>
+    public void ApplyRows(ReadOnlySpan<float> x, Span<float> y, int n)
+    {
+        var xs = new ReadOnlyTensorSpan(x[..(n * Cols)], n, Cols);
+        var ys = new TensorSpan(y[..(n * Rows)], n, Rows);
+        if (DType == WeightDType.F32)
+            Kernels.MatMulBatched(xs, new ReadOnlyTensorSpan(F32.Span, Rows, Cols), ys);
+        else
+            Kernels.MatMulQ8Batched(xs, Quants.Span, Scales.Span, Rows, Cols, ys);
+    }
+
     /// <summary>The weights as floats (dequantized for Q8_0). For references and tests.</summary>
     public float[] ToFloats()
     {

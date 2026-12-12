@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.Intrinsics;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Actions;
 using Doryn.Bench;
 using Doryn.Model;
 using Doryn.Tensors;
@@ -83,7 +84,8 @@ public static class ModelCommands
     public static int Think(Args args, TextWriter o)
     {
         args.Expect(0, 0, "weights", "prompt", "max-thought", "min-thought", "max-new", "plan", "trace-latent", "temperature",
-                    "top-k", "seed", "json");
+                    "top-k", "seed", "json", "schema-mask");
+        if (args.Has("schema-mask") && !args.Has("plan")) throw new UsageException("--schema-mask needs --plan");
         using var file = WeightFile.OpenMapped(args.Option("weights") ?? throw new UsageException("think needs --weights FILE.dwt"));
         var c = file.Weights.Config;
         int maxThought = args.Int("max-thought", c.MaxThoughtSteps, 1, 256);
@@ -98,6 +100,7 @@ public static class ModelCommands
             TopK = args.Int("top-k", 0, 0, c.VocabSize),
             Seed = args.ULong("seed", 0),
             TraceLatent = args.Has("trace-latent"),
+            Schema = args.Has("schema-mask") ? PlanSchema.AdHoc(ActionRegistry.Default()) : null,       // B-16, opt-in
         };
         var result = new Generator(new RecurrentModel(file.Weights)).Generate(request);
         if (args.Has("json")) Cli.WriteJson(o, ToJson(result, file.Weights));

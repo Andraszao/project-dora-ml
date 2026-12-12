@@ -300,6 +300,67 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     }
 
     [Fact]
+    public void EvalDecodesUnderTheSchemaMaskTheSameBatchedAndStepped()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "doryn-mask-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            (int Code, string Out, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, o.ToString(), e.ToString());
+            }
+            string weights = Path.Combine(dir, "w.dwt");
+            Assert.Equal(0, Run("init-weights", "--out", weights, "--preset", "small").Code);
+            string[] eval = ["eval", "--weights", weights, "--arm", "A0", "--split", "validation", "--limit", "2", "--decode", "masked",
+                             "--threads", "1", "--dir", DatasetFixture.Directory, "--mask", "schema"];
+            var batched = JsonNode.Parse(Run(eval).Out)!;
+            var stepped = JsonNode.Parse(Run([.. eval, "--prefill", "stepped"]).Out)!;
+            Assert.Equal(("schema", "batched", "stepped"),
+                         (batched["mask"]!.GetValue<string>(), batched["prefill"]!.GetValue<string>(), stepped["prefill"]!.GetValue<string>()));
+            // The schema mask spells the plan's opening itself, untrained weights or not; the stepped decode is the same text.
+            var texts = batched["samples"]!.AsArray().Select(x => x!["masked"]!.GetValue<string>()).ToList();
+            Assert.All(texts, t => Assert.StartsWith("{\"kind\":\"", t));
+            Assert.Equal(texts, stepped["samples"]!.AsArray().Select(x => x!["masked"]!.GetValue<string>()));
+            Assert.Equal(batched["masked"]!.ToJsonString(), stepped["masked"]!.ToJsonString());
+            Assert.True(batched["throughput"]!["median"]!.GetValue<double>() > 0);
+
+            var registered = JsonNode.Parse(Run([.. eval[..^2]]).Out)!;
+            Assert.Equal("json", registered["mask"]!.GetValue<string>());
+            Assert.Null(registered["prefill"]);
+            Assert.Equal(2, Run([.. eval[..^2], "--prefill", "stepped"]).Code);
+            Assert.Equal(2, Run([.. eval[..^1], "xml"]).Code);
+
+            // --plans keeps every request's texts, in the split's order (the report's samples are its first ones), each
+            // with the verdict the report counts.
+            string plans = Path.Combine(dir, "plans.json");
+            var two = JsonNode.Parse(Run([.. eval[..^2], "--plans", plans]).Out)!;
+            var kept = JsonNode.Parse(File.ReadAllText(plans))!;
+            Assert.Equal(("validation", "json"), (kept["split"]!.GetValue<string>(), kept["mask"]!.GetValue<string>()));
+            Assert.Equal(two["weights_sha256"]!.GetValue<string>(), kept["weights_sha256"]!.GetValue<string>());
+            var rows = kept["plans"]!.AsArray();
+            Assert.Equal(2, rows.Count);
+            var decoded = new JsonArray([.. rows.Select(r => (JsonNode)new JsonObject
+            {
+                ["id"] = r!["id"]!.DeepClone(), ["trace"] = r["trace"]!.DeepClone(), ["masked"] = r["masked"]!.DeepClone(),
+                ["unmasked"] = r["unmasked"]?.DeepClone(),
+            })]);
+            Assert.Equal(two["samples"]!.ToJsonString(), decoded.ToJsonString());
+            int Flagged(string key) => rows.Count(r => r![key]!.GetValue<bool>());
+            Assert.Equal(two["masked"]!["schema_valid_plan_accuracy"]!["count"]!.GetValue<int>(), Flagged("correct"));
+            Assert.Equal(two["masked"]!["schema_validity"]!["count"]!.GetValue<int>(), Flagged("valid"));
+            Assert.All(rows, r => Assert.True(r!.AsObject().ContainsKey("execution_match")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void TheTestSplitIsReadOnlyThroughASealedSelectionAndOnce()
     {
         string runs = Path.Combine(Path.GetTempPath(), "doryn-seal-" + Guid.NewGuid().ToString("N"));

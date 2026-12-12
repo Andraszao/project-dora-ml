@@ -26,12 +26,14 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 ```
 SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-19)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
 RESULTS.md               B-11's measured results (T2b, 2026-12-12); results/t2b/ holds the JSON reports behind it
+PATHWAY_NEXT.md          B-18: the next pass's draft; defaults locked 2026-12-12, binding once entered in PATHWAY §12
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
   Tensors/   Brick 1: ScratchArena, TensorSpan, Lanes (fixed 8-lane SIMD), DetMath, Q8_0, Kernels.*, Reference, KernelProbe
   Model/     Brick 2: ModelConfig, ModelWeights, WeightMatrix, TransformerBlock, RecurrentModel (+InferenceSession),
-             LatentLoop (HaltingPolicy, traces), ByteTokenizer, JsonGrammar, Sampler, Generator
+             LatentLoop (HaltingPolicy, traces), LatentProbe (B-14's seam: ILatentProbe, LatentStateRecorder),
+             ByteTokenizer, JsonGrammar, PlanGrammar (B-16: PlanSchema, the opt-in schema mask), Sampler, Generator
   Weights/   Brick 3: Crc32C, WeightFileFormat, WeightFileWriter, WeightFileReader (mapped, zero-copy)
   IO/        Brick 3: AtomicFile, the only code that writes files (temp, flush to disk, rename; gate 0 enforces it)
   Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives, registry
@@ -45,10 +47,12 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              PlanScorer (PATHWAY §8) (T2a); ParameterLayout, TrainingSequence, Backward, ModelGradient, GradientBatch
              (T3: reverse mode, per-sample buffers summed in sample order); TrainingPlan (+BatchSampler), Trainer,
              WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a run
-             directory that resumes), Matrix (export schedule, HaltingGuard, Selection, Adoption, ThoughtStats) (T2b)
+             directory that resumes), Matrix (export schedule, HaltingGuard, Selection, Adoption, ThoughtStats) (T2b);
+             ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
-                         TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam)
+                         TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
+                         ProbeCommands: probe-a2, after the exam)
 tools/t2b.sh             T2b's driver (PATHWAY §12): train and score 3 arms × 3 seeds in runs/t2b/, select, the one exam
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
@@ -68,7 +72,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 - **Determinism is a contract, not a hope.** Kernels reduce over a fixed 8-lane width in a fixed order, multiply and
   add unfused, and use `DetMath` (never `MathF.Exp/Sin/Cos`). Don't add `System.Numerics.Tensors`, `Parallel.For` over
   a reduction, FMA, or a libm call to a kernel. Golden hashes live in `tests/Doryn.Core.Tests/Golden.cs`; change one
-  only with a deliberate, explained change to the arithmetic (and `KernelProbe.Expected` with it).
+  only with a deliberate, explained change to the arithmetic (and `KernelProbe.Expected` with it). A batched kernel
+  (B-16's `MatMulBatched`, `MatMulQ8Batched`, `TransformerBlock.ForwardRows`, `InferenceSession.Prefill`) swaps loops
+  and reuses the one-row dot product, so it gives single steps' bits; never reorder a reduction to batch it.
 - **Stateless requests.** All per-request memory lives in one `ScratchArena`, zeroed on exit. Nothing a request
   computes may reach the next one: no static caches of activations, no mutable fields on `RecurrentModel`.
 - **CQS.** Validators, the router, `PromotionGate.Check`, `ScheduleBook.Due`, `Crystallizer.Draft` are queries;
@@ -107,7 +113,8 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   order, so that a seed gives one weights hash on any machine and thread count. `OverlapAudit` compares grams as
   strings, never by hash alone. Only `doryn exam` reads the test split: through a sealed, complete `selection.json`
   whose files keep their SHA-256, and once (its `report.json` ends it). Don't add another reader, and don't run
-  anything heavy beside the exam: it times §8's throughput.
+  anything heavy beside the exam: it times §8's throughput. Only `doryn probe-a2` passes an `ILatentProbe` (B-14), it
+  reads validation only, and it refuses to start before `runs/t2b/exam/report.json` exists (gate 0's `probe_check`).
 
 ## Mined rules (from `DORYN_MINING_REPORT.md`)
 
@@ -183,7 +190,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 140 planted bugs (about 45 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 171 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
 dotnet build Doryn.sln -c Release

@@ -51,6 +51,9 @@ public struct JsonGrammar
 
     public readonly bool IsFailed => _mode == Mode.Failed;
 
+    /// <summary>Inside a string (a key's or a value's), where whitespace is text (B-16's plan mask reads it).</summary>
+    public readonly bool InString => _mode is Mode.String or Mode.Escape or Mode.Hex;
+
     /// <summary>Whether <paramref name="b"/> may come next.</summary>
     public readonly bool CanAccept(byte b)
     {

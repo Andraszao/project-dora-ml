@@ -1,0 +1,283 @@
+{
+ "A0-s2026-plans.json": {
+  "p": 800,
+  "failed": 686,
+  "classes": {
+   "value errors: garbled": 450,
+   "wrong actions": 105,
+   "invalid": 50,
+   "value errors: pool": 73,
+   "wrong kind": 2,
+   "correct": 114,
+   "value errors: shape": 6
+  },
+  "literal_plans": 523,
+  "literal_share_of_failed": 0.762,
+  "literal_errors": {
+   "garbled/register": 721,
+   "pool/register": 82,
+   "garbled/no register": 36,
+   "pool/no register": 4
+  },
+  "literal_families": {
+   "concat": 19,
+   "trim-upper": 19,
+   "trim-lower": 19,
+   "lower-replace": 19,
+   "lower": 18,
+   "replace": 18,
+   "merge": 18,
+   "upper-prefix": 18
+  }
+ },
+ "A0-s2027-plans.json": {
+  "p": 800,
+  "failed": 800,
+  "classes": {
+   "wrong actions": 200,
+   "value errors: pool": 480,
+   "wrong kind": 15,
+   "value errors: garbled": 101,
+   "invalid": 4
+  },
+  "literal_plans": 581,
+  "literal_share_of_failed": 0.726,
+  "literal_errors": {
+   "pool/register": 925,
+   "garbled/register": 142,
+   "garbled/no register": 37,
+   "pool/no register": 38
+  },
+  "literal_families": {
+   "merge": 20,
+   "sum-scale": 20,
+   "eval-prefix": 20,
+   "next-run-prefix": 20,
+   "upper-prefix": 20,
+   "replace-replace": 20,
+   "trim-replace-upper": 20,
+   "parse-get-upper": 20
+  }
+ },
+ "A0-s2028-plans.json": {
+  "p": 800,
+  "failed": 676,
+  "classes": {
+   "wrong actions": 158,
+   "value errors: garbled": 433,
+   "wrong kind": 3,
+   "invalid": 41,
+   "value errors: pool": 37,
+   "correct": 124,
+   "value errors: shape": 4
+  },
+  "literal_plans": 470,
+  "literal_share_of_failed": 0.695,
+  "literal_errors": {
+   "garbled/register": 642,
+   "pool/register": 37,
+   "garbled/no register": 24
+  },
+  "literal_families": {
+   "trim-replace-upper": 20,
+   "trim-word-count": 19,
+   "split-concat-upper": 19,
+   "trim": 18,
+   "concat-upper": 18,
+   "concat": 17,
+   "trim-upper": 17,
+   "replace-word-count": 17
+  }
+ },
+ "A1-s2026-plans.json": {
+  "p": 800,
+  "failed": 796,
+  "classes": {
+   "wrong actions": 175,
+   "value errors: pool": 487,
+   "wrong kind": 10,
+   "value errors: garbled": 119,
+   "correct": 4,
+   "invalid": 5
+  },
+  "literal_plans": 606,
+  "literal_share_of_failed": 0.761,
+  "literal_errors": {
+   "pool/register": 927,
+   "garbled/register": 183,
+   "pool/no register": 48,
+   "garbled/no register": 22
+  },
+  "literal_families": {
+   "sum": 20,
+   "trim-word-count": 20,
+   "next-run-prefix": 20,
+   "replace-replace": 20,
+   "trim-replace-upper": 20,
+   "parse-get-upper": 20,
+   "split-concat-upper": 20,
+   "sum-scale-prefix": 20
+  }
+ },
+ "A1-s2027-plans.json": {
+  "p": 800,
+  "failed": 800,
+  "classes": {
+   "wrong actions": 140,
+   "value errors: pool": 520,
+   "wrong kind": 24,
+   "value errors: garbled": 109,
+   "invalid": 7
+  },
+  "literal_plans": 629,
+  "literal_share_of_failed": 0.786,
+  "literal_errors": {
+   "pool/register": 925,
+   "garbled/register": 202,
+   "pool/no register": 44,
+   "garbled/no register": 21
+  },
+  "literal_families": {
+   "merge": 20,
+   "parse-get": 20,
+   "next-run-prefix": 20,
+   "upper-prefix": 20,
+   "replace-replace": 20,
+   "parse-get-upper": 20,
+   "replace": 19,
+   "trim-upper": 19
+  }
+ },
+ "A1-s2028-plans.json": {
+  "p": 800,
+  "failed": 800,
+  "classes": {
+   "value errors: pool": 479,
+   "wrong actions": 186,
+   "invalid": 5,
+   "wrong kind": 3,
+   "value errors: garbled": 127
+  },
+  "literal_plans": 606,
+  "literal_share_of_failed": 0.757,
+  "literal_errors": {
+   "pool/register": 862,
+   "garbled/register": 207,
+   "garbled/no register": 59,
+   "pool/no register": 15
+  },
+  "literal_families": {
+   "merge-stringify": 20,
+   "parse-stringify": 20,
+   "eval-prefix": 20,
+   "replace-replace": 20,
+   "trim-replace-upper": 20,
+   "parse-get-upper": 20,
+   "parse-merge-stringify": 20,
+   "sum": 19
+  }
+ },
+ "A2-s2026-plans.json": {
+  "p": 800,
+  "failed": 800,
+  "classes": {
+   "wrong actions": 186,
+   "value errors: pool": 474,
+   "value errors: garbled": 122,
+   "wrong kind": 9,
+   "invalid": 9
+  },
+  "literal_plans": 596,
+  "literal_share_of_failed": 0.745,
+  "literal_errors": {
+   "pool/register": 914,
+   "garbled/register": 173,
+   "garbled/no register": 32,
+   "pool/no register": 37
+  },
+  "literal_families": {
+   "merge": 20,
+   "eval-prefix": 20,
+   "upper-prefix": 20,
+   "split-concat-upper": 20,
+   "sum-scale-prefix": 20,
+   "replace": 18,
+   "replace-replace": 18,
+   "trim-replace-upper": 18
+  }
+ },
+ "A2-s2027-plans.json": {
+  "p": 800,
+  "failed": 796,
+  "classes": {
+   "wrong actions": 130,
+   "value errors: pool": 494,
+   "value errors: garbled": 152,
+   "wrong kind": 18,
+   "correct": 4,
+   "invalid": 2
+  },
+  "literal_plans": 646,
+  "literal_share_of_failed": 0.812,
+  "literal_errors": {
+   "pool/register": 940,
+   "garbled/register": 232,
+   "pool/no register": 46,
+   "garbled/no register": 24
+  },
+  "literal_families": {
+   "trim-lower": 20,
+   "trim-word-count": 20,
+   "eval-prefix": 20,
+   "next-run-prefix": 20,
+   "upper-prefix": 20,
+   "concat-upper": 20,
+   "replace-replace": 20,
+   "replace": 19
+  }
+ },
+ "A2-s2028-plans.json": {
+  "p": 800,
+  "failed": 797,
+  "classes": {
+   "wrong actions": 180,
+   "value errors: pool": 511,
+   "wrong kind": 2,
+   "value errors: garbled": 101,
+   "correct": 3,
+   "invalid": 3
+  },
+  "literal_plans": 612,
+  "literal_share_of_failed": 0.768,
+  "literal_errors": {
+   "pool/register": 998,
+   "garbled/register": 153,
+   "pool/no register": 40,
+   "garbled/no register": 31
+  },
+  "literal_families": {
+   "sum": 20,
+   "merge": 20,
+   "replace-replace": 20,
+   "trim-replace-upper": 20,
+   "trim": 19,
+   "trim-upper": 19,
+   "parse-get": 19,
+   "sum-scale": 19
+  }
+ },
+ "all": {
+  "classes": {
+   "value errors: garbled": 1714,
+   "wrong actions": 1460,
+   "invalid": 126,
+   "value errors: pool": 3555,
+   "wrong kind": 86,
+   "correct": 249,
+   "value errors: shape": 10
+  },
+  "failed": 6951,
+  "literal_plans": 5269,
+  "literal_share_of_failed": 0.758
+ }
+}

@@ -14,7 +14,7 @@ public sealed class Args
 {
     /// <summary>Options that take no value.</summary>
     public static readonly HashSet<string> Flags =
-        ["trace-latent", "json", "markdown", "plan", "allow-network", "no-crystallize", "no-schedules", "help"];
+        ["trace-latent", "json", "markdown", "plan", "allow-network", "no-crystallize", "no-schedules", "help", "schema-mask"];
 
     private readonly Dictionary<string, string?> _options = new(StringComparer.Ordinal);
 
