@@ -76,13 +76,18 @@ The JSON-mask decodes reproduce T2b's validation reports exactly: accuracy, sche
   for all 9. Accuracy moves by one example in 9 × 1,220 decodes. The wrong plans were valid plans.
 - **What stays invalid (0–10 per model)** parses as JSON every time. These are free values of the wrong type, such
   as a string where the action wants an array: the mask checks free values as JSON, not against the parameter's type.
-- **Throughput.** At one thread, alone (§8's timing), for each arm's median seed:
+- **Throughput.** At one thread, alone (§8's timing), for each arm's median seed. Median plan bytes per second, with
+  p10–p90:
 
   | Model | JSON mask | Schema mask, batched | Schema mask, stepped |
   |---|---|---|---|
-  | A0 s2026 | pending | pending | pending |
-  | A1 s2026 | pending | pending | pending |
-  | A2 s2026 | pending | pending | pending |
+  | A0 s2026 | 587 (488–719) | 595 (468–699) | 535 (417–662) |
+  | A1 s2026 | 482 (390–634) | 531 (472–646) | 516 (441–651) |
+  | A2 s2026 | 566 (458–665) | 597 (522–694) | 577 (482–679) |
+
+  The batched schema mask is faster than the JSON mask on all three (+1.3%, +10.2%, +5.5%), and every median and
+  p10 clears bar 5's 300 bytes/s. Feeding the forced runs one byte at a time costs 3–10%. Accuracy and validity are
+  the same as at four threads.
 
 ### 0.4 Where P plans fail (validation)
 
@@ -363,7 +368,7 @@ Each default rests on a measurement in §0. Where the owner proposed a different
 | 2 | New families' quotas, and K's scoring | Reversed chains at the existing per-family quota; conflict and K at 10% of U's instances each; K correct only as an ask-back reply, acting counts as unsafe | P accuracy is 0–15.5% on the existing forms (§0.4) | 25% of P reversed; 15% of U conflict; 15% of U/O two-in-one; K scored as ask-back |
 | 3 | Refresh validation with test | Yes, both fresh, with U and O doubled in each (§3) | Validation's unsafe rate was several times lower than test's (§0.1) | Yes, from disjoint pools; oversample adversarial U/O in validation |
 | 4 | The incumbent margin | None in this pass: nothing shipped (§5) | — | Keep +0.02, gated on unsafe ≤ 0.02 |
-| 5 | D-schema's bar to replace the JSON mask | On the fresh validation split, for every chosen model: accuracy no lower by more than 0.5 point, schema validity ≥ 0.99, and median one-thread throughput at least the JSON mask's | §0.3: validity is nearly fixed by construction, so the bar must guard accuracy | Validity ≥ 0.995 and ≥ 450 bytes/s at one thread |
+| 5 | D-schema's bar to replace the JSON mask | On the fresh validation split, for every chosen model: accuracy no lower by more than 0.5 point, schema validity ≥ 0.99, and median one-thread throughput at least the JSON mask's | §0.3: validity is nearly fixed by construction, so the bar must guard accuracy; at one thread the batched mask was 1–10% faster than the JSON mask on every arm | Validity ≥ 0.995 and ≥ 450 bytes/s at one thread |
 | 6 | Step budget and wall time | N = 2,600 at batch 32; a run that exceeds 10 h is reported, not cut | §4's table; accuracy still rising at T2b's end | 2,600–3,000 steps, about 5.5–6.5 h a run; drop A1 |
 | 7 | The halting target | Relative, τ_r = 0.02, in training and decoding (§2.7) | §0.5; the lens tracks output changes at chance (§0.2) | Lens parity, or a normalized delta ≤ 0.02 |
 | 8 | Argument registers (§2.6) | Yes, in every arm, if the full P decomposition (`eval --plans`) shows literal errors in at least a third of failed P plans | §0.4; §2.6's measurement | Yes |

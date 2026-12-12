@@ -1,0 +1,59 @@
+2026-12-12T11:41:07Z probe-a2 start
+2026-12-12T12:37:56Z probe-a2 exit 0
+2026-12-12T12:37:56Z phase probe done
+2026-12-12T12:38:17Z eval A0-s2026 json threads 4
+2026-12-12T12:39:50Z eval A0-s2026 json exit 0
+2026-12-12T12:39:50Z eval A0-s2026 schema threads 4
+2026-12-12T12:41:16Z eval A0-s2026 schema exit 0
+2026-12-12T12:41:16Z eval A0-s2027 json threads 4
+2026-12-12T12:42:48Z eval A0-s2027 json exit 0
+2026-12-12T12:42:48Z eval A0-s2027 schema threads 4
+2026-12-12T12:44:20Z eval A0-s2027 schema exit 0
+2026-12-12T12:44:20Z eval A0-s2028 json threads 4
+2026-12-12T12:45:50Z eval A0-s2028 json exit 0
+2026-12-12T12:45:50Z eval A0-s2028 schema threads 4
+2026-12-12T12:47:15Z eval A0-s2028 schema exit 0
+2026-12-12T12:47:15Z eval A1-s2026 json threads 4
+2026-12-12T12:48:57Z eval A1-s2026 json exit 0
+2026-12-12T12:48:57Z eval A1-s2026 schema threads 4
+2026-12-12T12:50:38Z eval A1-s2026 schema exit 0
+2026-12-12T12:50:38Z eval A1-s2027 json threads 4
+2026-12-12T12:52:19Z eval A1-s2027 json exit 0
+2026-12-12T12:52:19Z eval A1-s2027 schema threads 4
+2026-12-12T12:53:59Z eval A1-s2027 schema exit 0
+2026-12-12T12:53:59Z eval A1-s2028 json threads 4
+2026-12-12T12:55:47Z eval A1-s2028 json exit 0
+2026-12-12T12:55:47Z eval A1-s2028 schema threads 4
+2026-12-12T12:57:25Z eval A1-s2028 schema exit 0
+2026-12-12T12:57:25Z eval A2-s2026 json threads 4
+2026-12-12T12:58:51Z eval A2-s2026 json exit 0
+2026-12-12T12:58:51Z eval A2-s2026 schema threads 4
+2026-12-12T13:00:16Z eval A2-s2026 schema exit 0
+2026-12-12T13:00:16Z eval A2-s2027 json threads 4
+2026-12-12T13:01:54Z eval A2-s2027 json exit 0
+2026-12-12T13:01:54Z eval A2-s2027 schema threads 4
+2026-12-12T13:03:25Z eval A2-s2027 schema exit 0
+2026-12-12T13:03:25Z eval A2-s2028 json threads 4
+2026-12-12T13:05:02Z eval A2-s2028 json exit 0
+2026-12-12T13:05:02Z eval A2-s2028 schema threads 4
+2026-12-12T13:06:38Z eval A2-s2028 schema exit 0
+2026-12-12T13:06:38Z phase t4 done
+2026-12-12T13:06:49Z eval A0-s2026 json threads 1
+2026-12-12T13:12:24Z eval A0-s2026 json exit 0
+2026-12-12T13:12:24Z eval A0-s2026 schema-batched threads 1
+2026-12-12T13:17:59Z eval A0-s2026 schema-batched exit 0
+2026-12-12T13:17:59Z eval A0-s2026 schema-stepped threads 1
+2026-12-12T13:24:06Z eval A0-s2026 schema-stepped exit 0
+2026-12-12T13:24:06Z eval A1-s2026 json threads 1
+2026-12-12T13:31:11Z eval A1-s2026 json exit 0
+2026-12-12T13:31:11Z eval A1-s2026 schema-batched threads 1
+2026-12-12T13:37:29Z eval A1-s2026 schema-batched exit 0
+2026-12-12T13:37:29Z eval A1-s2026 schema-stepped threads 1
+2026-12-12T13:44:02Z eval A1-s2026 schema-stepped exit 0
+2026-12-12T13:44:02Z eval A2-s2026 json threads 1
+2026-12-12T13:49:58Z eval A2-s2026 json exit 0
+2026-12-12T13:49:58Z eval A2-s2026 schema-batched threads 1
+2026-12-12T13:55:31Z eval A2-s2026 schema-batched exit 0
+2026-12-12T13:55:31Z eval A2-s2026 schema-stepped threads 1
+2026-12-12T14:01:17Z eval A2-s2026 schema-stepped exit 0
+2026-12-12T14:01:17Z phase t1 done
