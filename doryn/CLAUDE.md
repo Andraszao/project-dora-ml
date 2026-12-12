@@ -24,7 +24,7 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 
 ```
 SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-19)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
-PATHWAY_NEXT.md          B-18: a draft candidate for the next training pass; binds nothing until adopted into PATHWAY §12
+PATHWAY_NEXT.md          B-18: the next pass's draft; defaults locked 2026-12-12, binding once entered in PATHWAY §12
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
@@ -187,7 +187,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 170 planted bugs (about 45 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 171 planted bugs (about 45 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
 dotnet build Doryn.sln -c Release

@@ -327,7 +327,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   (`doryn train`, `doryn eval`) and T2b's matrix tooling (`doryn score`, `select`, `exam`, `doryn/tools/t2b.sh`) are
   built, in gate 6. The mechanics are gated; the text is noise. The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 170 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 171 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
   gaps B-1 to B-13. All but B-11 (training) are fixed:
@@ -349,9 +349,14 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and candidates
   for the next training pass. B-17 is done: CI's first arm64 run (2026-12-10) passed gates 0–6 against the hashes
   pinned on x64. B-19 follows from it: no pinned hash spans a training run, so arm64 doesn't check the trainer yet.
-  B-14's tooling is built (`doryn probe-a2`, validation only, refused until T2b's exam has reported) and hasn't run.
+  B-14's tooling is built (`doryn probe-a2`, validation only, refused until T2b's exam has reported). It ran on
+  2026-12-12 (`doryn/results/post-t2b/`): A2's depth reads "not used", patching couldn't run, the norm is "in scale".
   B-16 is built, opt-in (`think --plan --schema-mask`): a mask that knows the ActionPlan schema and the scope-free
   actions, with each run of forced bytes fed in one batched pass, bit for bit as single steps; on the validation gold
-  plans it forces 64.4% of the bytes (a dated measurement). Without it nothing changes, and T2b doesn't use it.
-  B-18 is drafted in `doryn/PATHWAY_NEXT.md`, which binds nothing until adopted into PATHWAY §12 after T2b.
+  plans it forces 64.4% of the bytes (a dated measurement). Without it nothing changes, and T2b doesn't use it. On
+  validation it lifts T2b's models' schema validity to 0.992–1 and leaves their accuracy as it was (2026-12-12).
+  B-18 is drafted in `doryn/PATHWAY_NEXT.md`, revised on 2026-12-12 with T2b's results, these measurements and a
+  recommended default for each open decision. `eval --plans` found the right actions with a wrong literal in 75.8% of
+  failed P plans, so argument registers are in. The owner locked the defaults on 2026-12-12; they bind once they are
+  committed to PATHWAY §12 as a dated entry.
   The others are open.

@@ -64,11 +64,13 @@ public static class RunCommands
     /// the masked side under B-16's schema mask instead of the JSON mask (opt-in, never §8's registered decode), with
     /// each forced run fed in one pass, or one byte at a time with <c>--prefill stepped</c>; the texts are the same and
     /// only the time differs. The report gives each request's plan throughput (§8's definition) over the masked side:
-    /// with <c>--threads 1</c> that is how §8 times it.
+    /// with <c>--threads 1</c> that is how §8 times it. <c>--plans FILE</c> also writes every request's decoded texts, in
+    /// the split's order (the report keeps 8), with the masked text's verdict (valid, correct, execution match), for
+    /// analyses of validation's failures.
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill");
+        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans");
         var schema = args.Option("mask", "json") switch
         {
             "json" => null,
@@ -109,7 +111,8 @@ public static class RunCommands
         var throughput = masked.Select(PlanEvaluation.Throughput).Order().ToList();
         var unmasked = both ? PlanEvaluation.Decode(model, arm, stage, examples, masked: false, threads) : null;
         double seconds = clock.Elapsed.TotalSeconds;
-        var maskedSide = Side(PlanEvaluation.Score(scorer, examples, masked), masked);
+        var maskedScores = PlanEvaluation.Score(scorer, examples, masked);
+        var maskedSide = Side(maskedScores, masked);
         maskedSide["thought"] = ThoughtStats.Report(masked, weights.Config);
         var report = new JsonObject
         {
@@ -141,6 +144,19 @@ public static class RunCommands
             })]),
         };
         if (args.Option("out") is { } outPath) WriteJson(outPath, report);
+        if (args.Option("plans") is { } plansPath)
+            WriteJson(plansPath, new JsonObject
+            {
+                ["split"] = SplitNames.Of(split),
+                ["weights_sha256"] = report["weights_sha256"]!.DeepClone(),
+                ["mask"] = report["mask"]!.DeepClone(),
+                ["plans"] = new JsonArray([.. examples.Select((e, i) => (JsonNode)new JsonObject
+                {
+                    ["id"] = e.Id, ["trace"] = masked[i].TraceText ?? "", ["masked"] = masked[i].Text, ["unmasked"] = unmasked?[i].Text,
+                    ["valid"] = maskedScores[i].Valid, ["correct"] = maskedScores[i].Correct,
+                    ["execution_match"] = maskedScores[i].ExecutionMatch,
+                })]),
+            });
         Cli.WriteJson(o, report);
         return 0;
     }

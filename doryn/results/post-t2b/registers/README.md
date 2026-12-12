@@ -16,3 +16,6 @@ python3 -I classify.py $G/validation.jsonl $G/train.jsonl PLANS.json ...   # P f
 
 The "spurious" counts in the coverage files are registers that the gold output doesn't use: none in P requests.
 In U and O requests they are expected, because those replies are fixed text.
+
+`../plans/` holds the nine chosen models' `eval --plans` files and reports (validation, JSON mask, four threads,
+2026-12-12), and `../plans/classified.json` is `classify.py`'s output over them: PATHWAY_NEXT §0.4's table.

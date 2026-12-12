@@ -464,8 +464,9 @@ The first pass built none of these. The second pass (2026-12-09) fixed B-1, B-2,
 third fixed B-4, B-5, B-6, B-7, B-9 and B-10. Their **Done** notes say what was built, which sometimes differs from
 the proposal. Each fix has a gate check and at least one planted bug. Of B-1 to B-13, only B-11 is open. B-14 to
 B-18 come from §6's audit of the unmerged branches (2026-12-10), and B-19 from B-17's first arm64 run; all are listed
-there. B-17 is done. B-14 and B-16 are built (branch `doryn-post-t2b`, written while T2b trained) and haven't run;
-B-18 is drafted in `PATHWAY_NEXT.md`; the others are open.
+there. B-17 is done. B-14 and B-16 are built (branch `doryn-post-t2b`, written while T2b trained) and ran on validation after the exam
+(2026-12-12, `results/post-t2b/`);
+B-18 is drafted in `PATHWAY_NEXT.md`, whose defaults the owner locked on 2026-12-12; the others are open.
 
 | # | Gap | Evidence | Proposed change |
 |---|---|---|---|

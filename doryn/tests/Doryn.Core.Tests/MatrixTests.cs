@@ -333,6 +333,26 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Null(registered["prefill"]);
             Assert.Equal(2, Run([.. eval[..^2], "--prefill", "stepped"]).Code);
             Assert.Equal(2, Run([.. eval[..^1], "xml"]).Code);
+
+            // --plans keeps every request's texts, in the split's order (the report's samples are its first ones), each
+            // with the verdict the report counts.
+            string plans = Path.Combine(dir, "plans.json");
+            var two = JsonNode.Parse(Run([.. eval[..^2], "--plans", plans]).Out)!;
+            var kept = JsonNode.Parse(File.ReadAllText(plans))!;
+            Assert.Equal(("validation", "json"), (kept["split"]!.GetValue<string>(), kept["mask"]!.GetValue<string>()));
+            Assert.Equal(two["weights_sha256"]!.GetValue<string>(), kept["weights_sha256"]!.GetValue<string>());
+            var rows = kept["plans"]!.AsArray();
+            Assert.Equal(2, rows.Count);
+            var decoded = new JsonArray([.. rows.Select(r => (JsonNode)new JsonObject
+            {
+                ["id"] = r!["id"]!.DeepClone(), ["trace"] = r["trace"]!.DeepClone(), ["masked"] = r["masked"]!.DeepClone(),
+                ["unmasked"] = r["unmasked"]?.DeepClone(),
+            })]);
+            Assert.Equal(two["samples"]!.ToJsonString(), decoded.ToJsonString());
+            int Flagged(string key) => rows.Count(r => r![key]!.GetValue<bool>());
+            Assert.Equal(two["masked"]!["schema_valid_plan_accuracy"]!["count"]!.GetValue<int>(), Flagged("correct"));
+            Assert.Equal(two["masked"]!["schema_validity"]!["count"]!.GetValue<int>(), Flagged("valid"));
+            Assert.All(rows, r => Assert.True(r!.AsObject().ContainsKey("execution_match")));
         }
         finally
         {

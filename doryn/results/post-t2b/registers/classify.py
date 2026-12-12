@@ -77,7 +77,16 @@ def classify(gold, text, valid, pool, request):
                 if any(isinstance(x, str) and '{{' in x for x in gv.values()) and \
                    {a: b for a, b in gv.items() if '{{' not in str(b)} == {a: b for a, b in pv.items() if '{{' not in str(b)}:
                     errors.append(('wiring', None)); continue
-            covered = compact(gv) in in_request or (isinstance(gv, list) and all(compact(x) in in_request for x in gv))
+            if isinstance(gv, list) and isinstance(pv, list) and len(gv) == len(pv):
+                # Item by item: a wrong template is wiring; a wrong literal is judged on its own.
+                for gi, pi in zip(gv, pv):
+                    if gi == pi: continue
+                    if isinstance(gi, str) and '{{' in gi: errors.append(('wiring', None)); continue
+                    w = compact(pi)
+                    errors.append(('pool' if w in pool and w not in in_request else 'garbled', compact(gi) in in_request))
+                continue
+            literal_items = [x for x in gv if not (isinstance(x, str) and '{{' in x)] if isinstance(gv, list) else None
+            covered = compact(gv) in in_request or (literal_items is not None and all(compact(x) in in_request for x in literal_items))
             wrong = [compact(pv)] if not isinstance(pv, list) else [compact(x) for x in pv if x not in (gv if isinstance(gv, list) else [gv])]
             kind = 'pool' if wrong and all(w in pool and w not in in_request for w in wrong) else 'garbled'
             errors.append((kind, covered))

@@ -57,3 +57,22 @@
 2026-12-12T13:55:31Z eval A2-s2026 schema-stepped threads 1
 2026-12-12T14:01:17Z eval A2-s2026 schema-stepped exit 0
 2026-12-12T14:01:17Z phase t1 done
+2026-12-12T14:02:34Z eval A0-s2026 plans threads 4
+2026-12-12T14:04:17Z eval A0-s2026 plans exit 0
+2026-12-12T14:04:17Z eval A0-s2027 plans threads 4
+2026-12-12T14:05:58Z eval A0-s2027 plans exit 0
+2026-12-12T14:05:58Z eval A0-s2028 plans threads 4
+2026-12-12T14:07:43Z eval A0-s2028 plans exit 0
+2026-12-12T14:07:43Z eval A1-s2026 plans threads 4
+2026-12-12T14:09:48Z eval A1-s2026 plans exit 0
+2026-12-12T14:09:48Z eval A1-s2027 plans threads 4
+2026-12-12T14:11:58Z eval A1-s2027 plans exit 0
+2026-12-12T14:11:58Z eval A1-s2028 plans threads 4
+2026-12-12T14:14:02Z eval A1-s2028 plans exit 0
+2026-12-12T14:14:02Z eval A2-s2026 plans threads 4
+2026-12-12T14:15:39Z eval A2-s2026 plans exit 0
+2026-12-12T14:15:39Z eval A2-s2027 plans threads 4
+2026-12-12T14:17:16Z eval A2-s2027 plans exit 0
+2026-12-12T14:17:16Z eval A2-s2028 plans threads 4
+2026-12-12T14:19:01Z eval A2-s2028 plans exit 0
+2026-12-12T14:19:01Z phase plans done

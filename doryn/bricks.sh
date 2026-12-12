@@ -428,6 +428,7 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|Floats(decodes.SelectMany(p => p.Lens), vocab)|Floats(decodes.SelectMany(p => p.Lens.Reverse()), vocab)'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|2 * end < first;|2 * end < 0;'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|return Math.Sqrt(sum) / Norm(b);|return Math.Sqrt(sum) / Norm(a);'
+  '6|tools/Doryn.Cli/RunCommands.cs|["plans"] = new JsonArray([.. examples.Select((e, i) =>|["plans"] = new JsonArray([.. examples.Skip(1).Select((e, i) =>'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|["lens_tv"] = Auc([.. flips.Select(i => Tv(i, at))], [.. same.Select(i => Tv(i, at))]),|["lens_tv"] = Auc([.. same.Select(i => Tv(i, at))], [.. flips.Select(i => Tv(i, at))]),'
   '6|tools/Doryn.Cli/ProbeCommands.cs|if (!File.Exists(exam))|if (!File.Exists(exam) && exam.Length < 0)'
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|Schema = masked ? schema : null,|Schema = null,'
