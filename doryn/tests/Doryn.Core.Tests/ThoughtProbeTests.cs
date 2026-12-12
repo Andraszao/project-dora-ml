@@ -75,7 +75,7 @@ public class ThoughtProbeTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Equal(0.9, ThoughtProbe.TotalVariation([0.1f, 0.9f, 0f], [1f, 0f, 0f]), 6);
         Assert.Equal(0.0, ThoughtProbe.TotalVariation([0.25f, 0.75f], [0.25f, 0.75f]));
         Assert.Equal(5.0, ThoughtProbe.Norm([3f, 4f]));
-        Assert.Equal(0.5, ThoughtProbe.RelativeDistance([3f, 2f], [3f, 4f]));
+        Assert.Equal(0.4, ThoughtProbe.RelativeDistance([3f, 2f], [3f, 4f])); // ‖(0, −2)‖ / ‖b‖ = 2 / 5, not 2 / √13
 
         Assert.Equal(0.875, ThoughtProbe.Auc([3.0, 2.0], [1.0, 2.0]));
         Assert.Equal(0.5, ThoughtProbe.Auc([1.0], [1.0]));

@@ -191,13 +191,47 @@ public class PlanGrammarTests
         Assert.True(kinds.GetValueOrDefault("actions") >= 30, string.Join(", ", kinds));
     }
 
+    [Fact]
+    public void AKeyRepeatedInsideAFreeValueIsNotRefused()
+    {
+        // The mask checks a free value (a workflow, an object parameter) as JsonGrammar does: syntax, not repeated keys.
+        // The engine's parser refuses such a plan after decoding, so masked schema validity is measured, never assumed.
+        foreach (string text in new[]
+                 {
+                     "{\"kind\":\"workflow\",\"workflow\":{\"\":0,\"\":0}}",
+                     "{\"kind\":\"actions\",\"steps\":[{\"id\":\"a\",\"action\":\"json.stringify@1\",\"params\":{\"value\":{\"x\":1,\"x\":2}}}]}",
+                 })
+        {
+            var g = new PlanGrammar(Schema);
+            foreach (byte b in Encoding.ASCII.GetBytes(text))
+            {
+                Assert.True(g.CanAccept(b), $"refused at '{(char)b}' in {text}");
+                g.Accept(b);
+            }
+            Assert.True(g.IsComplete);
+            Assert.Equal(RepeatedKey, Check(text));
+        }
+    }
+
     private static readonly Regex Reference = new(@"^\{\{ nodes\.([a-p])\.output\S* \}\}", RegexOptions.CultureInvariant);
 
-    /// <summary>What the mask promises of a complete plan: it parses, the schema accepts it, its steps are canonical, and
-    /// every value fits its parameter's type or is a template naming an earlier step.</summary>
+    /// <summary>Where a repeated key may be: inside a free value, never among the keys the mask spells itself.</summary>
+    private static readonly Regex FreeValue = new(@" at \$\.(workflow|steps\[\d+\]\.params\.).*$", RegexOptions.CultureInvariant);
+
+    private const string RepeatedKey = "repeated key in a free value";
+
+    /// <summary>What the mask promises of a complete plan: it parses, unless a free value repeats a key; the schema
+    /// accepts it; its steps are canonical; and every value fits its parameter's type or is a template naming an
+    /// earlier step.</summary>
     private static string Check(string text)
     {
-        var json = JsonValues.Parse(text);
+        JsonNode? json;
+        try { json = JsonValues.Parse(text); }
+        catch (System.Text.Json.JsonException e) when (e.Message.StartsWith("duplicate key", StringComparison.Ordinal))
+        {
+            Assert.True(FreeValue.IsMatch(e.Message), $"{text}: {e.Message}");
+            return RepeatedKey;
+        }
         var plan = ActionPlan.Parse(json, out var problems);
         Assert.True(plan is not null && problems.Count == 0, $"{text}: {string.Join("; ", problems)}");
         var o = (JsonObject)json!;

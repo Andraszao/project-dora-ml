@@ -427,8 +427,11 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|(percent * (long)sorted.Count + 99) / 100|(percent * (long)sorted.Count + 100) / 100'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|Floats(decodes.SelectMany(p => p.Lens), vocab)|Floats(decodes.SelectMany(p => p.Lens.Reverse()), vocab)'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|2 * end < first;|2 * end < 0;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|return Math.Sqrt(sum) / Norm(b);|return Math.Sqrt(sum) / Norm(a);'
   '6|src/Doryn.Core/Training/ThoughtProbe.cs|["lens_tv"] = Auc([.. flips.Select(i => Tv(i, at))], [.. same.Select(i => Tv(i, at))]),|["lens_tv"] = Auc([.. same.Select(i => Tv(i, at))], [.. flips.Select(i => Tv(i, at))]),'
   '6|tools/Doryn.Cli/ProbeCommands.cs|if (!File.Exists(exam))|if (!File.Exists(exam) && exam.Length < 0)'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|Schema = masked ? schema : null,|Schema = null,'
+  '6|tools/Doryn.Cli/RunCommands.cs|"stepped" => false,|"stepped" => true,'
   # B-16: the schema-aware plan mask and the batched prefill of its forced runs.
   '1|src/Doryn.Core/Tensors/Kernels.MatMul.cs|var s = scales.Slice(r * blocks, blocks);|var s = scales.Slice(0, blocks);'
   '1|src/Doryn.Core/Tensors/Kernels.MatMul.cs|y.Row(i)[r] = Lanes.Dot(x.Row(i), wr);|y.Row(i)[r] = Lanes.Dot(x.Row(0), wr);'

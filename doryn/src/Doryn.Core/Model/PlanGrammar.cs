@@ -174,7 +174,9 @@ public sealed class PlanSchema
 /// <c>"{{ nodes.&lt;id&gt;.output&lt;path&gt; }}"</c>, naming a step before this one; a string parameter whose text starts with
 /// <c>{{</c> starts with such a reference, and can't in the first step. Ad-hoc plans have no inputs, so <c>inputs.</c> never appears. Strings that
 /// don't start a reference, values nested inside objects and arrays, and a reply's text are free (strict JSON, as
-/// <see cref="JsonGrammar"/>). What the mask can't see (an action's own value rules) is still checked after decoding.
+/// <see cref="JsonGrammar"/>). What the mask can't see is still checked after decoding: an action's own value rules,
+/// and a key repeated inside a free value (a workflow, or an object parameter), which <see cref="JsonGrammar"/> doesn't
+/// track and the engine's parser refuses. So masked schema validity is measured, never assumed to be 1.
 /// </remarks>
 public struct PlanGrammar
 {

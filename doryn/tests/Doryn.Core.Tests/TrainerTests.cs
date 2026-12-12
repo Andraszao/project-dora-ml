@@ -224,5 +224,18 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.All(new[] { a0, a1, a2, shipped }, r => Assert.Equal((0f, 512, e.Request), (r.Temperature, r.MaxNewTokens, r.Prompt)));
     }
 
+    [Fact]
+    public void TheSchemaMaskReachesOnlyTheMaskedDecodesThatAskForIt()
+    {
+        var e = Short(1)[0];
+        var schema = PlanSchema.AdHoc(Doryn.Automation.Actions.ActionRegistry.Default());
+        var registered = PlanEvaluation.Request(Arm.A0, 0, e, masked: true);
+        Assert.Equal((null, true), (registered.Schema, registered.BatchedPrefill));
+        var opted = PlanEvaluation.Request(Arm.A2, 3, e, masked: true, schema, batchedPrefill: false);
+        Assert.Same(schema, opted.Schema);
+        Assert.False(opted.BatchedPrefill);
+        Assert.Null(PlanEvaluation.Request(Arm.A1, 0, e, masked: false, schema).Schema);
+    }
+
     private const int Q8_0Block = Doryn.Tensors.Q8_0.BlockSize;
 }

@@ -36,8 +36,9 @@ public static class Cli
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
                                          one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
           eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
-                [--limit n] [--threads T] [--out FILE]
-                                         decode through the generator, scored by PATHWAY section 8, with the thought report
+                [--limit n] [--threads T] [--out FILE] [--mask json|schema] [--prefill batched|stepped]
+                                         decode through the generator, scored by PATHWAY section 8, with the thought report;
+                                         --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time
           score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
           select --runs DIR [--threads T] [--limit n]   section 7: one checkpoint per arm and seed on validation; seals selection.json
           exam --runs DIR [--threads T]  the test split, read once: the nine chosen models and B0, sections 8 and 9

@@ -409,7 +409,7 @@ public static class MatrixCommands
         };
     }
 
-    private static double Nearest(IReadOnlyList<double> sorted, double q) =>
+    internal static double Nearest(IReadOnlyList<double> sorted, double q) =>
         sorted.Count == 0 ? 0 : sorted[Math.Clamp((int)Math.Ceiling(q * sorted.Count) - 1, 0, sorted.Count - 1)];
 
     /// <summary>Across an arm's seeds: the mean, minimum and maximum of each §9 metric (§8, "Intervals").</summary>

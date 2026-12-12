@@ -15,8 +15,11 @@ public static class PlanEvaluation
     public const int MaxJsonTokens = DataGenerator.MaxOutputBytes;
 
     /// <summary>The request an arm decodes at a stage (§6): A0 and A2's last stage in plan mode, A1 and A2's other stages
-    /// with a trace first. The thought runs the stage's iterations; A2's last stage runs the shipped loop (cap 6, min 1).</summary>
-    public static GenerationRequest Request(Arm arm, int stage, Example example, bool masked)
+    /// with a trace first. The thought runs the stage's iterations; A2's last stage runs the shipped loop (cap 6, min 1).
+    /// With <paramref name="schema"/>, a masked decode uses B-16's schema mask instead of the JSON mask (opt-in, never
+    /// what §8 registered), feeding each forced run in one pass unless <paramref name="batchedPrefill"/> is false.</summary>
+    public static GenerationRequest Request(Arm arm, int stage, Example example, bool masked, PlanSchema? schema = null,
+                                            bool batchedPrefill = true)
     {
         bool trace = arm == Arm.A1 || (arm == Arm.A2 && stage < 3);
         int cap = arm == Arm.A2 ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
@@ -25,6 +28,8 @@ public static class PlanEvaluation
             Prompt = example.Request,
             Mode = trace ? GenerationMode.TracePlan : GenerationMode.Plan,
             MaskJson = masked,
+            Schema = masked ? schema : null,
+            BatchedPrefill = batchedPrefill,
             MaxNewTokens = MaxJsonTokens,
             MaxTraceBytes = DataGenerator.MaxTraceBytes,
             MaxThoughtSteps = cap,
@@ -39,17 +44,18 @@ public static class PlanEvaluation
     /// another, which is how §8's throughput is timed.
     /// </summary>
     public static GenerationResult[] Decode(RecurrentModel model, Arm arm, int stage, IReadOnlyList<Example> examples, bool masked, int threads,
-                                            bool traceLatent = false)
+                                            bool traceLatent = false, PlanSchema? schema = null, bool batchedPrefill = true)
     {
         var generator = new Generator(model);
         var results = new GenerationResult[examples.Count];
         if (threads <= 1)
         {
-            for (int i = 0; i < examples.Count; i++) results[i] = generator.Generate(Request(arm, stage, examples[i], masked) with { TraceLatent = traceLatent, TraceTopK = 1 });
+            for (int i = 0; i < examples.Count; i++)
+                results[i] = generator.Generate(Request(arm, stage, examples[i], masked, schema, batchedPrefill) with { TraceLatent = traceLatent, TraceTopK = 1 });
             return results;
         }
         Parallel.For(0, examples.Count, new ParallelOptions { MaxDegreeOfParallelism = threads },
-                     i => results[i] = generator.Generate(Request(arm, stage, examples[i], masked) with { TraceLatent = traceLatent, TraceTopK = 1 }));
+                     i => results[i] = generator.Generate(Request(arm, stage, examples[i], masked, schema, batchedPrefill) with { TraceLatent = traceLatent, TraceTopK = 1 }));
         return results;
     }
 

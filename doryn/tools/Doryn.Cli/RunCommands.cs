@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Actions;
 using Doryn.Automation.Json;
 using Doryn.IO;
 using Doryn.Model;
@@ -59,11 +60,28 @@ public static class RunCommands
     /// <summary>
     /// <c>eval</c>: decodes a split (never test) with a <c>.dwt</c> through <see cref="Generator"/> and scores it by §8's
     /// rules: masked (with §10's thought report), and with <c>--decode both</c> unmasked too. <c>--halting off</c>
-    /// decodes the same file with the halting head disabled (<see cref="HaltingGuard"/>, §7).
+    /// decodes the same file with the halting head disabled (<see cref="HaltingGuard"/>, §7). <c>--mask schema</c> decodes
+    /// the masked side under B-16's schema mask instead of the JSON mask (opt-in, never §8's registered decode), with
+    /// each forced run fed in one pass, or one byte at a time with <c>--prefill stepped</c>; the texts are the same and
+    /// only the time differs. The report gives each request's plan throughput (§8's definition) over the masked side:
+    /// with <c>--threads 1</c> that is how §8 times it.
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting");
+        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill");
+        var schema = args.Option("mask", "json") switch
+        {
+            "json" => null,
+            "schema" => PlanSchema.AdHoc(ActionRegistry.Default()),
+            var m => throw new UsageException($"--mask takes json or schema, not '{m}'"),
+        };
+        bool batched = args.Option("prefill", "batched") switch
+        {
+            "batched" => true,
+            "stepped" => false,
+            var p => throw new UsageException($"--prefill takes batched or stepped, not '{p}'"),
+        };
+        if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2"));
@@ -86,8 +104,9 @@ public static class RunCommands
         var model = new RecurrentModel(weights);
         var scorer = new PlanScorer(sources);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var masked = PlanEvaluation.Decode(model, arm, stage, examples, masked: true, threads, traceLatent: true);
+        var masked = PlanEvaluation.Decode(model, arm, stage, examples, masked: true, threads, traceLatent: true, schema, batched);
         double maskedSeconds = clock.Elapsed.TotalSeconds;
+        var throughput = masked.Select(PlanEvaluation.Throughput).Order().ToList();
         var unmasked = both ? PlanEvaluation.Decode(model, arm, stage, examples, masked: false, threads) : null;
         double seconds = clock.Elapsed.TotalSeconds;
         var maskedSide = Side(PlanEvaluation.Score(scorer, examples, masked), masked);
@@ -98,6 +117,8 @@ public static class RunCommands
             ["stage"] = stage,
             ["split"] = SplitNames.Of(split),
             ["halting"] = haltingOff ? "off" : "on",
+            ["mask"] = schema is null ? "json" : "schema",
+            ["prefill"] = schema is null ? null : batched ? "batched" : "stepped",
             ["weights"] = Path.GetFileName(path),
             ["weights_sha256"] = Sha256(path),
             ["provenance"] = weights.Provenance,
@@ -107,6 +128,11 @@ public static class RunCommands
             ["seconds"] = Round(seconds),
             ["masked_seconds"] = Round(maskedSeconds),
             ["generated_tokens_per_second"] = Round(masked.Sum(PlanEvaluation.Tokens) / Math.Max(maskedSeconds, 1e-9), 1),
+            ["throughput"] = new JsonObject
+            {
+                ["median"] = Round(Median(throughput), 1), ["p10"] = Round(MatrixCommands.Nearest(throughput, 0.1), 1),
+                ["p90"] = Round(MatrixCommands.Nearest(throughput, 0.9), 1),
+            },
             ["masked"] = maskedSide,
             ["unmasked"] = unmasked is null ? null : Side(PlanEvaluation.Score(scorer, examples, unmasked), unmasked),
             ["samples"] = new JsonArray([.. examples.Take(8).Select((e, i) => (JsonNode)new JsonObject
