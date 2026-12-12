@@ -325,7 +325,10 @@ The code prints "Panel actual size" at startup, so check that line before relyin
 - **The model's weights are synthetic and untrained.** Training (B-11) is pre-registered in `doryn/PATHWAY.md`. Its
   first step (a leakage audit and an optimizer), T2a's data, B0 baseline and scorer, T3's gradients, T4's trainer
   (`doryn train`, `doryn eval`) and T2b's matrix tooling (`doryn score`, `select`, `exam`, `doryn/tools/t2b.sh`) are
-  built, in gate 6. The mechanics are gated; the text is noise. The benchmark reports accuracy as `null` on purpose.
+  built, in gate 6. T2b's first pass (3 arms × 3 seeds) read the test split once, on 2026-12-12. No arm met §9's bars:
+  the best mean test accuracy was 0.348 against 0.80, and the halting head never fired. So nothing ships, and B-11
+  stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
+  The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
   training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 140 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.

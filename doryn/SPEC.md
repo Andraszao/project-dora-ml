@@ -21,7 +21,9 @@ doryn/
   CLAUDE.md                     rules for AI sessions (brick discipline, what not to regress)
   README.md                     what works, what doesn't, quickstart
   DORYN_MINING_REPORT.md        audit of the owner's 12 repositories: reusable assets, pitfalls, backlog B-1..B-19
-  PATHWAY.md                    B-11's pre-registration: training and distillation (nothing has been trained)
+  PATHWAY.md                    B-11's pre-registration: training and distillation (no pass has qualified)
+  RESULTS.md                    B-11's measured results: T2b, read 2026-12-12 (no arm met §9's bars)
+  results/t2b/                  T2b's JSON reports behind RESULTS.md (exam, selection, every export's validation scores)
   Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
   Doryn.sln                     core + tests + CLI
   bricks.sh                     ordered gates; --self-test plants every bug in MUTATIONS, one per scratch copy;
@@ -534,7 +536,8 @@ command, workflow subcommand or option gets a "did you mean" when one is within 
   (and with `--decode both` unmasked), with the thought report, optionally with the halting head off. Every one refuses
   the test split. T2b: `doryn score --run DIR` scores every export of a run on validation at its stage, `doryn select
   --runs DIR` applies PATHWAY §7 and seals `selection.json`, and `doryn exam --runs DIR` reads the test split once,
-  only through that sealed selection, and applies §9.
+  only through that sealed selection, and applies §9. T2b ran on 2026-12-10 to 12; no arm qualified, so the
+  shipped weights stay synthetic (RESULTS.md).
 - **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
   `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
   isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.
@@ -557,5 +560,8 @@ command, workflow subcommand or option gets a "did you mean" when one is within 
   KV per position, arena), and for each T in `--steps` (default 1, 4, 8, 16, 24) with exactly T latent steps:
   thought time and marginal cost per step, time to first token, decode tokens/s, and the same with per-token depth T;
   Tier 1 routing p50/p99/max, `p99_under_1ms` (the contract, as measured), and `reference_ms`, `machine_pace`,
-  `slow_machine_factor`, `p99_budget_ms` and `p99_within_budget` (§4.5a); peak working set and managed heap. Accuracy is `null` with a reason: the weights are
-  synthetic and untrained, and no evaluation set ships, so any accuracy figure would be invented.
+  `slow_machine_factor`, `p99_budget_ms` and `p99_within_budget` (§4.5a); peak working set and managed heap. Accuracy is `null` with a reason. Untrained weights (synthetic, or flag
+  bit 0 clear) would score noise. Trained weights have no evaluation set in the bench. A pass's accuracy is measured
+  only by `doryn exam`, under PATHWAY §9, and published in RESULTS.md. Speed doesn't depend on the weights' values:
+  on 2026-12-12 the preset and T2b's best (not adopted) weights both ran at 0.4–0.5 ms per latent step and about
+  830–1,120 decode tokens/s (README.md).

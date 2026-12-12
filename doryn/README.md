@@ -8,7 +8,7 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   fed back without going through the vocabulary. A halting head (p_halt = σ(w·h + b)) or a convergence check decides
   when to stop. `--trace-latent` prints the Logit Lens and p_halt at each step.
 - **A neuro-symbolic automation engine.** Requests go through three tiers:
-  - **Tier 1:** a deterministic router (p99 about 0.03–0.09 ms; the contract is 1 ms).
+  - **Tier 1:** a deterministic router (p99 about 0.02–0.09 ms; the contract is 1 ms).
   - **Tier 2:** the model writes a typed JSON ActionPlan, with its output masked by a JSON grammar.
   - **Tier 3:** a successful ad-hoc chain is saved ("crystallized") as a draft workflow.
 
@@ -22,11 +22,16 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   still acyclic. Active workflows run through Tier 1.
 
 > **Read this before anything else: the model's shipped weights are synthetic and untrained.** Training (B-11) is
-> pre-registered in [`PATHWAY.md`](PATHWAY.md). Its tooling is built, and its matrix (T2b) started on 2026-12-10, but
-> no trained weights ship and no score is published before PATHWAY §9's one read of the test split. The model's
-> mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight format and grammar
-> masking. Its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the whole workflow engine do not need
-> the model and work fully.
+> pre-registered in [`PATHWAY.md`](PATHWAY.md). Its first pass (T2b) read the test split once, on 2026-12-12.
+> **No arm met PATHWAY §9's bars, so no trained weights ship** ([`RESULTS.md`](RESULTS.md)):
+> - The best arm (direct plans, A0) scored 0.348 mean test accuracy across three seeds, against a 0.80 bar and the
+>   template-retrieval baseline's 0.299.
+> - On requests that need an ActionPlan it wrote an exactly correct plan at most 14% of the time.
+> - Every model acted on some requests it should have asked about (2.1–12.1%, against a 2% bar).
+>
+> The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight format and
+> grammar masking. With the shipped weights its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the
+> whole workflow engine do not need the model and work fully.
 
 `SPEC.md` is the contract. It holds the directory tree, the architecture, the `.dwt` binary weight format (§3), the
 workflow schema (§4) and the gates (§6). `CLAUDE.md` gives the working rules.
@@ -103,42 +108,55 @@ PRs into `main`, on pushes to `main` and on manual runs. Its first run (2026-12-
 
 ## Benchmark (`doryn bench --preset small`)
 
-Measured on 2026-12-09 on a 4-core Intel Xeon at 2.10 GHz (cloud VM). Caches: L1d 48 KB, L2 2 MB, L3 260 MB. One
-thread, Q8_0, medians of 5 repeats, 32 decoded tokens. **These are speed figures only.** Accuracy is `null`, because
-the weights are untrained and no evaluation set ships.
+Measured on 2026-12-12 on a 4-core Intel Xeon at 2.10 GHz (cloud VM), right after T2b's exam, with nothing else
+running. Caches: L1d 48 KB, L2 2 MB, L3 260 MB. One thread, Q8_0, medians of 5 repeats, 32 decoded tokens. **These are
+speed figures only.** Accuracy is `null` in the report: the shipped weights are untrained, and the bench has no
+evaluation set. The pass's accuracy is in [`RESULTS.md`](RESULTS.md).
 
 | T (MaxThoughtSteps) | one thought (ms) | marginal ms per step | TTFT (ms) | decode tokens/s | with depth T on every token: TTFT (ms) | with depth T: tokens/s |
 |---|---|---|---|---|---|---|
-| 1 | 0.97 | – | 57.7 | 950 | 63.1 | 919 |
-| 4 | 2.52 | 0.52 | 60.4 | 929 | 153.3 | 368 |
-| 8 | 4.54 | 0.51 | 63.5 | 946 | 253.9 | 225 |
-| 16 | 7.61 | 0.44 | 70.9 | 910 | 521.3 | 111 |
-| 24 | 12.05 | 0.48 | 73.9 | 992 | 828.1 | 73 |
+| 1 | 1.03 | – | 58.2 | 960 | 54.1 | 1,054 |
+| 4 | 2.25 | 0.40 | 63.4 | 926 | 143.3 | 381 |
+| 8 | 4.69 | 0.52 | 65.9 | 826 | 269.9 | 209 |
+| 16 | 8.66 | 0.51 | 67.4 | 924 | 532.7 | 109 |
+| 24 | 13.40 | 0.54 | 75.3 | 924 | 775.2 | 74 |
 
-- **Thinking is cheap when it happens only at `<|bot|>`.** Each latent step costs about 0.5 ms. Ordinary positions
-  run the core once, so decode speed does not depend on T. If every token iterates the core T times (the Huginn
-  style), throughput falls roughly as 1/T.
+- **Thinking is cheap when it happens only at `<|bot|>`.** Each latent step costs about 0.4–0.5 ms. Ordinary
+  positions run the core once, so decode speed does not depend on T. If every token iterates the core T times (the
+  Huginn style), throughput falls roughly as 1/T.
+- **Trained weights run at the same speed.** The same architecture with T2b's best (not adopted) weights,
+  memory-mapped, took 0.94 ms (T = 1) to 10.91 ms (T = 24) a thought, 0.43–0.47 ms a step, and decoded 977–1,123 tokens/s
+  (`results/t2b/bench/`). In the exam, a whole request (prompt, thought, any trace and the plan) ran at 510–607 plan
+  bytes/s.
 - **Cache footprint.** Each latent step re-reads 3.5 MB of core and adapter weights. That is too big for this L2
   (2 MB) but fits in L3. The `tiny` preset re-reads 0.12 MB per step and fits in L2. The KV cache costs 8 KB per
   position. The request arena is 1.0 MB, and it is rented once and zeroed on exit.
-- **Memory.** Peak working set is 89 MB for the whole process, including the runtime. The managed heap is 15.7 MB.
+- **Memory.** Peak working set is 106 MB for the whole process, including the runtime, and the managed heap is
+  15.7 MB, because the preset builds its weights in memory. With a memory-mapped `.dwt` they are 79 MB and 8.0 MB.
   Over all timed runs, 4.6 MB was allocated.
-- **Tier 1 routing:** p50 0.003 ms, p99 0.033 ms and max 0.32 ms over 4,000 requests. The report also gives
+- **Tier 1 routing:** p50 0.003 ms, p99 0.023 ms and max 0.069 ms over 4,000 requests. The report also gives
   `p99_budget_ms`: the 1 ms contract scaled by the machine's pace (an in-run reference workload) and by
   `DORYN_SLOW_MACHINE`. That budget is what gates 4 and 5 hold the router to, so a slow CI machine doesn't fail
   merely for being slow.
 
-Your numbers will differ. `bench.json` records the machine it ran on.
+The previous measurement (2026-12-09, same machine type) agreed within noise: 0.44–0.52 ms per step and 910–992
+tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
 
 ## Limitations
 
-- **Untrained weights.** No trained weights ship, so Tier 2 can't produce useful plans. B-11's pre-registration
-  ([`PATHWAY.md`](PATHWAY.md)) fixed the data rules, splits, leakage audit, arms and adoption rule before any training
-  code. The trainer is built and T2b's matrix is running, but nothing it trains ships before its exam. With the
-  shipped weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees syntactically valid
-  JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json` afterwards. A trained `.dwt`
-  loads unchanged (header flag bit 0 marks trained weights). No accuracy figure is published before PATHWAY §9's one
-  read of the held-out test split.
+- **Untrained weights.** No trained weights ship, so Tier 2 can't produce useful plans.
+  - B-11's pre-registration ([`PATHWAY.md`](PATHWAY.md)) fixed the data rules, splits, leakage audit, arms and
+    adoption rule before any training code.
+  - Its first pass (T2b, 3 arms × 3 seeds × 1,339 steps, about 33 hours of CPU training) read the test split once, on
+    2026-12-12. No arm met §9's bars ([`RESULTS.md`](RESULTS.md)).
+    - Mean test accuracy was 0.348 (direct), 0.249 (written trace) and 0.270 (latent curriculum).
+    - Exactly correct plans were rare: at most 0.140 on the requests that need one.
+    - Every model acted on some requests it should have asked about.
+    - The halting head never fired.
+  - With the shipped weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees
+    syntactically valid JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json`
+    afterwards.
+  - A trained `.dwt` loads unchanged (header flag bit 0 marks trained weights).
 - **Small model, byte tokenizer.** The vocabulary is 264 tokens: 256 bytes plus 8 special tokens. Context is 256
   bytes (`tiny`) or 1,024 bytes (`small`). Each request runs on one thread; for determinism there is no parallel
   reduction.
@@ -185,9 +203,9 @@ Your numbers will differ. `bench.json` records the machine it ran on.
   Still open: B-11 (training). It is pre-registered in [`PATHWAY.md`](PATHWAY.md). Step T1 (the leakage audit and the
   optimizer), T2a's data (`doryn data write|check`), B0 baseline (`doryn baseline`) and scorer, T3's gradients and T4's
   trainer (`doryn train`, `doryn eval`) are built, in gate 6, and so is T2b's matrix tooling (`doryn score`, `select`,
-  `exam` and `tools/t2b.sh`). Only T2a's 20-minute canary has trained, on the train split and scored on validation;
-  its weights aren't shipped and no score is published before PATHWAY §9 (§12 records its step time and what it
-  changed).
+  `exam` and `tools/t2b.sh`). T2a's 20-minute canary set the step budget, and T2b's matrix trained and was examined
+  on 2026-12-12: no arm qualified, so nothing ships ([`RESULTS.md`](RESULTS.md); PATHWAY §12 records how it ran).
+  B-11 stays open until a pass qualifies.
 
   A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all for after
   T2b (§6 of the report). B-17, a first arm64 CI run, is done, and B-19 records what it doesn't cover: no pinned hash

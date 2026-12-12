@@ -621,3 +621,35 @@ Entries are dated, say what changed and why, and say whether any score had been 
     Results go to `runs/t2b/probe/`.
   - **Gates for this entry.** The owner asked that this Markdown-only change run gate 0 alone, so that the matrix keeps
     its four cores. The full gates run before T2b's results are committed.
+- **2026-12-12, T2b: as run, and the verdict.** Written after the exam's report existed: every score below had been
+  seen. It records how the pass ran and what §7 and §9 gave. It changes no decision. The numbers, tables and per-model
+  breakdowns are in `RESULTS.md`, and the JSON reports behind them are in `results/t2b/`.
+  - **How it ran.** `tools/t2b.sh` started on 2026-12-10 at 14:40 UTC. It ran seeds 2026, 2027 and 2028 in turn (A0,
+    A1, A2 within each) on the reference machine, with 4 threads. Every run took exactly 1,339 steps.
+  - **Training time.** Training took 2.80–4.67 hours per run, 32.9 hours in total. The median step took 7.4–12.5 s
+    (the canary's was 10.75 s). The host slowed after 00:51 UTC on 2026-12-11, and a restart at 01:46 UTC on
+    2026-12-12 moved the container to another host. The step count was the budget (the 2026-12-10 entry), so two runs
+    took longer than §11's 4 hours (A1 seed 2027, 4.67 h; A2 seed 2027, 4.26 h). Nothing was cut short.
+  - **Restarts.** The container stopped when the session went idle, and once when it moved hosts. Each time the driver
+    was run again, and each run resumed from its last checkpoint, as this section's T2b entry provides: A0 seed 2026
+    at steps 133, 620, 760 and 1,290; A1 seed 2026 at 630; A1 seed 2028 at 770; A2 seed 2026 at 410; A2 seed 2028
+    at 430. No train, score, select or exam log holds an error.
+  - **Scoring, selection and the exam.** Scoring finished at 07:39 UTC on 2026-12-12. Selection ran until 08:06,
+    and the exam from 08:06 to 09:13. Nothing else ran beside the exam.
+  - **§7.** It chose the raw weights at step 1,339 for six runs and at step 1,205 for A0 seed 2027 and A1 seed 2027.
+    It chose the averaged weights at step 1,339 for A1 seed 2028. The halting guard never disabled the head: on every
+    A2 stage-3 export, head on and head off gave identical decodes, because no request halted by the head or by
+    convergence. No training sequence of any arm had a positive halting target.
+  - **§9.** No arm qualifies, so nothing ships, and the shipped weights stay synthetic and untrained.
+    - Every model failed bars 1 to 3, and three failed bar 4. All passed bar 5.
+    - A0 has the highest mean test accuracy (0.348). Its median seed, 2028, was copied to
+      `runs/t2b/exam/best-not-adopted.dwt`, which does not ship.
+  - **Q-B.** A2 − A1 reads "helped": +0.009, +0.046 and +0.010, a mean of +0.0216. A2 − A0 reads "unresolved":
+    −0.132, +0.004 and −0.106.
+  - **Added after the exam, reported only.** §10 asks for every metric of B0 on validation as well as on test. The
+    exam scores B0 on test only, so `doryn baseline --split validation` was run after it (0.310; B0 is deterministic
+    and uses no weights). `doryn bench` was re-measured on the same machine, with the preset's synthetic weights and
+    with the best-not-adopted weights. It measures speed only.
+  - **Next.** This section's analyses of A2's thought (the 2026-12-10 entry) run next, on validation only. A second
+    pass is pre-registered here, by the owner, before it trains.
+  - **Gates.** The full `./bricks.sh` (gates 0–7) ran green before this entry and the results were committed.

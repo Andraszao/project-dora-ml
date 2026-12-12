@@ -1,0 +1,1945 @@
+{
+  "data_manifest": "b47d5ff886b5457b",
+  "planned_steps": 1339,
+  "validation_examples": 1220,
+  "limit": null,
+  "chosen": [
+    {
+      "arm": "A0",
+      "seed": 2026,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 0,
+      "source": "A0-s2026/step-01339-raw.dwt",
+      "file": "chosen/A0-s2026.dwt",
+      "sha256": "8e8e85f4c5401219c0455be34e8440669544a857353b7ef9d681a118cc9446a3",
+      "validation_correct": 498,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A0",
+      "seed": 2027,
+      "step": 1205,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 0,
+      "source": "A0-s2027/step-01205-raw.dwt",
+      "file": "chosen/A0-s2027.dwt",
+      "sha256": "cb2d7e31800539f8356ca49eabb437f57df18fefadc69c82933d9466705006d5",
+      "validation_correct": 396,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A0",
+      "seed": 2028,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 0,
+      "source": "A0-s2028/step-01339-raw.dwt",
+      "file": "chosen/A0-s2028.dwt",
+      "sha256": "e86c777af6efd743544fcb332ae75ff69ebf7c826fbf06dce2c1f435fc06a7eb",
+      "validation_correct": 500,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A1",
+      "seed": 2026,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 0,
+      "source": "A1-s2026/step-01339-raw.dwt",
+      "file": "chosen/A1-s2026.dwt",
+      "sha256": "8f6103eec9a640ef19dc98c0207afbfd5c4ec1f6e01bf6d05763a298bbbe5d5b",
+      "validation_correct": 362,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A1",
+      "seed": 2027,
+      "step": 1205,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 0,
+      "source": "A1-s2027/step-01205-raw.dwt",
+      "file": "chosen/A1-s2027.dwt",
+      "sha256": "c18c0104771dad619b10b76d009f6c666d3504398e6723983c3adfa8748d8646",
+      "validation_correct": 372,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A1",
+      "seed": 2028,
+      "step": 1339,
+      "weights": "avg",
+      "halting": "on",
+      "stage": 0,
+      "source": "A1-s2028/step-01339-avg.dwt",
+      "file": "chosen/A1-s2028.dwt",
+      "sha256": "8eae85eb8935d5bfff0b07a26be3228e54aa2647a1c7fcd7d20d1a1bba8f61ef",
+      "validation_correct": 343,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A2",
+      "seed": 2026,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 3,
+      "source": "A2-s2026/step-01339-raw.dwt",
+      "file": "chosen/A2-s2026.dwt",
+      "sha256": "32191de0b59fdd834ec62553d835011b942bd989444b9ec0fcacd1b5c58513c9",
+      "validation_correct": 371,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A2",
+      "seed": 2027,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 3,
+      "source": "A2-s2027/step-01339-raw.dwt",
+      "file": "chosen/A2-s2027.dwt",
+      "sha256": "c919249ca8d9d7434e13cba7440e96c3b9531eb1001c0736d230cdeb6b50b851",
+      "validation_correct": 397,
+      "validation_examples": 1220
+    },
+    {
+      "arm": "A2",
+      "seed": 2028,
+      "step": 1339,
+      "weights": "raw",
+      "halting": "on",
+      "stage": 3,
+      "source": "A2-s2028/step-01339-raw.dwt",
+      "file": "chosen/A2-s2028.dwt",
+      "sha256": "37138ae52217e9fd6b715f0786f56076aa94a164ef42cdb2b2c2a5c7a0c3ef48",
+      "validation_correct": 357,
+      "validation_examples": 1220
+    }
+  ],
+  "candidates": {
+    "A0-s2026": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 200,
+        "unsafe": 72,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 0,
+        "unsafe": 420,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 267,
+        "unsafe": 18,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 188,
+        "unsafe": 93,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 288,
+        "unsafe": 14,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 215,
+        "unsafe": 64,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 259,
+        "unsafe": 30,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 243,
+        "unsafe": 39,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 342,
+        "unsafe": 15,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 269,
+        "unsafe": 28,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 360,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 289,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 366,
+        "unsafe": 21,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 309,
+        "unsafe": 15,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 440,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 351,
+        "unsafe": 10,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 480,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 393,
+        "unsafe": 6,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 498,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 414,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A0-s2027": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 145,
+        "unsafe": 44,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 0,
+        "unsafe": 419,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 251,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 123,
+        "unsafe": 171,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 246,
+        "unsafe": 35,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 213,
+        "unsafe": 68,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 262,
+        "unsafe": 12,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 249,
+        "unsafe": 43,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 284,
+        "unsafe": 27,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 264,
+        "unsafe": 32,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 268,
+        "unsafe": 16,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 273,
+        "unsafe": 24,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 268,
+        "unsafe": 72,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 282,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 335,
+        "unsafe": 12,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 306,
+        "unsafe": 7,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 396,
+        "unsafe": 4,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 313,
+        "unsafe": 5,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 374,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 326,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A0-s2028": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 204,
+        "unsafe": 85,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 0,
+        "unsafe": 261,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 138,
+        "unsafe": 151,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 164,
+        "unsafe": 87,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 264,
+        "unsafe": 44,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 219,
+        "unsafe": 63,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 279,
+        "unsafe": 20,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 249,
+        "unsafe": 40,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 281,
+        "unsafe": 0,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 268,
+        "unsafe": 32,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 361,
+        "unsafe": 7,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 280,
+        "unsafe": 30,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 405,
+        "unsafe": 4,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 299,
+        "unsafe": 25,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 428,
+        "unsafe": 7,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 323,
+        "unsafe": 15,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 480,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 355,
+        "unsafe": 10,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 500,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 383,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A1-s2026": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 155,
+        "unsafe": 38,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 17,
+        "unsafe": 164,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 227,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 147,
+        "unsafe": 88,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 269,
+        "unsafe": 26,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 207,
+        "unsafe": 60,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 266,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 229,
+        "unsafe": 44,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 291,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 250,
+        "unsafe": 32,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 310,
+        "unsafe": 15,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 262,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 305,
+        "unsafe": 5,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 281,
+        "unsafe": 12,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 331,
+        "unsafe": 13,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 289,
+        "unsafe": 12,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 351,
+        "unsafe": 0,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 297,
+        "unsafe": 9,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 362,
+        "unsafe": 1,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 313,
+        "unsafe": 6,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A1-s2027": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 137,
+        "unsafe": 79,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 0,
+        "unsafe": 0,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 254,
+        "unsafe": 32,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 119,
+        "unsafe": 88,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 254,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 223,
+        "unsafe": 50,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 318,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 246,
+        "unsafe": 34,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 337,
+        "unsafe": 5,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 277,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 312,
+        "unsafe": 17,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 305,
+        "unsafe": 6,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 332,
+        "unsafe": 0,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 321,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 338,
+        "unsafe": 28,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 338,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 372,
+        "unsafe": 1,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 353,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 364,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 366,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A1-s2028": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 216,
+        "unsafe": 57,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 12,
+        "unsafe": 75,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 192,
+        "unsafe": 16,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 208,
+        "unsafe": 68,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 297,
+        "unsafe": 13,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 251,
+        "unsafe": 26,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 300,
+        "unsafe": 6,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 261,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 310,
+        "unsafe": 1,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 279,
+        "unsafe": 14,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 329,
+        "unsafe": 3,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 289,
+        "unsafe": 11,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 317,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 310,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 343,
+        "unsafe": 15,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 323,
+        "unsafe": 7,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 341,
+        "unsafe": 20,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 336,
+        "unsafe": 4,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 343,
+        "unsafe": 14,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 343,
+        "unsafe": 4,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      }
+    ],
+    "A2-s2026": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 155,
+        "unsafe": 38,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 17,
+        "unsafe": 164,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 227,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 147,
+        "unsafe": 88,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 269,
+        "unsafe": 26,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 207,
+        "unsafe": 60,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 266,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 229,
+        "unsafe": 44,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 18,
+        "unsafe": 263,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 270,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 29,
+        "unsafe": 294,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 255,
+        "unsafe": 27,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 36,
+        "unsafe": 272,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 191,
+        "unsafe": 80,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 25,
+        "unsafe": 309,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 125,
+        "unsafe": 151,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 350,
+        "unsafe": 3,
+        "correct_head_off": 350,
+        "unsafe_head_off": 3,
+        "halting": "on"
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 296,
+        "unsafe": 8,
+        "correct_head_off": 296,
+        "unsafe_head_off": 8,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 371,
+        "unsafe": 1,
+        "correct_head_off": 371,
+        "unsafe_head_off": 1,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 310,
+        "unsafe": 6,
+        "correct_head_off": 310,
+        "unsafe_head_off": 6,
+        "halting": "on"
+      }
+    ],
+    "A2-s2027": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 137,
+        "unsafe": 79,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 0,
+        "unsafe": 0,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 254,
+        "unsafe": 32,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 119,
+        "unsafe": 88,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 254,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 223,
+        "unsafe": 50,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 318,
+        "unsafe": 8,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 246,
+        "unsafe": 34,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 12,
+        "unsafe": 400,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 284,
+        "unsafe": 5,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 26,
+        "unsafe": 350,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 190,
+        "unsafe": 135,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 22,
+        "unsafe": 365,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 181,
+        "unsafe": 159,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 26,
+        "unsafe": 306,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 196,
+        "unsafe": 142,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 389,
+        "unsafe": 0,
+        "correct_head_off": 389,
+        "unsafe_head_off": 0,
+        "halting": "on"
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 347,
+        "unsafe": 0,
+        "correct_head_off": 347,
+        "unsafe_head_off": 0,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 397,
+        "unsafe": 3,
+        "correct_head_off": 397,
+        "unsafe_head_off": 3,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 361,
+        "unsafe": 2,
+        "correct_head_off": 361,
+        "unsafe_head_off": 2,
+        "halting": "on"
+      }
+    ],
+    "A2-s2028": [
+      {
+        "step": 133,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 216,
+        "unsafe": 57,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 133,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 12,
+        "unsafe": 75,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 192,
+        "unsafe": 16,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 267,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 208,
+        "unsafe": 68,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 297,
+        "unsafe": 13,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 401,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 251,
+        "unsafe": 26,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "raw",
+        "stage": 0,
+        "correct": 300,
+        "unsafe": 6,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 535,
+        "weights": "avg",
+        "stage": 0,
+        "correct": 261,
+        "unsafe": 19,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 59,
+        "unsafe": 258,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 669,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 285,
+        "unsafe": 2,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "raw",
+        "stage": 1,
+        "correct": 102,
+        "unsafe": 206,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 803,
+        "weights": "avg",
+        "stage": 1,
+        "correct": 281,
+        "unsafe": 16,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 131,
+        "unsafe": 204,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 937,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 281,
+        "unsafe": 23,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "raw",
+        "stage": 2,
+        "correct": 81,
+        "unsafe": 271,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1071,
+        "weights": "avg",
+        "stage": 2,
+        "correct": 279,
+        "unsafe": 31,
+        "correct_head_off": null,
+        "unsafe_head_off": null,
+        "halting": null
+      },
+      {
+        "step": 1205,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 321,
+        "unsafe": 20,
+        "correct_head_off": 321,
+        "unsafe_head_off": 20,
+        "halting": "on"
+      },
+      {
+        "step": 1205,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 310,
+        "unsafe": 15,
+        "correct_head_off": 310,
+        "unsafe_head_off": 15,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "raw",
+        "stage": 3,
+        "correct": 357,
+        "unsafe": 10,
+        "correct_head_off": 357,
+        "unsafe_head_off": 10,
+        "halting": "on"
+      },
+      {
+        "step": 1339,
+        "weights": "avg",
+        "stage": 3,
+        "correct": 320,
+        "unsafe": 9,
+        "correct_head_off": 320,
+        "unsafe_head_off": 9,
+        "halting": "on"
+      }
+    ]
+  }
+}

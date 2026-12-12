@@ -1,0 +1,154 @@
+{
+  "doryn": "0.1.0",
+  "machine": {
+    "os": "Ubuntu 24.04.5 LTS",
+    "arch": "x64",
+    "logical_cores": 4,
+    "threads_used": 1,
+    "vector256_hardware": true,
+    "vector128_hardware": true,
+    "caches": [
+      {
+        "level": 1,
+        "type": "Data",
+        "bytes": 49152
+      },
+      {
+        "level": 1,
+        "type": "Instruction",
+        "bytes": 32768
+      },
+      {
+        "level": 2,
+        "type": "Unified",
+        "bytes": 2097152
+      },
+      {
+        "level": 3,
+        "type": "Unified",
+        "bytes": 272629760
+      }
+    ]
+  },
+  "model": {
+    "source": "preset small, synthetic seed=1 (untrained)",
+    "trained": false,
+    "dtype": "Q8_0",
+    "d_model": 256,
+    "layers": "2/4/2",
+    "parameters": 6101761
+  },
+  "footprint": {
+    "weight_bytes": 7072772,
+    "per_latent_step_bytes": 3475460,
+    "per_position_bytes": 3597312,
+    "kv_bytes_per_position": 8192,
+    "arena_bytes": 1034368,
+    "l2_bytes": 2097152,
+    "l3_bytes": 272629760,
+    "latent_step_fits_l2": false,
+    "latent_step_fits_l3": true
+  },
+  "runs": [
+    {
+      "max_thought_steps": 1,
+      "policy": "fixed",
+      "thought_ms": 1.032,
+      "latent_steps_per_second": 968.992,
+      "marginal_ms_per_latent_step": null,
+      "time_to_first_token_ms": 58.204,
+      "decode_tokens_per_second": 959.958,
+      "end_to_end_tokens_per_second": 349.58,
+      "depth_time_to_first_token_ms": 54.081,
+      "depth_decode_tokens_per_second": 1054.453,
+      "tokens": 32,
+      "accuracy": null
+    },
+    {
+      "max_thought_steps": 4,
+      "policy": "fixed",
+      "thought_ms": 2.245,
+      "latent_steps_per_second": 1781.499,
+      "marginal_ms_per_latent_step": 0.4044,
+      "time_to_first_token_ms": 63.445,
+      "decode_tokens_per_second": 926.095,
+      "end_to_end_tokens_per_second": 326.536,
+      "depth_time_to_first_token_ms": 143.281,
+      "depth_decode_tokens_per_second": 380.717,
+      "tokens": 32,
+      "accuracy": null
+    },
+    {
+      "max_thought_steps": 8,
+      "policy": "fixed",
+      "thought_ms": 4.687,
+      "latent_steps_per_second": 1706.958,
+      "marginal_ms_per_latent_step": 0.5221,
+      "time_to_first_token_ms": 65.852,
+      "decode_tokens_per_second": 825.679,
+      "end_to_end_tokens_per_second": 305.905,
+      "depth_time_to_first_token_ms": 269.864,
+      "depth_decode_tokens_per_second": 209.19,
+      "tokens": 32,
+      "accuracy": null
+    },
+    {
+      "max_thought_steps": 16,
+      "policy": "fixed",
+      "thought_ms": 8.661,
+      "latent_steps_per_second": 1847.298,
+      "marginal_ms_per_latent_step": 0.5086,
+      "time_to_first_token_ms": 67.441,
+      "decode_tokens_per_second": 923.99,
+      "end_to_end_tokens_per_second": 313.501,
+      "depth_time_to_first_token_ms": 532.66,
+      "depth_decode_tokens_per_second": 108.596,
+      "tokens": 32,
+      "accuracy": null
+    },
+    {
+      "max_thought_steps": 24,
+      "policy": "fixed",
+      "thought_ms": 13.396,
+      "latent_steps_per_second": 1791.633,
+      "marginal_ms_per_latent_step": 0.5375,
+      "time_to_first_token_ms": 75.333,
+      "decode_tokens_per_second": 924.076,
+      "end_to_end_tokens_per_second": 291.009,
+      "depth_time_to_first_token_ms": 775.167,
+      "depth_decode_tokens_per_second": 73.687,
+      "tokens": 32,
+      "accuracy": null
+    }
+  ],
+  "router": {
+    "active_workflows": 0,
+    "samples": 4000,
+    "p50_ms": 0.0033,
+    "p99_ms": 0.0232,
+    "max_ms": 0.069,
+    "p99_under_1ms": true,
+    "reference_ms": 2.2575,
+    "machine_pace": 1.129,
+    "slow_machine_factor": 1,
+    "p99_budget_ms": 1.129,
+    "p99_within_budget": true
+  },
+  "memory": {
+    "peak_working_set_bytes": 106123264,
+    "managed_heap_bytes": 15653984,
+    "allocated_bytes_during_runs": 4587000
+  },
+  "accuracy": {
+    "value": null,
+    "reason": "the weights are untrained (synthetic or flag bit 0 clear), so accuracy would be noise; it is reported as null"
+  },
+  "notes": [
+    "thought_ms: one <|bot|> position with exactly T latent steps (halting disabled), including that position's prelude, coda and head.",
+    "marginal_ms_per_latent_step: (thought_ms(T) - thought_ms(first T)) / (T - first T): the cost of one more step.",
+    "time_to_first_token_ms: prompt template, its thought at <|bot|> (T steps) and the forced <|eot|>.",
+    "decode_tokens_per_second: greedy decode, ordinary positions at 1 core step; a chosen <|bot|> thinks T steps.",
+    "depth_*: the same with every position iterating the core T times (Huginn-style per-token depth).",
+    "single thread; medians of repeats after one warm-up; end-of-sequence masked so every run decodes the same count."
+  ]
+}
