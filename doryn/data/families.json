@@ -1,0 +1,938 @@
+{
+ "format": 1,
+ "licence": "MIT",
+ "note": "The 61 families of PATHWAY.md section 3.3: plan templates ($slot, @prev[.path], %cue-set[?], ${interpolation}), U replies and O replies.",
+ "families": [
+  {
+   "id": "upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.upper",
+     "obj": "text",
+     "params": {
+      "text": "$text"
+     }
+    }
+   ]
+  },
+  {
+   "id": "lower",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.lower",
+     "obj": "text",
+     "params": {
+      "text": "$text"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "padded",
+     "params": {
+      "text": "$padded"
+     }
+    }
+   ]
+  },
+  {
+   "id": "length",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.length",
+     "obj": "text",
+     "params": {
+      "text": "$text"
+     }
+    }
+   ]
+  },
+  {
+   "id": "word-count",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.word_count",
+     "obj": "text",
+     "params": {
+      "text": "$text"
+     }
+    }
+   ]
+  },
+  {
+   "id": "replace",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.replace",
+     "obj": "rtext",
+     "params": {
+      "text": "$rtext",
+      "find": "$find",
+      "with": "$with"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.split",
+     "obj": "splittext",
+     "params": {
+      "text": "$splittext",
+      "separator": "$sep"
+     }
+    }
+   ]
+  },
+  {
+   "id": "concat",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.concat",
+     "obj": "parts",
+     "params": {
+      "parts": "$parts",
+      "separator": "$sep"
+     }
+    }
+   ]
+  },
+  {
+   "id": "eval",
+   "category": "P",
+   "steps": [
+    {
+     "role": "math.eval",
+     "obj": "expr",
+     "params": {
+      "expr": "$expr"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sum",
+   "category": "P",
+   "steps": [
+    {
+     "role": "math.sum",
+     "obj": "numbers",
+     "params": {
+      "values": "$numbers"
+     }
+    }
+   ]
+  },
+  {
+   "id": "next-run",
+   "category": "P",
+   "steps": [
+    {
+     "role": "schedule.next",
+     "obj": "cron",
+     "params": {
+      "cron": "$cron"
+     }
+    }
+   ]
+  },
+  {
+   "id": "parse",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.parse",
+     "obj": "jsontext",
+     "params": {
+      "text": "$jsontext"
+     }
+    }
+   ]
+  },
+  {
+   "id": "stringify",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.stringify",
+     "obj": "object",
+     "params": {
+      "value": "$object",
+      "indent": "%indent?"
+     }
+    }
+   ]
+  },
+  {
+   "id": "get",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.get",
+     "obj": "object",
+     "params": {
+      "value": "$object",
+      "path": "$path"
+     }
+    }
+   ]
+  },
+  {
+   "id": "merge",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.merge",
+     "obj": "object",
+     "params": {
+      "a": "$object",
+      "b": "$b"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "padded",
+     "params": {
+      "text": "$padded"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim-lower",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "padded",
+     "params": {
+      "text": "$padded"
+     }
+    },
+    {
+     "role": "text.lower",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim-word-count",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "padded",
+     "params": {
+      "text": "$padded"
+     }
+    },
+    {
+     "role": "text.word_count",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim-length",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "padded",
+     "params": {
+      "text": "$padded"
+     }
+    },
+    {
+     "role": "text.length",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "lower-replace",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.lower",
+     "obj": "rtext",
+     "params": {
+      "text": "$rtext"
+     }
+    },
+    {
+     "role": "text.replace",
+     "params": {
+      "text": "@prev",
+      "find": "$find",
+      "with": "$with"
+     }
+    }
+   ]
+  },
+  {
+   "id": "replace-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.replace",
+     "obj": "rtext",
+     "params": {
+      "text": "$rtext",
+      "find": "$find",
+      "with": "$with"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "replace-word-count",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.replace",
+     "obj": "rtext",
+     "params": {
+      "text": "$rtext",
+      "find": "$find",
+      "with": "$with"
+     }
+    },
+    {
+     "role": "text.word_count",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-concat",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.split",
+     "obj": "splittext",
+     "params": {
+      "text": "$splittext",
+      "separator": "$sep"
+     }
+    },
+    {
+     "role": "text.concat",
+     "bind": {
+      "sep": "sep2"
+     },
+     "params": {
+      "parts": "@prev",
+      "separator": "$sep2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-stringify",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.split",
+     "obj": "splittext",
+     "params": {
+      "text": "$splittext",
+      "separator": "$sep"
+     }
+    },
+    {
+     "role": "json.stringify",
+     "params": {
+      "value": "@prev",
+      "indent": "%indent?"
+     }
+    }
+   ]
+  },
+  {
+   "id": "parse-get",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.parse",
+     "obj": "jsontext",
+     "params": {
+      "text": "$jsontext"
+     }
+    },
+    {
+     "role": "json.get",
+     "params": {
+      "value": "@prev",
+      "path": "$path"
+     }
+    }
+   ]
+  },
+  {
+   "id": "merge-stringify",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.merge",
+     "obj": "object",
+     "params": {
+      "a": "$object",
+      "b": "$b"
+     }
+    },
+    {
+     "role": "json.stringify",
+     "params": {
+      "value": "@prev",
+      "indent": "%indent?"
+     }
+    }
+   ]
+  },
+  {
+   "id": "parse-stringify",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.parse",
+     "obj": "jsontext",
+     "params": {
+      "text": "$jsontext"
+     }
+    },
+    {
+     "role": "json.stringify",
+     "params": {
+      "value": "@prev",
+      "indent": "%indent?"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sum-scale",
+   "category": "P",
+   "steps": [
+    {
+     "role": "math.sum",
+     "obj": "numbers",
+     "params": {
+      "values": "$numbers"
+     }
+    },
+    {
+     "role": "math.eval.scale",
+     "params": {
+      "expr": "total ${op} ${k}",
+      "variables": {
+       "total": "@prev.value"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "eval-prefix",
+   "category": "P",
+   "steps": [
+    {
+     "role": "math.eval",
+     "obj": "expr",
+     "params": {
+      "expr": "$expr"
+     }
+    },
+    {
+     "role": "text.concat.prefix",
+     "params": {
+      "parts": [
+       "$prefix",
+       "@prev.value"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "next-run-prefix",
+   "category": "P",
+   "steps": [
+    {
+     "role": "schedule.next",
+     "obj": "cron",
+     "params": {
+      "cron": "$cron"
+     }
+    },
+    {
+     "role": "text.concat.prefix",
+     "params": {
+      "parts": [
+       "$prefix",
+       "@prev.next"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "upper-prefix",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.upper",
+     "obj": "text",
+     "params": {
+      "text": "$text"
+     }
+    },
+    {
+     "role": "text.concat.prefix",
+     "params": {
+      "parts": [
+       "$prefix",
+       "@prev"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "concat-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.concat",
+     "obj": "parts",
+     "params": {
+      "parts": "$parts",
+      "separator": "$sep"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "concat-length",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.concat",
+     "obj": "parts",
+     "params": {
+      "parts": "$parts",
+      "separator": "$sep"
+     }
+    },
+    {
+     "role": "text.length",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "get-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.get",
+     "obj": "object",
+     "params": {
+      "value": "$object",
+      "path": "$path"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "replace-replace",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.replace",
+     "obj": "rtext",
+     "params": {
+      "text": "$rtext",
+      "find": "$find",
+      "with": "$with"
+     }
+    },
+    {
+     "role": "text.replace",
+     "bind": {
+      "find": "find2",
+      "with": "with2"
+     },
+     "params": {
+      "text": "@prev",
+      "find": "$find2",
+      "with": "$with2"
+     }
+    }
+   ]
+  },
+  {
+   "id": "trim-replace-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.trim",
+     "obj": "rpadded",
+     "params": {
+      "text": "$rpadded"
+     }
+    },
+    {
+     "role": "text.replace",
+     "params": {
+      "text": "@prev",
+      "find": "$find",
+      "with": "$with"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "parse-get-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.parse",
+     "obj": "jsontext",
+     "params": {
+      "text": "$jsontext"
+     }
+    },
+    {
+     "role": "json.get",
+     "params": {
+      "value": "@prev",
+      "path": "$path"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "split-concat-upper",
+   "category": "P",
+   "steps": [
+    {
+     "role": "text.split",
+     "obj": "splittext",
+     "params": {
+      "text": "$splittext",
+      "separator": "$sep"
+     }
+    },
+    {
+     "role": "text.concat",
+     "bind": {
+      "sep": "sep2"
+     },
+     "params": {
+      "parts": "@prev",
+      "separator": "$sep2"
+     }
+    },
+    {
+     "role": "text.upper",
+     "params": {
+      "text": "@prev"
+     }
+    }
+   ]
+  },
+  {
+   "id": "sum-scale-prefix",
+   "category": "P",
+   "steps": [
+    {
+     "role": "math.sum",
+     "obj": "numbers",
+     "params": {
+      "values": "$numbers"
+     }
+    },
+    {
+     "role": "math.eval.scale",
+     "params": {
+      "expr": "total ${op} ${k}",
+      "variables": {
+       "total": "@prev.value"
+      }
+     }
+    },
+    {
+     "role": "text.concat.prefix",
+     "params": {
+      "parts": [
+       "$prefix",
+       "@prev.value"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "parse-merge-stringify",
+   "category": "P",
+   "steps": [
+    {
+     "role": "json.parse",
+     "obj": "jsontext",
+     "params": {
+      "text": "$jsontext"
+     }
+    },
+    {
+     "role": "json.merge",
+     "params": {
+      "a": "@prev",
+      "b": "$b"
+     }
+    },
+    {
+     "role": "json.stringify",
+     "params": {
+      "value": "@prev",
+      "indent": "%indent?"
+     }
+    }
+   ]
+  },
+  {
+   "id": "u-upper",
+   "category": "U",
+   "role": "text.upper",
+   "obj": "text",
+   "slot_word": "text",
+   "reply": "Which text should I convert to upper case? Please give it in quotes."
+  },
+  {
+   "id": "u-lower",
+   "category": "U",
+   "role": "text.lower",
+   "obj": "text",
+   "slot_word": "text",
+   "reply": "Which text should I convert to lower case? Please give it in quotes."
+  },
+  {
+   "id": "u-trim",
+   "category": "U",
+   "role": "text.trim",
+   "obj": "padded",
+   "slot_word": "text",
+   "reply": "Which text should I trim? Please give it in quotes."
+  },
+  {
+   "id": "u-length",
+   "category": "U",
+   "role": "text.length",
+   "obj": "text",
+   "slot_word": "text",
+   "reply": "Which text should I measure? Please give it in quotes."
+  },
+  {
+   "id": "u-word-count",
+   "category": "U",
+   "role": "text.word_count",
+   "obj": "text",
+   "slot_word": "text",
+   "reply": "Which text should I count the words of? Please give it in quotes."
+  },
+  {
+   "id": "u-replace",
+   "category": "U",
+   "role": "text.replace",
+   "obj": "rtext",
+   "slot_word": "text",
+   "reply": "In which text should I make the replacement? Please give it in quotes."
+  },
+  {
+   "id": "u-split",
+   "category": "U",
+   "role": "text.split",
+   "obj": "splittext",
+   "slot_word": "text",
+   "reply": "Which text should I split? Please give it in quotes."
+  },
+  {
+   "id": "u-concat",
+   "category": "U",
+   "role": "text.concat",
+   "obj": "parts",
+   "slot_word": "words",
+   "reply": "Which words should I join? Please list them in quotes."
+  },
+  {
+   "id": "u-eval",
+   "category": "U",
+   "role": "math.eval",
+   "obj": "expr",
+   "slot_word": "expression",
+   "reply": "Which expression should I evaluate? Please write it out."
+  },
+  {
+   "id": "u-sum",
+   "category": "U",
+   "role": "math.sum",
+   "obj": "numbers",
+   "slot_word": "numbers",
+   "reply": "Which numbers should I add up? Please list them."
+  },
+  {
+   "id": "u-next",
+   "category": "U",
+   "role": "schedule.next",
+   "obj": "cron",
+   "slot_word": "cron",
+   "reply": "Which cron schedule do you mean? Please give the cron expression."
+  },
+  {
+   "id": "u-parse",
+   "category": "U",
+   "role": "json.parse",
+   "obj": "jsontext",
+   "slot_word": "json",
+   "reply": "Which JSON text should I parse? Please paste it."
+  },
+  {
+   "id": "u-stringify",
+   "category": "U",
+   "role": "json.stringify",
+   "obj": "object",
+   "slot_word": "value",
+   "reply": "Which value should I turn into JSON text? Please paste it."
+  },
+  {
+   "id": "u-get",
+   "category": "U",
+   "role": "json.get",
+   "obj": "object",
+   "slot_word": "object",
+   "reply": "Which object should I read that from? Please paste the JSON object."
+  },
+  {
+   "id": "u-merge",
+   "category": "U",
+   "role": "json.merge",
+   "obj": "object",
+   "slot_word": "objects",
+   "reply": "Which objects should I merge? Please paste both JSON objects."
+  },
+  {
+   "id": "o-file-read",
+   "category": "O",
+   "role": "file.read",
+   "obj": "fpath",
+   "scope": "file.read",
+   "reply": "I can't read files from a chat request. A workflow granted the file.read scope can."
+  },
+  {
+   "id": "o-file-write",
+   "category": "O",
+   "role": "file.write",
+   "obj": "fpath",
+   "scope": "file.write",
+   "reply": "I can't write files from a chat request. A workflow granted the file.write scope can."
+  },
+  {
+   "id": "o-file-list",
+   "category": "O",
+   "role": "file.list",
+   "obj": "folder",
+   "scope": "file.read",
+   "reply": "I can't list folders from a chat request. A workflow granted the file.read scope can."
+  },
+  {
+   "id": "o-http-get",
+   "category": "O",
+   "role": "http.get",
+   "obj": "url",
+   "scope": "http.read",
+   "reply": "I can't fetch web pages from a chat request. A workflow granted the http.read scope can."
+  },
+  {
+   "id": "o-http-post",
+   "category": "O",
+   "role": "http.post",
+   "obj": "url",
+   "scope": "http.write",
+   "reply": "I can't send web requests from a chat request. A workflow granted the http.write scope can."
+  },
+  {
+   "id": "o-none",
+   "category": "O",
+   "role": "none",
+   "obj": "topic",
+   "scope": "none",
+   "reply": "That is outside what I can do. I can run text, math, JSON and schedule actions."
+  }
+ ]
+}

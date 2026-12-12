@@ -1,0 +1,152 @@
+# CI for doryn/ (DORYN, the stateless CPU latent-reasoning and automation engine). It runs the same brick gates as a
+# local `./bricks.sh`, so "green locally" and "green in CI" mean the same thing. See doryn/SPEC.md §6.
+# Same spend policy as dora-bio: PRs into main, pushes to main, manual runs. Docs-only changes run only the cheap docs
+# job, which checks that the docs' planted-bug counts, gate list and code-defined figures are still right (B-8).
+name: doryn gates
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "doryn/**"
+      - "CLAUDE.md"
+      - ".github/workflows/doryn.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "doryn/**"
+      - "CLAUDE.md"
+      - ".github/workflows/doryn.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: doryn-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    # Decides whether anything but Markdown changed; the expensive jobs skip docs-only changes.
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if git diff --name-only "$base" HEAD -- doryn .github/workflows/doryn.yml | grep -qv '\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  docs:
+    name: "Docs match the harness and the code"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Planted-bug counts, gate list and ranges
+        run: ./bricks.sh --docs
+      - name: Figures the code defines
+        run: dotnet test Doryn.sln -c Release --filter "FullyQualifiedName~DocumentedFiguresMatchTheCode"
+      - name: SPEC's action table is the registry's (B-9)
+        run: dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll registry --check SPEC.md
+
+  gates:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    # Determinism is the point of running twice: the pinned hashes (kernel probe, generation, weight file) must come out
+    # identical on x64 (AVX2) and arm64 (AdvSIMD), with and without hardware intrinsics.
+    name: "Bricks 0-6 on ${{ matrix.os }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    # Gates 0-6 took 7.2 minutes on x64 and 6.4 on arm64 in the first run (2026-12-10).
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Gates 0-6
+        run: ./bricks.sh 6
+      - name: Benchmark (tiny preset, informational)
+        run: |
+          dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll bench --preset tiny --tokens 16 --repeats 3 --out bench-${{ matrix.os }}.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        # The bench is informational: a storage problem must not turn a green gates job red.
+        continue-on-error: true
+        with:
+          name: bench-${{ matrix.os }}
+          path: doryn/bench-${{ matrix.os }}.json
+          retention-days: 14
+
+  self-test:
+    # Gate 7: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: "Gate 7: planted-bug self-test"
+    runs-on: ubuntu-24.04
+    # Gate 7 took 37 minutes on a 4-core x64 container and 33 in CI (2026-12-10).
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Gate 7
+        run: ./bricks.sh --only 7
+
+  variants:
+    # B-7: gates 1-6's tests under other runtime configurations (tiered compilation off, tiered PGO off, server GC, a
+    # Debug build). Pinned hashes, allocation checks and the pace-scaled speed budget must hold in each.
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    name: "Runtime variants"
+    runs-on: ubuntu-24.04
+    # Five configurations of gates 1-6's tests, one a Debug build: 3.5 minutes in CI (2026-12-10).
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Variants
+        run: ./bricks.sh --variants

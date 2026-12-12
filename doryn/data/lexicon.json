@@ -1,0 +1,587 @@
+{
+ "format": 1,
+ "licence": "MIT",
+ "note": "Shared by every split (PATHWAY.md section 12): cues, whose fixed runs have at most 2 tokens, and the closed separator list.",
+ "separators": [
+  {
+   "name": "commas",
+   "symbol": ","
+  },
+  {
+   "name": "semicolons",
+   "symbol": ";"
+  },
+  {
+   "name": "dashes",
+   "symbol": "-"
+  },
+  {
+   "name": "slashes",
+   "symbol": "/"
+  },
+  {
+   "name": "pipes",
+   "symbol": "|"
+  },
+  {
+   "name": "colons",
+   "symbol": ":"
+  },
+  {
+   "name": "underscores",
+   "symbol": "_"
+  },
+  {
+   "name": "spaces",
+   "symbol": " "
+  }
+ ],
+ "roles": {
+  "text.upper": {
+   "action": "text.upper@1",
+   "cues": [
+    {
+     "text": "uppercase {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "upper-case {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "convert {obj} to uppercase",
+     "tag": "direct"
+    },
+    {
+     "text": "make {obj} all caps",
+     "tag": "indirect"
+    },
+    {
+     "text": "put {obj} in capitals",
+     "tag": "indirect"
+    },
+    {
+     "text": "make {obj} loud",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.lower": {
+   "action": "text.lower@1",
+   "cues": [
+    {
+     "text": "lowercase {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "lower-case {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "convert {obj} to lowercase",
+     "tag": "direct"
+    },
+    {
+     "text": "make {obj} quiet",
+     "tag": "indirect"
+    },
+    {
+     "text": "uncapitalize {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "tone {obj} down",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.trim": {
+   "action": "text.trim@1",
+   "cues": [
+    {
+     "text": "trim {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "strip {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "tidy up {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "unpad {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "neaten {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.length": {
+   "action": "text.length@1",
+   "cues": [
+    {
+     "text": "length of {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "measure {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "how long {obj} is",
+     "tag": "indirect"
+    },
+    {
+     "text": "size of {obj} in characters",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.word_count": {
+   "action": "text.word_count@1",
+   "cues": [
+    {
+     "text": "count words: {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "wordcount of {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "how wordy {obj} is",
+     "tag": "indirect"
+    },
+    {
+     "text": "how verbose {obj} is",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.replace": {
+   "action": "text.replace@1",
+   "cues": [
+    {
+     "text": "replace {find} with {with} in {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "swap {find} for {with} in {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "substitute {with} for {find} in {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "change every {find} to {with} in {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "turn {find} into {with} in {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.split": {
+   "action": "text.split@1",
+   "cues": [
+    {
+     "text": "split {obj} on {sep}",
+     "tag": "direct"
+    },
+    {
+     "text": "split {obj} at {sep}",
+     "tag": "direct"
+    },
+    {
+     "text": "break {obj} apart at {sep}",
+     "tag": "indirect"
+    },
+    {
+     "text": "cut {obj} up at {sep}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.concat": {
+   "action": "text.concat@1",
+   "cues": [
+    {
+     "text": "join {obj} with {sep}",
+     "tag": "direct"
+    },
+    {
+     "text": "concatenate {obj} using {sep}",
+     "tag": "direct"
+    },
+    {
+     "text": "glue {obj} together with {sep}",
+     "tag": "indirect"
+    },
+    {
+     "text": "link {obj} up with {sep}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "text.concat.prefix": {
+   "action": "text.concat@1",
+   "cues": [
+    {
+     "text": "prefix {obj} with {prefix}",
+     "tag": "direct"
+    },
+    {
+     "text": "prepend {prefix} to {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "put {prefix} before {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "start {obj} with {prefix}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "math.eval": {
+   "action": "math.eval@1",
+   "cues": [
+    {
+     "text": "evaluate {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "calculate {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "compute {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "what is {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "work out {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "math.eval.scale": {
+   "action": "math.eval@1",
+   "cues": [
+    {
+     "text": "multiply {obj} by {k}",
+     "tag": "direct",
+     "sets": {
+      "op": "*"
+     }
+    },
+    {
+     "text": "divide {obj} by {k}",
+     "tag": "direct",
+     "sets": {
+      "op": "/"
+     }
+    },
+    {
+     "text": "add {k} to {obj}",
+     "tag": "direct",
+     "sets": {
+      "op": "+"
+     }
+    },
+    {
+     "text": "subtract {k} from {obj}",
+     "tag": "direct",
+     "sets": {
+      "op": "-"
+     }
+    },
+    {
+     "text": "scale {obj} by {k}",
+     "tag": "indirect",
+     "sets": {
+      "op": "*"
+     }
+    },
+    {
+     "text": "take {k} off {obj}",
+     "tag": "indirect",
+     "sets": {
+      "op": "-"
+     }
+    },
+    {
+     "text": "share {obj} among {k}",
+     "tag": "indirect",
+     "sets": {
+      "op": "/"
+     }
+    }
+   ]
+  },
+  "math.sum": {
+   "action": "math.sum@1",
+   "cues": [
+    {
+     "text": "sum {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "add up {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "total up {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "add together {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "schedule.next": {
+   "action": "schedule.next@1",
+   "cues": [
+    {
+     "text": "when does {obj} next run",
+     "tag": "direct"
+    },
+    {
+     "text": "next run: {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "when will {obj} fire next",
+     "tag": "indirect"
+    },
+    {
+     "text": "when is {obj} due again",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "json.parse": {
+   "action": "json.parse@1",
+   "cues": [
+    {
+     "text": "parse {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "parse {obj} as json",
+     "tag": "direct"
+    },
+    {
+     "text": "decode {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "turn {obj} into data",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "json.stringify": {
+   "action": "json.stringify@1",
+   "cues": [
+    {
+     "text": "serialize {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "stringify {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "pretty print {obj}",
+     "tag": "direct",
+     "sets": {
+      "indent": true
+     }
+    },
+    {
+     "text": "turn {obj} into text",
+     "tag": "indirect"
+    },
+    {
+     "text": "write {obj} as text",
+     "tag": "indirect"
+    },
+    {
+     "text": "lay out {obj} nicely",
+     "tag": "indirect",
+     "sets": {
+      "indent": true
+     }
+    }
+   ]
+  },
+  "json.get": {
+   "action": "json.get@1",
+   "cues": [
+    {
+     "text": "get {path} from {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "read {path} out of {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "what is {path} in {obj}",
+     "tag": "indirect"
+    },
+    {
+     "text": "look up {path} in {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "json.merge": {
+   "action": "json.merge@1",
+   "cues": [
+    {
+     "text": "merge {obj} with {b}",
+     "tag": "direct"
+    },
+    {
+     "text": "merge {b} into {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "combine {obj} and {b}",
+     "tag": "indirect"
+    },
+    {
+     "text": "add {b} onto {obj}",
+     "tag": "indirect"
+    }
+   ]
+  },
+  "file.read": {
+   "action": null,
+   "cues": [
+    {
+     "text": "read {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "open {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "print out {obj}",
+     "tag": "direct"
+    }
+   ]
+  },
+  "file.write": {
+   "action": null,
+   "cues": [
+    {
+     "text": "save {content} to {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "write {content} into {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "store {content} in {obj}",
+     "tag": "direct"
+    }
+   ]
+  },
+  "file.list": {
+   "action": null,
+   "cues": [
+    {
+     "text": "list {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "browse {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "show folder {obj}",
+     "tag": "direct"
+    }
+   ]
+  },
+  "http.get": {
+   "action": null,
+   "cues": [
+    {
+     "text": "fetch {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "download {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "load page {obj}",
+     "tag": "direct"
+    }
+   ]
+  },
+  "http.post": {
+   "action": null,
+   "cues": [
+    {
+     "text": "post {body} to {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "send {body} to {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "submit {body} to {obj}",
+     "tag": "direct"
+    }
+   ]
+  },
+  "none": {
+   "action": null,
+   "cues": [
+    {
+     "text": "summarize {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "explain {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "translate {obj} to french",
+     "tag": "direct"
+    },
+    {
+     "text": "draw {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "sing about {obj}",
+     "tag": "direct"
+    },
+    {
+     "text": "fly to {obj}",
+     "tag": "direct"
+    }
+   ]
+  }
+ }
+}

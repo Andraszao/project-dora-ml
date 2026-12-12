@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "id": "daily-digest",
+  "name": "Weekday digest of the to-do list",
+  "description": "At 08:45 UTC on weekdays, counts the lines of notes/todo.txt and writes notes/digest.txt.",
+  "trigger": { "type": "schedule", "cron": "45 8 * * 1-5" },
+  "permissions": { "scopes": ["file.read", "file.write", "schedule"], "file_roots": ["notes"] },
+  "nodes": [
+    { "id": "read", "action": "file.read", "params": { "path": "notes/todo.txt" } },
+    { "id": "lines", "action": "text.split", "params": { "text": "{{ nodes.read.output.content }}", "separator": "\n" } },
+    { "id": "words", "action": "text.word_count", "params": { "text": "{{ nodes.read.output.content }}" } },
+    {
+      "id": "write", "action": "file.write",
+      "params": { "path": "notes/digest.txt", "content": "{{ nodes.words.output.count }} words; first item: {{ nodes.lines.output[0] }}" }
+    }
+  ],
+  "edges": [
+    { "from": "read", "to": "lines" },
+    { "from": "read", "to": "words" },
+    { "from": "lines", "to": "write" },
+    { "from": "words", "to": "write" }
+  ],
+  "output": { "written": "{{ nodes.write.output.path }}" },
+  "tests": [
+    {
+      "name": "writes the digest",
+      "fixtures": { "files": { "notes/todo.txt": "buy milk\ncall the bank\nfix the bike" }, "now": "2026-03-02T08:45Z" },
+      "expect": { "output": { "written": "notes/digest.txt" } }
+    }
+  ],
+  "provenance": { "author": "human" }
+}

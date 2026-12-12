@@ -1,0 +1,101 @@
+using System.Text.Json.Nodes;
+using Doryn.Automation;
+using Doryn.Automation.Json;
+using Doryn.Weights;
+
+namespace Doryn.Cli;
+
+/// <summary>The command table. Exit codes: 0 success, 1 the operation failed, 2 a usage mistake.</summary>
+public static class Cli
+{
+    public const string Usage = """
+        doryn: offline CPU latent-reasoning engine and declarative automation (SPEC.md)
+
+        model
+          init-weights --out F.dwt [--preset tiny|small] [--seed N] [--dtype q8_0|f32]   synthetic, UNTRAINED weights
+          info F.dwt                     header, shapes, footprint
+          verify F.dwt                   every checksum and layout rule
+          think --weights F.dwt --prompt TEXT [--max-thought N] [--min-thought N] [--max-new N] [--plan]
+                [--trace-latent] [--temperature T] [--top-k K] [--seed S] [--json]
+          selfcheck                      kernel determinism probe against the pinned hash
+
+        automation (shared options: --store DIR, --sandbox DIR, --allow-network, --weights F.dwt, --no-crystallize)
+          route TEXT                     which Tier 1 rule applies (nothing runs)
+          run TEXT                       Tier 1 → 2 → 3
+          workflow list
+          workflow validate FILE.json    all four checks, nothing moves
+          workflow verify ID             draft/ → verified/
+          workflow activate ID [--approve NAME]   verified/ → active/
+          workflow run ID [--inputs JSON]
+          registry [--json | --markdown | --check SPEC.md]   the registered actions; --check compares SPEC.md's table
+
+        training (PATHWAY.md)
+          data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
+          baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
+          train --arm A0|A1|A2 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
+                [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
+                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
+          eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
+                [--limit n] [--threads T] [--out FILE]
+                                         decode through the generator, scored by PATHWAY section 8, with the thought report
+          score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
+          select --runs DIR [--threads T] [--limit n]   section 7: one checkpoint per arm and seed on validation; seals selection.json
+          exam --runs DIR [--threads T]  the test split, read once: the nine chosen models and B0, sections 8 and 9
+
+        daemon and benchmarks
+          serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
+          bench [--preset tiny|small | --weights F.dwt] [--steps 1,4,8,16,24] [--tokens 32] [--repeats 5] [--out FILE] [--store DIR]
+        """;
+
+    public static readonly string[] Commands =
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "exam", "help"];
+
+    public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
+    {
+        try
+        {
+            if (argv.Count == 0 || argv[0] is "help" or "--help" or "-h")
+            {
+                stdout.WriteLine(Usage);
+                return argv.Count == 0 ? 2 : 0;
+            }
+            var args = Args.Parse(argv.Skip(1).ToList());
+            return argv[0] switch
+            {
+                "init-weights" => ModelCommands.InitWeights(args, stdout),
+                "info" => ModelCommands.Info(args, stdout),
+                "verify" => ModelCommands.Verify(args, stdout),
+                "think" => ModelCommands.Think(args, stdout),
+                "selfcheck" => ModelCommands.SelfCheck(args, stdout),
+                "route" => AutomationCommands.Route(args, stdout),
+                "run" => AutomationCommands.RunRequest(args, stdout),
+                "workflow" => AutomationCommands.Workflow(args, stdout),
+                "serve" => Daemon.Serve(args, stdout),
+                "bench" => BenchCommand.Run(args, stdout),
+                "registry" => AutomationCommands.Registry(args, stdout),
+                "data" => TrainingCommands.Data(args, stdout),
+                "baseline" => TrainingCommands.Baseline(args, stdout),
+                "train" => RunCommands.Train(args, stdout),
+                "eval" => RunCommands.Eval(args, stdout),
+                "score" => MatrixCommands.Score(args, stdout),
+                "select" => MatrixCommands.Select(args, stdout),
+                "exam" => MatrixCommands.Exam(args, stdout),
+                _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
+            };
+        }
+        catch (UsageException e)
+        {
+            stderr.WriteLine($"doryn: {e.Message}");
+            stderr.WriteLine("run 'doryn help' for usage");
+            return 2;
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or WeightFileException or ArgumentException
+                                   or Training.DataException)
+        {
+            stderr.WriteLine($"doryn: {e.Message}");
+            return 1;
+        }
+    }
+
+    public static void WriteJson(TextWriter w, JsonNode? node) => w.WriteLine(JsonValues.ToIndented(node));
+}

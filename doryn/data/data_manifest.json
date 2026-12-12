@@ -1,0 +1,266 @@
+{
+  "format": 1,
+  "pre_registration": "PATHWAY.md sections 3, 4 and 12",
+  "generator": {
+    "version": 1,
+    "seed": 2026
+  },
+  "sources": [
+    {
+      "path": "data/lexicon.json",
+      "licence": "MIT",
+      "may_train_shipped_model": true,
+      "sha256": "28e26b9263929043659a826600754886f46fe66b414fb3bc9445a4ed8dbd3c3f",
+      "bytes": 9641
+    },
+    {
+      "path": "data/fragments.json",
+      "licence": "MIT",
+      "may_train_shipped_model": true,
+      "sha256": "7ef6c10121561e29bfa6fa96e7879b1de01d63ec7984ed423e75ae77df001336",
+      "bytes": 4291
+    },
+    {
+      "path": "data/values.json",
+      "licence": "MIT",
+      "may_train_shipped_model": true,
+      "sha256": "f6f88b3778e5e5303cb87821045570d68669e1b83a0f5bdcfadafd62816a8c4a",
+      "bytes": 30093
+    },
+    {
+      "path": "data/families.json",
+      "licence": "MIT",
+      "may_train_shipped_model": true,
+      "sha256": "eea46713fe1dbc7503a44427cf1a716d202decd2ccea65660aa681b683570682",
+      "bytes": 15626
+    }
+  ],
+  "splits": {
+    "train": {
+      "path": "data/generated/train.jsonl",
+      "examples": 16160,
+      "categories": {
+        "P": 12800,
+        "U": 2400,
+        "O": 960
+      },
+      "indirect_p": 5058,
+      "chains": 8000,
+      "redrawn_for_overlap": 0,
+      "redrawn_other": 127,
+      "sha256": "4123276e173133fa858a956b032175d6dcfea11b0277dddd076a3e072ca7c3df",
+      "bytes": 11751498
+    },
+    "validation": {
+      "path": "data/generated/validation.jsonl",
+      "examples": 1220,
+      "categories": {
+        "P": 800,
+        "U": 300,
+        "O": 120
+      },
+      "indirect_p": 320,
+      "chains": 500,
+      "redrawn_for_overlap": 109,
+      "redrawn_other": 43,
+      "sha256": "71ecf22c2f21e64feb0620f5a9fc4bde414fdaa111601a4efd47538ee6be39df",
+      "bytes": 837201
+    },
+    "test": {
+      "path": "data/generated/test.jsonl",
+      "examples": 1220,
+      "categories": {
+        "P": 800,
+        "U": 300,
+        "O": 120
+      },
+      "indirect_p": 320,
+      "chains": 500,
+      "redrawn_for_overlap": 73,
+      "redrawn_other": 33,
+      "sha256": "35f29f38d2bcf3b127e2043cca6e495a32ec6449190754c0aa80875a4346eca6",
+      "bytes": 829846
+    }
+  },
+  "pools": {
+    "anaphors.result": {
+      "train": 6,
+      "validation": 2,
+      "test": 2
+    },
+    "anaphors.value": {
+      "train": 6,
+      "validation": 2,
+      "test": 2
+    },
+    "closers": {
+      "train": 12,
+      "validation": 2,
+      "test": 2
+    },
+    "connectors": {
+      "train": 8,
+      "validation": 2,
+      "test": 2
+    },
+    "cron": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "expr": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "folder": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "fpath": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "json": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "layouts": {
+      "train": 8,
+      "validation": 2,
+      "test": 2
+    },
+    "layouts.u": {
+      "train": 6,
+      "validation": 2,
+      "test": 2
+    },
+    "number": {
+      "train": 55,
+      "validation": 12,
+      "test": 12
+    },
+    "objp.cron": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.expr": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.file": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.folder": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.json": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.numbers": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.object": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.parts": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.text": {
+      "train": 8,
+      "validation": 2,
+      "test": 2
+    },
+    "objp.topic": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "objp.url": {
+      "train": 6,
+      "validation": 1,
+      "test": 1
+    },
+    "openers": {
+      "train": 12,
+      "validation": 2,
+      "test": 2
+    },
+    "patch": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "prefix": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "replace": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "text": {
+      "train": 48,
+      "validation": 10,
+      "test": 10
+    },
+    "topic": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "url": {
+      "train": 44,
+      "validation": 10,
+      "test": 10
+    },
+    "word": {
+      "train": 54,
+      "validation": 11,
+      "test": 11
+    }
+  },
+  "audit": {
+    "requests": {
+      "n": "4",
+      "validation_vs_train": 0,
+      "test_vs_train": 0,
+      "test_vs_validation": 0,
+      "items": {
+        "train": 16160,
+        "validation": 1220,
+        "test": 1220
+      }
+    },
+    "values": {
+      "n": "whole",
+      "validation_vs_train": 0,
+      "test_vs_train": 0,
+      "test_vs_validation": 0,
+      "items": {
+        "train": 23360,
+        "validation": 1580,
+        "test": 1580
+      }
+    }
+  }
+}

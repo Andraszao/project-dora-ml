@@ -4,9 +4,11 @@ This file tells an AI coding session what this repository is and how it really b
 It was checked against the source at commit `02dd999`. **Where README.md, documentation.md or
 LIMITATIONS.md disagree with the code, trust the code.** The differences are listed in §11.
 
-> **Two projects live in this repo.** Everything below (§1–§14) describes **v1**, the GDScript MNIST digit
+> **Three projects live in this repo.** Everything below (§1–§14) describes **v1**, the GDScript MNIST digit
 > app at the repo root. **`dora-bio/`** is a separate v2 rebuild: a C# fluorescence-microscopy denoiser
 > with a Godot 4.5 .NET UI. It has its own rules in [`dora-bio/CLAUDE.md`](dora-bio/CLAUDE.md). See §15.
+> **`doryn/`** is a third, separate project: a pure-C# offline latent-reasoning engine and workflow automation engine,
+> with its own rules in [`doryn/CLAUDE.md`](doryn/CLAUDE.md). See §16.
 
 ---
 
@@ -308,3 +310,46 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   The bundled sample and weights are **synthetic**. FMD data and FMD-trained weights are never committed.
   Every external dataset (licence, pins, whether it may train a shipped model) is in `dora-bio/tools/ext_manifest.json`;
   `dora-bio/ATTRIBUTIONS.md` is generated from it.
+
+## 16. doryn/: DORYN (separate project)
+
+- **What:** "son of DORA". A stateless, offline, CPU-only engine in pure C# (.NET 8, no NuGet in the core, no native
+  code). It has a recurrent-depth transformer with continuous latent thought, adaptive halting and `--trace-latent`,
+  and a three-tier automation engine:
+  - Tier 1: a deterministic router.
+  - Tier 2: grammar-masked JSON ActionPlans from the model.
+  - Tier 3: crystallization of successful ad-hoc chains into draft workflows.
+
+  Workflows are JSON DAGs of 20 registered primitives, promoted draft → verified → active. No code is generated or
+  run at runtime. Nothing from v1 or `dora-bio/` is used. `doryn/.gdignore` keeps v1's Godot project out.
+- **The model's weights are synthetic and untrained.** Training (B-11) is pre-registered in `doryn/PATHWAY.md`. Its
+  first step (a leakage audit and an optimizer), T2a's data, B0 baseline and scorer, T3's gradients, T4's trainer
+  (`doryn train`, `doryn eval`) and T2b's matrix tooling (`doryn score`, `select`, `exam`, `doryn/tools/t2b.sh`) are
+  built, in gate 6. T2b's first pass (3 arms × 3 seeds) read the test split once, on 2026-12-12. No arm met §9's bars:
+  the best mean test accuracy was 0.348 against 0.80, and the halting head never fired. So nothing ships, and B-11
+  stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
+  The benchmark reports accuracy as `null` on purpose.
+- **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 140 bugs; each one must turn its own gate red.
+  CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
+- **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
+  gaps B-1 to B-13. All but B-11 (training) are fixed:
+  - every file write is flushed to disk before its rename;
+  - phrase triggers list examples, and overlapping triggers are refused;
+  - a workflow the machine wrote needs an output contract, an authored negative test and a named approval;
+  - actions are versioned (`text.upper@1`), and activation records the execution order and the versions that run;
+  - the weight format's evolution rules are in SPEC §3.5, with a pinned fixture per shipped minor;
+  - unread node outputs are refused at activation;
+  - speed gates scale with the machine's measured pace, and `./bricks.sh --variants` reruns the tests under other
+    runtime configurations;
+  - "did you mean" suggestions, and SPEC's action table is generated and checked by gate 0;
+  - a `repeat` node (literal count 1–64) is unrolled at parse time, so every graph that runs stays acyclic;
+  - gate 0 checks the docs' counts;
+  - the harness drains child pipes and cleans up when interrupted.
+
+  `doryn/CLAUDE.md` "Mined rules" says which rules are met and which are still open. A later pass (2026-12-10, the
+  report's §6) read the 17 branches with unmerged commits and added B-14 to B-18 for after T2b: probe tooling for
+  A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and candidates
+  for the next training pass. B-17 is done: CI's first arm64 run (2026-12-10) passed gates 0–6 against the hashes
+  pinned on x64. B-19 follows from it: no pinned hash spans a training run, so arm64 doesn't check the trainer yet.
+  The others are open.

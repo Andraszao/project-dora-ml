@@ -1,0 +1,508 @@
+#!/usr/bin/env bash
+# DORYN's brick gates. Each brick depends only on the bricks below it, and its gate must pass before anything is
+# built on top. Runs the gates in order and stops at the first failure.
+#
+#   ./bricks.sh              run every gate
+#   ./bricks.sh N            run gates 0..N
+#   ./bricks.sh --only N     run gate N alone
+#   ./bricks.sh --list       list the gates
+#   ./bricks.sh --self-test [N]  plant known bugs (gate N's only, with N) in scratch copies; each must turn its gate red
+#   ./bricks.sh --docs       only the MUTATIONS and docs checks (no .NET needed; CI runs them on docs-only changes)
+#   ./bricks.sh --variants   gates 1-6's tests under each runtime configuration in VARIANTS (B-7)
+#
+# Scratch files (logs, self-test copies) live under one directory that an EXIT trap removes; INT and TERM exit through
+# it too, so an interrupted run leaves nothing behind (gate 0 checks this). Only SIGKILL can't be cleaned up after.
+#
+# Requires the .NET 8 SDK. Exit code 0 means every gate that ran is green.
+set -uo pipefail
+cd "$(dirname "$0")"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+
+NAMES=(scaffold tensor model weights automation cli training self-test)
+CHECKS=(
+  "solution builds with warnings as errors; every file write goes through AtomicFile; every JSON text is parsed by JsonValues.Parse; every planted bug can be planted; docs match the harness and the code; an interrupted self-test cleans up; one brick trait per test class; the core references nothing outside the runtime"
+  "kernels vs double references; SIMD = lane-order emulation bit for bit; pinned kernel hash, again with DOTNET_EnableHWIntrinsic=0; arena reset, poison, zero allocation"
+  "recurrent model vs scalar reference; causality; cache = recompute; halting reasons; trace is a pure observer; stateless requests; zero-allocation step; JSON mask; pinned generation hash, again without intrinsics"
+  "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model; AtomicFile flushes to disk before the rename"
+  "schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal; output contracts; machine-authored policy; Tier 1 router latency"
+  "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained"
+  "B-11 step T1 (PATHWAY.md): the leakage audit folds case and full-width forms, checks every window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam vs a double reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, pinned bits, again without intrinsics"
+  "every planted bug in MUTATIONS (gates 0-6) turns its own gate red; an unmutated control copy stays green"
+)
+LAST=$((${#NAMES[@]} - 1))
+LOG_DIR="" NESTED_GROUP=""
+on_exit() {
+  [[ -z "$NESTED_GROUP" ]] || kill -KILL -- "-$NESTED_GROUP" 2>/dev/null
+  rm -rf ${LOG_DIR:+"$LOG_DIR"}
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/doryn-bricks.XXXXXX")"
+
+list() {
+  for i in $(seq 0 $LAST); do printf "  %d  %-11s %s\n" "$i" "${NAMES[$i]}" "${CHECKS[$i]}"; done
+}
+
+# Runs one brick's xunit tests; fails if any test fails OR if the filter matched nothing.
+test_gate() {
+  local brick="$1" out code=0
+  out="$(dotnet test Doryn.sln -c Release --filter "Brick=$brick" 2>&1)" || code=$?
+  echo "$out"
+  local passed
+  passed="$(echo "$out" | sed -n 's/.*Passed: *\([0-9][0-9]*\).*/\1/p' | tail -1)"
+  [[ $code -eq 0 && -n "$passed" && "$passed" -gt 0 ]] || { echo ">> gate needs at least one passing test and no failures"; return 1; }
+  echo ">> $passed tests passed"
+}
+
+# The same brick with hardware intrinsics off: Vector256 then runs as plain scalar code, so the pinned hashes prove the
+# results don't depend on the instruction set.
+no_intrinsics_gate() {
+  local brick="$1" out code=0
+  out="$(DOTNET_EnableHWIntrinsic=0 dotnet test Doryn.sln -c Release --no-build --filter "Brick=$brick" 2>&1)" || code=$?
+  echo "$out"
+  [[ $code -eq 0 ]] || { echo ">> brick $brick is red with DOTNET_EnableHWIntrinsic=0"; return 1; }
+  echo ">> brick $brick also green without hardware intrinsics"
+}
+
+# Mined rule "Durable writes" (B-1): every call in src/ and tools/ that creates, replaces or appends a file is inside
+# AtomicFile, which flushes to the device before it renames. Reads (FileMode.Open, ReadAll*) are not matched.
+single_writer_check() {
+  local hits
+  # WriteAll\w*, not WriteAll\b: there is no word boundary inside "WriteAllBytes" (planted bug 8 found that).
+  hits="$(grep -rnE '\bFile\.(WriteAll\w*|AppendAll\w*|AppendText|Copy|Move|Replace|Create\w*|OpenWrite)\b|FileMode\.(Create|CreateNew|Append|OpenOrCreate|Truncate)\b|\bnew StreamWriter\(' \
+          src tools --include='*.cs' --exclude-dir=bin --exclude-dir=obj | grep -v '^src/Doryn.Core/IO/AtomicFile.cs:' || true)"
+  if [[ -n "$hits" ]]; then
+    echo ">> file writes outside src/Doryn.Core/IO/AtomicFile.cs (route them through AtomicFile):"
+    echo "$hits"
+    return 1
+  fi
+  echo ">> every file write goes through AtomicFile"
+}
+
+# Mined rule "Refuse; never repair": every JSON text src/ and tools/ read goes through JsonValues.Parse, which refuses a
+# repeated key or a string that isn't Unicode. System.Text.Json accepts both and throws on first use instead, past any
+# catch (JsonException); the canary's raw export found that (PATHWAY §12, 2026-12-10).
+single_parser_check() {
+  local hits
+  hits="$(grep -rnE '\bJson(Node|Document|Element)\.Parse\w*|\bJsonSerializer\.Deserialize\w*|\bUtf8JsonReader\b' \
+          src tools --include='*.cs' --exclude-dir=bin --exclude-dir=obj | grep -v '^src/Doryn.Core/Automation/Json/JsonValues.cs:' || true)"
+  if [[ -n "$hits" ]]; then
+    echo ">> JSON parsed outside src/Doryn.Core/Automation/Json/JsonValues.cs (use JsonValues.Parse):"
+    echo "$hits"
+    return 1
+  fi
+  echo ">> every JSON text is parsed by JsonValues.Parse"
+}
+
+# Every entry in MUTATIONS can be planted: exactly 3 '|', a gate that has tests, a file that exists, and text found
+# exactly once (the self-test's own rule). Otherwise the docs would count a bug that gate 7 can't plant, and gate 7
+# would only say so ten minutes in. A behaviour-preserving edit to the code can disarm a planted bug; this catches that.
+mutations_check() {
+  printf '%s\0' "${MUTATIONS[@]}" | python3 -c '
+import os, sys
+last, bad = int(sys.argv[1]), []
+for n, m in enumerate(sys.stdin.buffer.read().decode("utf-8").split("\0")[:-1], 1):
+    parts = m.split("|")
+    if len(parts) != 4:
+        bad.append(f"mutation {n}: needs exactly 3 | separators, has {len(parts) - 1}"); continue
+    gate, path, old, new = parts
+    if not (gate.isdigit() and int(gate) < last):
+        bad.append(f"mutation {n}: gate {gate!r} is not one with tests (0-{last - 1})")
+    elif not os.path.isfile(path):
+        bad.append(f"mutation {n}: no file {path}")
+    elif old == new:
+        bad.append(f"mutation {n} ({path}): replacement equals the text")
+    elif (count := open(path, encoding="utf-8").read().count(old)) != 1:
+        bad.append(f"mutation {n} ({path}): text found {count} times (need exactly 1)")
+for line in bad: print(">> " + line)
+if bad: sys.exit(1)
+print(f">> all {n} planted bugs can be planted")
+' "$LAST"
+}
+
+# Mined rule "Docs are code" (B-8): the planted-bug counts, the gate list and the gate ranges that README.md, SPEC.md,
+# CLAUDE.md and the repository's CLAUDE.md (section 16) state are the ones this file defines. Figures the code defines
+# (actions, vocabulary, context, thought steps) are checked by ScaffoldTests.DocumentedFiguresMatchTheCode.
+docs_check() {
+  local per=() i m
+  for i in $(seq 0 $LAST); do per[$i]=0; done
+  for m in "${MUTATIONS[@]}"; do i="${m%%|*}"; per[$i]=$((per[$i] + 1)); done
+  TOTAL="${#MUTATIONS[@]}" PER="${per[*]}" GATE_NAMES="${NAMES[*]}" python3 - <<'PY'
+import os, re, sys
+total, per, names = int(os.environ["TOTAL"]), [int(x) for x in os.environ["PER"].split()], os.environ["GATE_NAMES"].split()
+last = len(names) - 1
+docs, problems = {}, []
+for f in ["README.md", "SPEC.md", "CLAUDE.md"]:
+    docs[f] = open(f, encoding="utf-8").read()
+if os.path.exists("../CLAUDE.md"):
+    text = open("../CLAUDE.md", encoding="utf-8").read()
+    start = text.find("## 16. doryn/")
+    if start < 0: problems.append("../CLAUDE.md: no '## 16. doryn/' section")
+    else: docs["../CLAUDE.md section 16"] = text[start:]
+
+def claim(doc, phrase, said, want):
+    if said != want: problems.append(f'{doc}: "{phrase}" says {said}; bricks.sh says {want}')
+
+for doc, text in docs.items():
+    counts = list(re.finditer(r"(\d+) (?:known |planted )?bugs", text))
+    if not counts: problems.append(f"{doc}: states no planted-bug count")
+    for m in counts: claim(doc, m.group(0), int(m.group(1)), total)
+    for m in re.finditer(r"adds gate (\d+)|runs every gate, 0[-–](\d+)|\./bricks\.sh +# gates 0[-–](\d+)", text):
+        claim(doc, m.group(0), int(next(g for g in m.groups() if g)), last)
+    for m in re.finditer(r"over gates 0[-–](\d+)", text): claim(doc, m.group(0), int(m.group(1)), last - 1)
+    for m in re.finditer(r"\./bricks\.sh (\d+)`? +(?:runs |# )?gates 0[-–](\d+)", text):
+        claim(doc, m.group(0), int(m.group(2)), int(m.group(1)))
+
+def table(doc, pattern, want_rows):
+    rows = [m.groups() for m in re.finditer(pattern, docs[doc], re.M)]
+    if sorted(int(r[0]) for r in rows) != want_rows:
+        problems.append(f"{doc}: gate table rows {[int(r[0]) for r in rows]}, expected {want_rows}")
+    return rows
+
+for i, name, n in table("README.md", r"^\| (\d) \| ([a-z-]+) \| .* \| (\d+) \|$", list(range(last))):
+    i = int(i)
+    if i < last: claim("README.md", f"gate {i} row", name, names[i]); claim("README.md", f"gate {i} planted bugs", int(n), per[i])
+for i, name in table("SPEC.md", r"^\| (\d) \| ([a-z-]+) \|", list(range(last + 1))):
+    if int(i) <= last: claim("SPEC.md", f"gate {i} row", name, names[int(i)])
+
+for p in problems: print(">> " + p)
+sys.exit(1 if problems else 0)
+PY
+  local code=$?
+  [[ $code -eq 0 ]] && echo ">> docs state ${#MUTATIONS[@]} planted bugs and gates 0-$LAST, as bricks.sh does"
+  return $code
+}
+
+# B-13: an interrupted self-test must not leave its scratch copies behind (hundreds of MB once built). Starts one with
+# a private TMPDIR, sends TERM to its whole process group while a copy is building, waits until every process in the
+# group has exited, and requires that nothing of DORYN's (doryn-*) is left in that TMPDIR. dotnet's own temporary
+# files there are not DORYN's to clean.
+cleanup_check() {
+  if [[ -n "${DORYN_NESTED:-}" ]]; then echo ">> cleanup check skipped inside a nested run"; return 0; fi
+  if ! command -v setsid >/dev/null; then echo ">> cleanup check SKIPPED: setsid is not installed"; return 0; fi
+  local tmp="$LOG_DIR/cleanup-check" i left
+  mkdir -p "$tmp"
+  DORYN_NESTED=1 TMPDIR="$tmp" MSBUILDDISABLENODEREUSE=1 UseSharedCompilation=false setsid ./bricks.sh --self-test 0 >/dev/null 2>&1 &
+  NESTED_GROUP=$!
+  for i in $(seq 1 300); do [[ -n "$(find "$tmp" -mindepth 2 -maxdepth 3 -type d -name control 2>/dev/null)" ]] && break; sleep 0.1; done
+  sleep 2
+  kill -TERM -- "-$NESTED_GROUP" 2>/dev/null
+  wait "$NESTED_GROUP" 2>/dev/null
+  for i in $(seq 1 600); do kill -0 -- "-$NESTED_GROUP" 2>/dev/null || break; sleep 0.1; done
+  kill -KILL -- "-$NESTED_GROUP" 2>/dev/null
+  NESTED_GROUP=""
+  left="$(cd "$tmp" && ls -A | grep '^doryn-' || true)"
+  rm -rf "$tmp"
+  if [[ -n "$left" ]]; then echo ">> an interrupted self-test left scratch files behind:"; echo "$left"; return 1; fi
+  echo ">> an interrupted self-test removed its scratch directories"
+}
+
+# B-9: SPEC.md's action table is the live registry's, generated by `doryn registry --markdown`.
+registry_check() { dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll registry --check SPEC.md; }
+
+gate_0() { dotnet build Doryn.sln -c Release && single_writer_check && single_parser_check && registry_check && mutations_check && docs_check && cleanup_check && test_gate 0-scaffold; }
+gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
+gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
+gate_3() { test_gate 3-weights; }
+gate_4() { test_gate 4-automation; }
+gate_5() { test_gate 5-cli; }
+gate_6() { test_gate 6-training && no_intrinsics_gate 6-training; }
+
+# ---- runtime variants (B-7) -------------------------------------------------
+# The gates run one configuration; a deployment may run another. Each variant runs gates 1-6's tests brick by brick (as
+# the gates do), so the pinned hashes, the zero-allocation checks and the speed budget must hold in every one of them.
+# Format: name|environment (space-separated NAME=VALUE, or empty)|build configuration.
+VARIANTS=(
+  "default||Release"
+  "tiered-compilation-off|DOTNET_TieredCompilation=0|Release"
+  "tiered-pgo-off|DOTNET_TieredPGO=0|Release"
+  "server-gc|DOTNET_gcServer=1|Release"
+  "debug-build||Debug"
+)
+
+variants() {
+  local v name vars config brick out code n passed failures=0 start
+  for config in Release Debug; do
+    dotnet build Doryn.sln -c "$config" >"$LOG_DIR/build-$config.log" 2>&1 || { echo "build -c $config failed"; tail -20 "$LOG_DIR/build-$config.log"; return 1; }
+  done
+  for v in "${VARIANTS[@]}"; do
+    IFS='|' read -r name vars config <<<"$v"
+    start=$SECONDS passed=0
+    for brick in 1-tensor 2-model 3-weights 4-automation 5-cli 6-training; do
+      code=0
+      # shellcheck disable=SC2086  # $vars is a list of NAME=VALUE words
+      out="$(env $vars dotnet test Doryn.sln -c "$config" --no-build --filter "Brick=$brick" 2>&1)" || code=$?
+      if [[ $code -ne 0 ]]; then
+        echo "variant $name: brick $brick RED"
+        echo "$out" | grep -E '^ +Failed [A-Za-z]|Error Message' -A2 | head -20
+        failures=$((failures + 1))
+      fi
+      n="$(echo "$out" | sed -n 's/.*Passed: *\([0-9][0-9]*\).*/\1/p' | tail -1)"
+      passed=$((passed + ${n:-0}))
+    done
+    printf "variant %-24s %-36s %-7s %4d tests passed  (%ss)\n" "$name" "${vars:-(no environment)}" "$config" "$passed" "$((SECONDS - start))"
+  done
+  [[ $failures -eq 0 ]] && echo ">> gates 1-6 green under all ${#VARIANTS[@]} runtime variants"
+  return $((failures > 0))
+}
+
+# ---- gate self-test ---------------------------------------------------------
+# A gate that can't fail proves nothing. Mutations are exact string replacements that must match once; if the code
+# moves on and one no longer applies, the self-test fails and says so.
+MUTATIONS=(
+  # gate | file | text to find | replacement
+  $'0|tests/Doryn.Core.Tests/TensorTests.cs|[Trait(Bricks.Trait, Bricks.Tensor)]\npublic class ArenaTests|public class ArenaTests'
+  '0|src/Doryn.Core/Tensors/Lanes.cs|public const int Width = 8;|public const int Width = 8; private static int _unused;'
+  $'0|bricks.sh|n=0\n  root="$LOG_DIR/self-test"|n=0\n  root="$(mktemp -d "${TMPDIR:-/tmp}/doryn-selftest.XXXXXX")"'
+  '0|README.md|Plain `./bricks.sh` adds gate 7|Plain `./bricks.sh` adds gate 6'
+  '0|README.md|known bugs, one at a time|known bugs (and 1 planted bugs), one at a time'
+  $'0|bricks.sh|\nNAMES=(scaffold tensor model|\nNAMES=(scaffold tensors model'
+  '0|README.md|20 registered primitives|21 registered primitives'
+  '0|src/Doryn.Core/Automation/Workflows/Promotion.cs|private static void WriteAtomic(string path, byte[] bytes) => Doryn.IO.AtomicFile.Write(path, bytes);|private static void WriteAtomic(string path, byte[] bytes) => File.WriteAllBytes(path, bytes);'
+  '0|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (violations.Count > 0) return|if (violations.Count >= 1) return'
+  '0|src/Doryn.Core/Automation/Actions/AtomicActions.cs|"Count whitespace-separated words"|"Count words"'
+  '0|src/Doryn.Core/Automation/Routing/SpeedBudget.cs|var node = JsonValues.Parse(ReferenceDocument)!;|var node = JsonNode.Parse(ReferenceDocument)!;'
+  '1|src/Doryn.Core/Tensors/Lanes.cs|float even = a.GetElement(0) + a.GetElement(2);|float even = a.GetElement(0) + a.GetElement(1);'
+  '1|src/Doryn.Core/Tensors/Lanes.cs|float odd = a.GetElement(1) + a.GetElement(3);|float odd = a.GetElement(2) + a.GetElement(3);'
+  '1|src/Doryn.Core/Tensors/Q8_0.cs|MidpointRounding.AwayFromZero|MidpointRounding.ToEven'
+  '1|src/Doryn.Core/Tensors/Kernels.Attention.cs|heads[h + 2 * i + 1] = x0 * s + x1 * c;|heads[h + 2 * i + 1] = x0 * s - x1 * c;'
+  '1|src/Doryn.Core/Tensors/Kernels.Elementwise.cs|float inv = 1f / MathF.Sqrt(meanSquare + eps);|float inv = 1f / (MathF.Sqrt(meanSquare) + eps);'
+  '1|src/Doryn.Core/Tensors/ScratchArena.cs|        Array.Clear(Buffer, 0, _highWater);
+        _used = 0;|        _used = 0;'
+  '1|src/Doryn.Core/Tensors/DetMath.cs|r -= fn * Ln2LoF;|r += fn * Ln2LoF;'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|e.CopyTo(concat[d..]);|h.CopyTo(concat[d..]);'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|        e.CopyTo(h);                                                     // h₀ = e|'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|if (t >= minSteps && pHalt >= policy.HaltThreshold)|if (pHalt >= policy.HaltThreshold)'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|delta = Kernels.L2Distance(h, hPrev);|delta = Kernels.L2Distance(h, e);'
+  '2|src/Doryn.Core/Model/RecurrentModel.cs|var normed = new float[c.DModel];|var normed = _arena[_h];'
+  '2|src/Doryn.Core/Model/TransformerBlock.cs|rope.Apply(k, pos);|rope.Apply(k, 0);'
+  '2|src/Doryn.Core/Model/Generator.cs|using var session = Model.StartSession|var session = Model.StartSession'
+  '2|src/Doryn.Core/Model/JsonGrammar.cs|Mode.Key => 4 + closers,|Mode.Key => 3 + closers,'
+  '2|src/Doryn.Core/Model/Sampler.cs|logits[i] > logits[best])) best = i;|logits[i] >= logits[best])) best = i;'
+  '2|src/Doryn.Core/Model/Generator.cs|                else Feed(SpecialTokens.Plan);|                else Feed(SpecialTokens.Eot);'
+  '2|src/Doryn.Core/Model/Generator.cs|if (planMode && !plan && SpecialTokens.IsSpecial(next)) { stop = StopReason.SpecialToken; break; }|if (planMode && !plan && next > 9999) { stop = StopReason.SpecialToken; break; }'
+  '2|src/Doryn.Core/Model/Generator.cs|try { return (JsonValues.Parse(text), null); }|try { return (JsonNode.Parse(text), null); }'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|if (Crc32C.Compute(payload) != crc)|if (Crc32C.Compute(payload) == crc + 1)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|if (f[(int)end..(int)next].IndexOfAnyExcept((byte)0) >= 0)|if (f[(int)end..(int)next].IndexOfAnyExcept((byte)0) > 0)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|minor > Minor)|minor > Minor + 1)'
+  '3|src/Doryn.Core/Weights/WeightFileReader.cs|(float*)(at + n), n / Tensors.Q8_0.BlockSize)|(float*)(at + n + 4), n / Tensors.Q8_0.BlockSize)'
+  '3|src/Doryn.Core/Weights/Crc32C.cs|=> ~Append(0xFFFFFFFFu, data);|=> Append(0xFFFFFFFFu, data);'
+  '3|src/Doryn.Core/Weights/WeightFileWriter.cs|cursor = Align(cursor + PayloadBytes|cursor = (cursor + PayloadBytes'
+  '3|src/Doryn.Core/IO/AtomicFile.cs|stream.Flush(flushToDisk: true);|stream.Flush(flushToDisk: false);'
+  $'3|src/Doryn.Core/Weights/WeightFileFormat.cs|OffTokenizer = 120,\n                     OffMinThought = 124|OffTokenizer = 124,\n                     OffMinThought = 120'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|if (state.GetValueOrDefault(id) == 1) return [.. stack.Skip(stack.IndexOf(id)), id];|if (state.GetValueOrDefault(id) == 1) return null;'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|var missing = action.Scope & ~declared;|var missing = ActionScope.None;'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|ancestors is not null && !ancestors.Contains(r.Name))|ancestors is not null && ancestors.Count < 0)'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|var node = wf.Nodes[ready.Min];|var node = wf.Nodes[ready.Max];'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if (segments.Any(s => s is ".." or "." or ""))|if (segments.Any(s => s is "." or ""))'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if ((Permissions.Scopes & scope) == 0)|if ((Permissions.Scopes & scope) != 0 && scope == 0)'
+  '4|src/Doryn.Core/Automation/Actions/ActionContext.cs|if (info.LinkTarget is not null) throw|if (info.LinkTarget is not null && !info.Exists) throw'
+  '4|src/Doryn.Core/Automation/Actions/Cron.cs|return _domRestricted && _dowRestricted ? dom|return _domRestricted ? dom'
+  '4|src/Doryn.Core/Automation/Json/MiniJsonSchema.cs|else if (s["additionalProperties"] is { } extra) Apply(extra, value, child, errors);|else { }'
+  '4|src/Doryn.Core/Automation/Routing/ExactMath.cs|decimal.Round(args[0], 0, MidpointRounding.AwayFromZero)|decimal.Round(args[0], 0, MidpointRounding.ToEven)'
+  '4|src/Doryn.Core/Automation/Routing/DeterministicRouter.cs|(w, PhraseTrigger.Compile(((PhraseTrigger)w.Trigger).Pattern))|(w, new Regex(((PhraseTrigger)w.Trigger).Pattern, PhraseTrigger.Options))'
+  '4|src/Doryn.Core/Automation/Workflows/Templates.cs|if (parts is [TemplateRef whole]) return JsonValues.Clone(scope.Lookup(whole));|'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (problem is null && firstPrint != secondPrint)|if (problem is null && firstPrint == null)'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|return sha.GetValue<string>() == Sha256Hex(document) ? null|return sha.GetValue<string>() != "" ? null'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author != "human";|public static bool NeedsApproval(WorkflowDefinition wf) => wf.Author == "doryn";'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowDefinition.cs|if (!m.Success) return $"example|if (m.Index < 0) return $"example'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|o.Other == id)|o.Other == "")'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|var overlaps = TriggerOverlap.Find(loaded);|var overlaps = TriggerOverlap.Find(loaded.Take(0));'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|if (report.Workflow.Tests.All(t => t.Observed))|if (report.Workflow.Tests.Count == 0)'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|if (!wf.Tests.Any(t => !t.Observed && t.ExpectsError))|if (!wf.Tests.Any(t => t.ExpectsError))'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (violations.Count > 0) return|if (violations.Count > 1) return'
+  '4|src/Doryn.Core/Automation/Orchestrator.cs|: report.Workflow!.Author == "human" ?|: report.Workflow!.Author == "nobody" ?'
+  '4|src/Doryn.Core/Automation/Json/MiniJsonSchema.cs|if (!_allowReferences && key is "$ref" or "$defs")|if (!_allowReferences && key is "$nothing")'
+# B-4: versions are exact, the order is checked at run time, activation records what runs
+  '4|src/Doryn.Core/Automation/Actions/AtomicActions.cs|ActionRef.Parse(reference) is { } r ? _actions.GetValueOrDefault((r.Name, r.Version)) : null;|ActionRef.Parse(reference) is { } r ? (_actions.GetValueOrDefault((r.Name, r.Version)) ?? _actions.Values.Where(a => a.Name == r.Name).MaxBy(a => a.Version)) : null;'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (wf.ExecutionOrder != WorkflowGraph.ExecutionOrder)|if (wf.ExecutionOrder < WorkflowGraph.ExecutionOrder)'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|Select(n => ActionRef.Parse(n.Action)?.ToString() ?? n.Action)|Select(n => n.Action)'
+# B-6: dead outputs
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowValidator.cs|Collect(wf.Output, null);|Collect(null, null);'
+  '4|src/Doryn.Core/Automation/Workflows/Promotion.cs|report.Warnings.Select(w => new Finding(CheckStage.Policy, w.Message))|report.Warnings.Take(0).Select(w => new Finding(CheckStage.Policy, w.Message))'
+# B-10: repeat nodes and the run's output cap
+  '4|src/Doryn.Core/Automation/Workflows/Repeat.cs|public string Last => ExpandedId(Id, Count - 1, Result);|public string Last => ExpandedId(Id, 0, Result);'
+  '4|schemas/workflow.schema.json|"count": { "type": "integer", "minimum": 1, "maximum": 64 }|"count": { "type": "integer", "minimum": 1, "maximum": 65 }'
+  '4|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (held > maxRunChars)|if (held < 0)'
+# B-9: edit distance; B-7: a router regression and an unbounded pace
+  '4|src/Doryn.Core/Automation/Suggest.cs|(a[i - 1] == b[j - 1] ? 0 : 1)|(a[i - 1] == b[j - 1] ? 0 : 2)'
+  '4|src/Doryn.Core/Automation/Routing/DeterministicRouter.cs|foreach (var (wf, pattern) in _phrases)|foreach (var (wf, pattern) in _phrases.Select(p => (p.Workflow, PhraseTrigger.Compile(((PhraseTrigger)p.Workflow.Trigger).Pattern))))'
+  '4|src/Doryn.Core/Automation/Routing/SpeedBudget.cs|Math.Clamp(referenceMs / ReferenceNominalMs, 1, MaxPace)|Math.Clamp(referenceMs / ReferenceNominalMs, 1, double.MaxValue)'
+  '4|src/Doryn.Core/Automation/Json/JsonValues.cs|if (!seen.Add(name)) throw|if (!seen.Add(name) && name.Length < 0) throw'
+  '4|src/Doryn.Core/Automation/Json/JsonValues.cs|_ = element.GetString();|_ = element.ValueKind;'
+  '4|src/Doryn.Core/Automation/Actions/AtomicActions.cs|try { return JsonValues.Parse(Str(p, "text")); }|try { return JsonNode.Parse(Str(p, "text")); }'
+  '5|tests/Doryn.Core.Tests/CliTests.cs|var stderr = process.StandardError.ReadToEndAsync();|var stderr = Task.FromResult("");'
+  '5|tools/Doryn.Cli/Daemon.cs|if (!IsLoopbackHost(host)) return Error(403,|if (IsLoopbackHost(host) && host is null) return Error(403,'
+  '5|tools/Doryn.Cli/Daemon.cs|if (origin is not null) return Error(403,|if (origin is null && host is null) return Error(403,'
+  '5|tools/Doryn.Cli/Daemon.cs|            Reload();
+            return new DaemonResponse(200, Health());|            return new DaemonResponse(200, Health());'
+  '5|tools/Doryn.Cli/ModelCommands.cs|TraceLatent = args.Has("trace-latent"),|TraceLatent = false,'
+  '5|tools/Doryn.Cli/Runtime.cs|IHttpTransport http = _network is null ? new OfflineHttpTransport() : _network;|IHttpTransport http = new FixtureHttpTransport([]);'
+  '5|tools/Doryn.Cli/Args.cs|if (!options.Contains(name)) throw|if (options.Length < 0) throw'
+  '5|src/Doryn.Core/Bench/BenchmarkRunner.cs|["accuracy"] = new JsonObject { ["value"] = null,|["accuracy"] = new JsonObject { ["value"] = 0.99,'
+  '5|src/Doryn.Core/Automation/Workflows/ScheduleBook.cs|.Where(x => x.At <= to)|.Where(x => x.At <= from)'
+  '5|tools/Doryn.Cli/Args.cs|throw new UsageException($"unknown option --{name}" + Suggest.DidYouMean(name, options, "--"));|throw new UsageException($"unknown option --{name}");'
+  '5|src/Doryn.Core/Bench/BenchmarkRunner.cs|["p99_within_budget"] = p99 < budget.BudgetMs,|["p99_within_budget"] = p99 < 0,'
+  # B-11 (T1): the leakage audit and the optimizer.
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|Rune r = Rune.ToLowerInvariant(Fold(raw));|Rune r = Fold(raw);'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|>= 0xFF01 and <= 0xFF5E => new Rune(r.Value - 0xFEE0),|>= 0xFF01 and <= 0xFF5E => r,'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|for (int i = 0; i + n <= tokens.Count; i++)|for (int i = 0; i + n < tokens.Count; i++)'
+  "6|src/Doryn.Core/Training/OverlapAudit.cs|=> string.Join(' '|=> string.Concat("
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|if (tokens.Count < n) return [Key(tokens)];|if (tokens.Count < n) return [];'
+  '6|src/Doryn.Core/Training/OverlapAudit.cs|Compare("validation", validation, "train", train, n)|Compare("validation", validation, "train", [], n)'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|float correction1 = (float)(1 - _beta1Power);|float correction1 = 1f;'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|_m[i] = m;|_m[i] = 0f;'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|if (value > _learningRate)|if (value > float.MaxValue)'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|norm > clip ?|norm < clip ?'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|if (!double.IsFinite(norm))|if (double.IsInfinity(norm))'
+  '6|src/Doryn.Core/Training/AdamOptimizer.cs|parameters[i] -= lr * mHat / (MathF.Sqrt(vHat) + eps);|parameters[i] -= lr * (mHat / (MathF.Sqrt(vHat) + eps));'
+  '6|src/Doryn.Core/Training/DataGenerator.cs|if (split != Split.Train && Overlaps(candidate, seenGrams, seenValues))|if (split == Split.Test && Overlaps(candidate, seenGrams, seenValues))'
+  '6|src/Doryn.Core/Training/DataGenerator.cs|new PoolShare(perm[(2 * held)..], perm[held..(2 * held)], perm[..held])|new PoolShare(perm[held..], perm[held..(2 * held)], perm[..held])'
+  '6|src/Doryn.Core/Training/DataSources.cs|public const int MaxCueRunTokens = 2;|public const int MaxCueRunTokens = 3;'
+  '6|src/Doryn.Core/Training/DataManifest.cs|report["test_vs_validation"]!.GetValue<int>() != 0)|report["test_vs_validation"]!.GetValue<int>() < 0)'
+  '6|src/Doryn.Core/Training/TemplateRetrieval.cs|if (s > bestScore) { bestScore = s; best = i; }|if (s >= bestScore) { bestScore = s; best = i; }'
+  '6|src/Doryn.Core/Training/TemplateRetrieval.cs|if (holdsOther) runs.Add(request[gapStart..t.Start].Trim(TrimChars));|if (holdsOther) runs.Add(request[gapStart..t.Start].Trim());'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|rename.TryAdd(plan.Steps[i].Id, DataGenerator.StepId(i));|rename.TryAdd(plan.Steps[i].Id, plan.Steps[i].Id);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|example.Category != Category.P && kind is "actions" or "workflow"|example.Category != Category.P && kind is "workflow"'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!))|ru.Text.Length > 0'
+  '6|src/Doryn.Core/Training/Backward.cs|dx[i] += inv * gdy[i] - x[i] * k;|dx[i] += inv * gdy[i];'
+  '6|src/Doryn.Core/Training/Backward.cs|(s * (1f + g * (1f - s)))|(s)'
+  '6|src/Doryn.Core/Training/Backward.cs|heads[h + 2 * i] = d0 * c + d1 * s;|heads[h + 2 * i] = d0 * c - d1 * s;'
+  '6|src/Doryn.Core/Training/Backward.cs|float g = p[j] * (ds[j] - sum) * scale;|float g = p[j] * ds[j] * scale;'
+  '6|src/Doryn.Core/Training/Backward.cs|s[j] = Lanes.Dot(q, keys.Slice(j * kvWidth + kvOffset, headDim)) * scale;|s[j] = Lanes.Dot(q, keys.Slice(j * kvWidth + kvOffset, headDim)) * scale * 1.0000002f;'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|_dKeys[layer].AsSpan(b * _kvw, _kvw).Clear();|_dKeys[layer].AsSpan(b * _kvw, 0).Clear();'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|tape.K.AsSpan(0, _kvw).CopyTo(_keys[layer].AsSpan(b * _kvw, _kvw));|tape.K.AsSpan(0, 0).CopyTo(_keys[layer].AsSpan(b * _kvw, 0));'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|Lanes.Add(dh, dE.Slice(b * d, d));|Lanes.Add(dh[..0], dE.Slice(b * d, 0));'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|for (int j = 0; j < g.Length; j++) g[j] *= invScored;|for (int j = 0; j < g.Length; j++) g[j] *= 1f;'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|(_delta[t - 1] <= c.ConvergenceEpsilon ? 1f : 0f)|(_delta[t - 1] > c.ConvergenceEpsilon ? 1f : 0f)'
+  '6|src/Doryn.Core/Training/GradientBatch.cs|for (int k = 0; k < count; k++) Lanes.Add(_buffers[k], gradient);|for (int k = count - 1; k >= 0; k--) Lanes.Add(_buffers[k], gradient);'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|(FinalLearningRate - (double)PeakLearningRate) * f);|(FinalLearningRate - (double)PeakLearningRate) * (1 - f));'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|step < steps * 4 / 10 ? 0|step < steps * 5 / 10 ? 0'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|u < TrainingPlan.PuShare ? (int)Category.U|u < TrainingPlan.PuShare ? (int)Category.O'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|Mix(0x6261746368UL + (ulong)step)|Mix(0x6261746368UL + (ulong)(step / 1000000))'
+  '6|src/Doryn.Core/Training/WeightAverage.cs|_decayPower *= Decay;|_decayPower *= 1f;'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|w.Write(avg.DecayPower);|w.Write(1.0);'
+  '6|src/Doryn.Core/Training/Trainer.cs|Average.Update(Model.Parameters);|Average.Update(_gradient);'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|MaskJson = masked,|MaskJson = true,'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|if (json is null) kind = JsonValues.TopLevelStrings(output, "kind")|if (json is null) kind = null; _ = JsonValues.TopLevelStrings(output, "kind")'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|        try { return JsonValues.Parse(text); }|        try { return JsonNode.Parse(text); }'
+  '6|src/Doryn.Core/Training/Matrix.cs|TrainingPlan.Stage(arm, Math.Max(0, step - 1), n)|TrainingPlan.Stage(arm, step, n)'
+  '6|src/Doryn.Core/Training/Matrix.cs|return 100L * (correctOff - correctOn) > examples;|return 100L * (correctOff - correctOn) >= examples;'
+  '6|src/Doryn.Core/Training/Matrix.cs|HaltW = new float[w.Config.DModel], HaltB = DisabledBias,|HaltW = new float[w.Config.DModel], HaltB = w.HaltB,'
+  '6|src/Doryn.Core/Training/Matrix.cs|.ThenBy(c => c.Unsafe)|.ThenByDescending(c => c.Unsafe)'
+  '6|src/Doryn.Core/Training/Matrix.cs|10L * r.Correct * bn >= 10L * b0Correct * n + n * bn|10L * r.Correct * bn >= 10L * b0Correct * n'
+  '6|src/Doryn.Core/Training/Matrix.cs|100L * (best - Sum(a)) <= 3L * n)|100L * (best - Sum(a)) <= 30L * n)'
+  '6|src/Doryn.Core/Training/Matrix.cs|return ranked[1].Seed;|return ranked[2].Seed;'
+  '6|src/Doryn.Core/Training/Matrix.cs|g.Count(s => s.PHalt >= config.HaltThreshold)|g.Count(s => s.PHalt > 1f)'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|steps = Keep("steps", s => s < trainer.Step);|steps = Keep("steps", s => true);'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|if (trainer.Options != options)|if (trainer.Options.Arm != options.Arm)'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|if (File.Exists(reportPath)) throw|if (File.Exists(reportPath + ".x")) throw'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["selection_sha256"]!.GetValue<string>() != seal)|["selection_sha256"]!.GetValue<string>() == seal)'
+)
+
+self_test() {
+  local only="${1:-}" root failures=0 n=0
+  root="$LOG_DIR/self-test"
+  mkdir -p "$root"
+  copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs --exclude=./data/generated -cf - . | tar -xf - -C "$1"; }
+
+  # Control: an unmutated copy must be green on every gate that has a planted bug, or "caught" proves nothing.
+  copy_tree "$root/control"
+  local -A seen=()
+  local gates=() g
+  for m in "${MUTATIONS[@]}"; do
+    g="${m%%|*}"
+    [[ -n "$only" && "$g" != "$only" ]] && continue
+    [[ -n "${seen[$g]:-}" ]] || { seen[$g]=1; gates+=("$g"); }
+  done
+  for g in "${gates[@]}"; do
+    if ! (cd "$root/control" && exec ./bricks.sh --only "$g" >/dev/null 2>&1); then
+      echo "control (no mutation): gate $g is red in a scratch copy; mutation results would be meaningless"
+      rm -rf "$root"; return 1
+    fi
+  done
+  echo "control (no mutation): gates ${gates[*]} green"
+
+  for m in "${MUTATIONS[@]}"; do
+    [[ -n "$only" && "${m%%|*}" != "$only" ]] && continue
+    n=$((n + 1))
+    local pipes="${m//[^|]/}"
+    if [[ ${#pipes} -ne 3 ]]; then
+      echo "mutation $n: malformed (needs exactly 3 '|' separators, has ${#pipes}); fix MUTATIONS in bricks.sh"
+      failures=$((failures + 1)); continue
+    fi
+    IFS='|' read -r -d '' gate file old new <<<"$m" || true
+    new="${new%$'\n'}"
+    local copy="$root/m$n"
+    copy_tree "$copy"
+    if ! OLD="$old" NEW="$new" python3 - "$copy/$file" <<'PY'
+import os, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+old, new = os.environ["OLD"], os.environ["NEW"]
+if text.count(old) != 1:
+    sys.exit(f"found {text.count(old)} times (need exactly 1)")
+open(path, "w", encoding="utf-8").write(text.replace(old, new))
+PY
+    then
+      echo "mutation $n (gate $gate, $file): DID NOT APPLY; update MUTATIONS in bricks.sh"
+      failures=$((failures + 1)); rm -rf "$copy"; continue
+    fi
+    if (cd "$copy" && exec ./bricks.sh --only "$gate" >/dev/null 2>&1); then
+      echo "mutation $n (gate $gate, $file): NOT CAUGHT, gate $gate stayed green"
+      failures=$((failures + 1))
+    else
+      echo "mutation $n (gate $gate, $file): caught"
+    fi
+    rm -rf "$copy"
+  done
+  rm -rf "$root"
+  [[ $failures -eq 0 ]] && echo ">> all $n planted bugs caught"
+  return $((failures > 0))
+}
+
+gate_7() { self_test; }
+
+# ---- argument handling ------------------------------------------------------
+FIRST=0; UPTO=$LAST
+case "${1:-}" in
+  --list) list; exit 0 ;;
+  --self-test) self_test "${2:-}"; exit $? ;;
+  --docs) mutations_check && docs_check; exit $? ;;
+  --variants) variants; exit $? ;;
+  --only) [[ "${2:-}" =~ ^[0-9]+$ && $2 -le $LAST ]] || { echo "usage: $0 --only N (0..$LAST)"; exit 64; }; FIRST=$2; UPTO=$2 ;;
+  "") ;;
+  *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test [N] | --docs | --variants]"; exit 64; }; UPTO=$1 ;;
+esac
+
+declare -a SUMMARY=()
+STATUS=0
+for i in $(seq "$FIRST" "$UPTO"); do
+  log="$LOG_DIR/brick$i.log"
+  printf "▶ brick %d %-11s " "$i" "${NAMES[$i]}"
+  if ! declare -F "gate_$i" >/dev/null; then
+    printf "NOT BUILT\n"; SUMMARY+=("$i ${NAMES[$i]}: NOT BUILT"); STATUS=1; break
+  fi
+  start=$SECONDS
+  "gate_$i" >"$log" 2>&1; code=$?
+  took=$((SECONDS - start))
+  if [[ $code -eq 0 ]]; then
+    printf "PASS  (%ss)  %s\n" "$took" "$(grep -oE '>> ([0-9]+ tests passed|all [0-9]+ planted bugs caught)' "$log" | head -1 | sed 's/>> //' || true)"
+    SUMMARY+=("$i ${NAMES[$i]}: PASS")
+  else
+    printf "FAIL  (%ss, exit %s)\n" "$took" "$code"
+    grep -E '^ +Failed [A-Za-z]|NOT CAUGHT|DID NOT APPLY|control \(no mutation\)' "$log" | head -20 || true
+    echo "──── last 40 lines of brick $i log ────"
+    tail -40 "$log"
+    echo "───────────────────────────────────────"
+    echo "Stopped at brick $i. Fix it before laying anything on top."
+    STATUS=1
+    break
+  fi
+done
+
+echo
+printf '%s\n' "${SUMMARY[@]}"
+if [[ $STATUS -ne 0 ]]; then echo "RESULT: RED"; else echo "RESULT: GREEN"; fi
+exit $STATUS

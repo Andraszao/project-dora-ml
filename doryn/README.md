@@ -1,0 +1,213 @@
+# DORYN
+
+DORYN ("son of DORA") is an offline, CPU-only engine written in pure C# (.NET 8). It has no Python, no ONNX Runtime,
+no TorchSharp and no NuGet packages in its core. It has two halves:
+
+- **A recurrent-depth language model with continuous thought.** A prelude feeds a core of weight-tied blocks, which
+  runs 1 to `MaxThoughtSteps` (24) times, and then a coda. Between `<|bot|>` and `<|eot|>` the core's hidden state is
+  fed back without going through the vocabulary. A halting head (p_halt = σ(w·h + b)) or a convergence check decides
+  when to stop. `--trace-latent` prints the Logit Lens and p_halt at each step.
+- **A neuro-symbolic automation engine.** Requests go through three tiers:
+  - **Tier 1:** a deterministic router (p99 about 0.02–0.09 ms; the contract is 1 ms).
+  - **Tier 2:** the model writes a typed JSON ActionPlan, with its output masked by a JSON grammar.
+  - **Tier 3:** a successful ad-hoc chain is saved ("crystallized") as a draft workflow.
+
+  Workflows are JSON DAGs built only from 20 registered primitives (http, file, json, math, text, schedule). **No code
+  is generated or run at runtime.** A draft becomes verified, then active, only after checks on its schema, cycles,
+  permission scopes and deterministic dry runs, and the result is pinned by SHA-256. A workflow the machine wrote
+  also needs an output contract, an authored negative test and a named human approval. A phrase trigger whose
+  examples another active workflow would also accept is refused. A node whose output nothing uses is refused at
+  activation. Actions are versioned (`text.upper@1`) and a workflow runs only the versions it names. A `repeat` node
+  runs a small sub-DAG a literal 1–64 times; it is unrolled when the workflow is parsed, so every graph that runs is
+  still acyclic. Active workflows run through Tier 1.
+
+> **Read this before anything else: the model's shipped weights are synthetic and untrained.** Training (B-11) is
+> pre-registered in [`PATHWAY.md`](PATHWAY.md). Its first pass (T2b) read the test split once, on 2026-12-12.
+> **No arm met PATHWAY §9's bars, so no trained weights ship** ([`RESULTS.md`](RESULTS.md)):
+> - The best arm (direct plans, A0) scored 0.348 mean test accuracy across three seeds, against a 0.80 bar and the
+>   template-retrieval baseline's 0.299.
+> - On requests that need an ActionPlan it wrote an exactly correct plan at most 14% of the time.
+> - Every model acted on some requests it should have asked about (2.1–12.1%, against a 2% bar).
+>
+> The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight format and
+> grammar masking. With the shipped weights its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the
+> whole workflow engine do not need the model and work fully.
+
+`SPEC.md` is the contract. It holds the directory tree, the architecture, the `.dwt` binary weight format (§3), the
+workflow schema (§4) and the gates (§6). `CLAUDE.md` gives the working rules.
+
+## Quickstart
+
+You need the .NET 8 SDK (`apt install dotnet-sdk-8.0` on Ubuntu). Run every command below from `doryn/`. The
+outputs shown are real.
+
+```sh
+./bricks.sh 6                                  # gates 0–6, about 7 minutes; stops at the first red
+dotnet build Doryn.sln -c Release
+alias doryn='dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll'
+
+doryn init-weights --out small.dwt --preset small     # 6.1 M parameters, Q8_0, 7.1 MB, UNTRAINED
+doryn verify small.dwt                                # every checksum and layout rule
+doryn think --weights small.dwt --prompt "hello" --max-thought 4 --max-new 8 --trace-latent
+#   thought @8: 4 steps, stopped by MaxSteps, p_halt 0.3805, delta 9.009696
+#   [latent] pos 8 step 1  p_halt 0.3477  delta 18.951000  lens: ) 0.495, y 0.361, M 0.109, ...
+#   ... (one row per latent step; the same seed gives the same bits on every run)
+
+doryn run "what is (2+3)*4.5"                         # Tier 1, exact decimal arithmetic
+doryn run '/action text.upper {"text":"hi"}'          # Tier 1, one scope-free primitive → "HI"
+
+doryn registry                                        # the 20 registered actions (SPEC §4.2a is generated from this)
+doryn workflow validate workflows/draft/next-run.json # schema, graph, scopes, dry-run tests; nothing moves
+doryn workflow verify next-run                        # draft/ → verified/ (records the SHA-256)
+doryn workflow activate next-run                      # verified/ → active/
+doryn run "next run of 30 9 * * 1-5"                  # Tier 1 phrase trigger → "2026-12-10T09:30Z"
+
+doryn serve --port 8765                               # loopback daemon; see below
+doryn bench --preset small --out bench.json           # scaling report; see below
+```
+
+There are six example drafts in `workflows/draft/`: `count-words`, `shout`, `invoice-total`, `next-run`,
+`daily-digest` (a cron schedule that reads and writes files) and `service-status` (HTTP).
+
+- Activating a workflow needs `--approve NAME` when its author isn't `human` and it asks for `http.read`,
+  `http.write` or `file.write`.
+- Live runs touch only `./sandbox`.
+- The network is off unless you pass `--allow-network`. Even then, each workflow reaches only the hosts it declares.
+
+Daemon (loopback only, no authentication; see the limitations):
+
+```sh
+curl -s localhost:8765/v1/health
+curl -s -H 'content-type: application/json' -d '{"request":"what is 2^10"}' localhost:8765/v1/handle
+curl -s -H 'content-type: application/json' -d '{"prompt":"hi","max_thought_steps":8,"trace_latent":true}' localhost:8765/v1/think
+curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/reload   # swap in the active set again
+```
+
+## What is tested
+
+`./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 40 minutes), which
+plants 140 known bugs, one at a time, each in a scratch copy. Each bug must turn its own gate red, and an unmutated
+control copy must stay green. Gate 0 checks that the counts in this table, the gate list and the figures the code
+defines (actions, vocabulary, context, thought steps) match the docs, and that SPEC's action table is the registry's.
+`./bricks.sh --variants` reruns gates 1–6's tests with tiered compilation off, tiered PGO off, server GC and a Debug
+build (2026-12-09: all five configurations green, 314 tests each).
+
+| gate | brick | proves | planted bugs |
+|---|---|---|---|
+| 0 | scaffold | builds with warnings as errors; every file write goes through `AtomicFile`; every JSON text is parsed by `JsonValues.Parse`, which refuses a repeated key or a string that isn't Unicode; SPEC's action table matches the live registry; every planted bug can still be planted; the docs' planted-bug counts, gate list and code-defined figures are right; an interrupted self-test leaves no scratch files; the core references only the .NET runtime; every test belongs to one brick | 11 |
+| 1 | tensor | MatMul (F32, Q8_0), RMSNorm, RoPE, SwiGLU, softmax and causal attention match double-precision references; the SIMD path equals a scalar emulation of the same lane order bit for bit; golden hashes match with hardware intrinsics on or off; no allocation in the hot path; the arena is zeroed on exit | 7 |
+| 2 | model | the model matches a scalar reference; causality; the KV cache equals recomputation; every halting reason; tracing changes nothing; no state survives a request; the JSON grammar mask; a golden generation hash; the trace-first plan mode decodes an empty trace exactly as plan mode and keeps its trace to bytes within budget; an unmasked decode stops at an unexpected special token, never holds one, and can fail where the mask can't | 12 |
+| 3 | weights | write/read round trip bit for bit; every corrupted byte refused (CRC-32C over the header, the table and each tensor); version, size, shape and name rules; a memory-mapped model equals the in-memory one; the committed format-1.0 fixture matches its pinned SHA-256, reads back as the model it was written from, and the writer reproduces it; `AtomicFile` flushes to the device before the rename and leaves the target and no temporary file behind when a write fails | 8 |
+| 4 | automation | schema subset, cycles, least-privilege scopes, templates, path and host guards at run time, cron, exact math, dry-run determinism, promotion and tamper refusal; every phrase example reaches its own workflow, and overlaps are refused at activation and load; output contracts on every run; machine-authored workflows need a contract, an authored negative test and an approval; action versions are exact and recorded at activation; dead outputs are refused at activation; repeat nodes unroll into acyclic graphs within their caps; "did you mean" suggestions; Tier 1 p99 within the pace-scaled budget | 37 |
+| 5 | cli | usage errors exit 2; the weights lifecycle; `think --trace-latent`; the workflow lifecycle; offline by default; bench JSON; the daemon's Host, Origin, content-type and size guards, reload, schedules, a real loopback round trip and a real process; reload refuses overlapping triggers; a child process that floods stderr still finishes; misspelt commands and options get a suggestion; `registry --json/--markdown/--check` | 11 |
+| 6 | training | B-11 ([`PATHWAY.md`](PATHWAY.md)). T1: the leakage audit folds case and full-width forms, checks every 4-token window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam follows a double-precision reference through clipping and a lowered rate, keeps its moments between steps, clips by the global norm, refuses a rising learning rate and a non-finite gradient, and gives pinned bits with intrinsics on or off. T2a: the sources regenerate the committed `data/data_manifest.json` byte for byte; every source has an allowed licence and its hash; the audit reads zero; pools split three ways without sharing; quotas and limits hold; every gold plan validates and runs to its expected output; every example rebuilds from its annotations; sources with non-ASCII bytes, a disallowed licence, a 3-token cue or a 2-entry pool are refused, and so is a family whose plan fails; B0 breaks ties by the lowest id; the scorer renames steps, counts F1 and flags acting on a U or O request. T3: every backward operation and the whole model, thought iterations included, match finite differences in double; the training forward pass equals the engine bit for bit; the halting head's gradient stops at h; a batch gives the same bits on 1, 2 and 4 threads. T4: the learning rate holds, then falls and never rises; A2's stages take 40/20/20/20%; batches depend only on the seed and step and keep 70:20:10; the weight average is bias-corrected; one seed gives one hash on any thread count; a resumed run equals an uninterrupted one byte for byte; the Q8_0 export is the trained model within quantization; each arm decodes as it trained. T2b: exports come every tenth of a run and decode at the stage of their last step; a run interrupted twice, once after a crash that left its log ahead of its checkpoint, resumes to the same checkpoint, exports and curve byte for byte, and a checkpoint of other settings is refused; the halting guard disables only the head and needs more than one point; §7 ranks by accuracy, then unsafe acts, step and raw; §9's bars hold at their boundaries, the winner ships its median seed and Q-B reads every seed; the thought report counts iterations, reasons and every latent step; the exam reads test only through a sealed, complete selection whose files keep their hashes, and only once | 54 |
+
+CI (`.github/workflows/doryn.yml`) runs gates 0–6 on x64 and arm64, plus the self-test and the runtime variants, on
+PRs into `main`, on pushes to `main` and on manual runs. Its first run (2026-12-10) was green: gates 0–6 took about
+7 minutes on each architecture, the self-test 33 and the variants 4.
+
+## Benchmark (`doryn bench --preset small`)
+
+Measured on 2026-12-12 on a 4-core Intel Xeon at 2.10 GHz (cloud VM), right after T2b's exam, with nothing else
+running. Caches: L1d 48 KB, L2 2 MB, L3 260 MB. One thread, Q8_0, medians of 5 repeats, 32 decoded tokens. **These are
+speed figures only.** Accuracy is `null` in the report: the shipped weights are untrained, and the bench has no
+evaluation set. The pass's accuracy is in [`RESULTS.md`](RESULTS.md).
+
+| T (MaxThoughtSteps) | one thought (ms) | marginal ms per step | TTFT (ms) | decode tokens/s | with depth T on every token: TTFT (ms) | with depth T: tokens/s |
+|---|---|---|---|---|---|---|
+| 1 | 1.03 | – | 58.2 | 960 | 54.1 | 1,054 |
+| 4 | 2.25 | 0.40 | 63.4 | 926 | 143.3 | 381 |
+| 8 | 4.69 | 0.52 | 65.9 | 826 | 269.9 | 209 |
+| 16 | 8.66 | 0.51 | 67.4 | 924 | 532.7 | 109 |
+| 24 | 13.40 | 0.54 | 75.3 | 924 | 775.2 | 74 |
+
+- **Thinking is cheap when it happens only at `<|bot|>`.** Each latent step costs about 0.4–0.5 ms. Ordinary
+  positions run the core once, so decode speed does not depend on T. If every token iterates the core T times (the
+  Huginn style), throughput falls roughly as 1/T.
+- **Trained weights run at the same speed.** The same architecture with T2b's best (not adopted) weights,
+  memory-mapped, took 0.94 ms (T = 1) to 10.91 ms (T = 24) a thought, 0.43–0.47 ms a step, and decoded 977–1,123 tokens/s
+  (`results/t2b/bench/`). In the exam, a whole request (prompt, thought, any trace and the plan) ran at 510–607 plan
+  bytes/s.
+- **Cache footprint.** Each latent step re-reads 3.5 MB of core and adapter weights. That is too big for this L2
+  (2 MB) but fits in L3. The `tiny` preset re-reads 0.12 MB per step and fits in L2. The KV cache costs 8 KB per
+  position. The request arena is 1.0 MB, and it is rented once and zeroed on exit.
+- **Memory.** Peak working set is 106 MB for the whole process, including the runtime, and the managed heap is
+  15.7 MB, because the preset builds its weights in memory. With a memory-mapped `.dwt` they are 79 MB and 8.0 MB.
+  Over all timed runs, 4.6 MB was allocated.
+- **Tier 1 routing:** p50 0.003 ms, p99 0.023 ms and max 0.069 ms over 4,000 requests. The report also gives
+  `p99_budget_ms`: the 1 ms contract scaled by the machine's pace (an in-run reference workload) and by
+  `DORYN_SLOW_MACHINE`. That budget is what gates 4 and 5 hold the router to, so a slow CI machine doesn't fail
+  merely for being slow.
+
+The previous measurement (2026-12-09, same machine type) agreed within noise: 0.44–0.52 ms per step and 910–992
+tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
+
+## Limitations
+
+- **Untrained weights.** No trained weights ship, so Tier 2 can't produce useful plans.
+  - B-11's pre-registration ([`PATHWAY.md`](PATHWAY.md)) fixed the data rules, splits, leakage audit, arms and
+    adoption rule before any training code.
+  - Its first pass (T2b, 3 arms × 3 seeds × 1,339 steps, about 33 hours of CPU training) read the test split once, on
+    2026-12-12. No arm met §9's bars ([`RESULTS.md`](RESULTS.md)).
+    - Mean test accuracy was 0.348 (direct), 0.249 (written trace) and 0.270 (latent curriculum).
+    - Exactly correct plans were rare: at most 0.140 on the requests that need one.
+    - Every model acted on some requests it should have asked about.
+    - The halting head never fired.
+  - With the shipped weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees
+    syntactically valid JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json`
+    afterwards.
+  - A trained `.dwt` loads unchanged (header flag bit 0 marks trained weights).
+- **Small model, byte tokenizer.** The vocabulary is 264 tokens: 256 bytes plus 8 special tokens. Context is 256
+  bytes (`tiny`) or 1,024 bytes (`small`). Each request runs on one thread; for determinism there is no parallel
+  reduction.
+- **Determinism is checked on x64 and arm64, but not for training across them.** The same weights, seed and inputs
+  give bit-identical results, with SIMD on or off. The golden hashes were pinned on x64. CI's first arm64 run
+  (2026-12-10) passed gates 0–6 against them, with intrinsics on and, in gates 1, 2 and 6, off. No pinned hash spans
+  a training run, so the trainer's bits are compared across thread counts and intrinsics, not across architectures
+  (backlog B-19).
+  A change to kernel arithmetic changes the golden hashes on purpose.
+- **Crystallization is literal, and so is its test.** A crystallized draft's trigger is the exact request text,
+  escaped, and its one test was recorded from the run that produced it (`"origin": "observed"`). Such a draft
+  doesn't verify until someone adds an authored test, and doesn't activate without an `output_schema`, an authored
+  test that expects an error, and `--approve <name>`. Its chain is constant (literal parameters, no inputs), so a
+  negative case first means turning a literal into an input. These rules make a person look and sign. They don't
+  prove the workflow right: a trivial negative test satisfies them. Phrase patterns use .NET's non-backtracking
+  regex engine, which refuses lookarounds, backreferences and large counted repeats.
+- **The daemon has no authentication.** It accepts only loopback connections and blocks browsers and DNS rebinding.
+  Any local user or process can still use it, so don't run it on a shared machine with powerful workflows active.
+- **The primitives are deliberately few.** HTTP GET and POST, files inside the sandbox, JSON, exact math, text and
+  cron. There is no shell, no code evaluation and no way to read files outside `--sandbox`.
+- **The mining audit came after the build.** The brief asked to align with `DORYN_MINING_REPORT.md`, but none existed
+  when bricks 0–5 were built. The 12-repository audit was run afterwards: [`DORYN_MINING_REPORT.md`](DORYN_MINING_REPORT.md).
+  It found the core choices sound and lists 13 gaps (B-1 to B-13). All but B-11 are fixed:
+  - **B-1:** every write is flushed to the device before its rename. The directory itself is not synced, because
+    .NET can't open a directory without native code, so a crash just after a write can still bring back the old file.
+  - **B-2:** phrase triggers declare `examples`, and overlaps are refused. Overlap is judged on the examples, not on
+    the patterns' whole languages: two patterns that share only requests no example covers are not caught.
+  - **B-3:** see "Crystallization" above.
+  - **B-4:** actions are versioned and a workflow's execution order is recorded. Only version 1 of each action and
+    execution order 1 exist so far, so the machinery has guarded no real upgrade yet. Nothing stops a developer from
+    retiring a version an active workflow still names, except that loading that workflow then fails loudly.
+  - **B-5:** SPEC §3.5 gives the format's evolution rules, and gate 3 pins a fixture per shipped minor. Only 1.0
+    exists, so the "older minors stay readable" rule has no second version to test yet.
+  - **B-6:** dead outputs are judged by reference. A node whose output is read only to be thrown away (for example,
+    passed to a parameter that ignores it) still counts as used.
+  - **B-7:** the speed budget is relative to a reference workload, and that reference is noisy: one container read it
+    anywhere from 0.6 to 3.5 ms. Noise can only raise the budget above the 1 ms contract, never lower it, so a fast
+    machine is held to the contract. A slow machine with a noisy reference gets slack, up to 20×.
+  - **B-8, B-12, B-13:** the docs' numbers are gated, child-process tests drain both pipes, and an interrupted
+    `bricks.sh` cleans up (except after SIGKILL).
+  - **B-9:** suggestions are only text in an error message. Nothing ever runs under a suggested name.
+  - **B-10:** a repeat's count is a literal. There is no "until" condition and no repeat inside a repeat.
+
+  Still open: B-11 (training). It is pre-registered in [`PATHWAY.md`](PATHWAY.md). Step T1 (the leakage audit and the
+  optimizer), T2a's data (`doryn data write|check`), B0 baseline (`doryn baseline`) and scorer, T3's gradients and T4's
+  trainer (`doryn train`, `doryn eval`) are built, in gate 6, and so is T2b's matrix tooling (`doryn score`, `select`,
+  `exam` and `tools/t2b.sh`). T2a's 20-minute canary set the step budget, and T2b's matrix trained and was examined
+  on 2026-12-12: no arm qualified, so nothing ships ([`RESULTS.md`](RESULTS.md); PATHWAY §12 records how it ran).
+  B-11 stays open until a pass qualifies.
+
+  A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all for after
+  T2b (§6 of the report). B-17, a first arm64 CI run, is done, and B-19 records what it doesn't cover: no pinned hash
+  spans a training run. The others are open. Two of the pass's findings are analyses of A2's thought, pre-registered
+  in PATHWAY §12 before A2 trained and reported only: they change no training run, selection or exam.
