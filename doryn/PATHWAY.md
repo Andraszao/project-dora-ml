@@ -653,3 +653,65 @@ Entries are dated, say what changed and why, and say whether any score had been 
   - **Next.** This section's analyses of A2's thought (the 2026-12-10 entry) run next, on validation only. A second
     pass is pre-registered here, by the owner, before it trains.
   - **Gates.** The full `./bricks.sh` (gates 0–7) ran green before this entry and the results were committed.
+- **2026-12-12, the next pass (Pass 2), pre-registered from `PATHWAY_NEXT.md`'s locked defaults.** Written after
+  T2b's exam had reported, and after measurements on validation only (`results/post-t2b/`): B-14's probe of A2's
+  thought, B-16's schema mask, the P decomposition by `eval --plans`, and a prototype of the argument-register
+  extractor. A2-O and D-retry were drafted on 2026-12-10, before T2b's results; the registers, the relative halting
+  target and the revised defaults were chosen after T2b's test and validation scores had been seen, and Pass 2's
+  report must name each such choice. No run of Pass 2 existed. The owner finalized this entry on 2026-12-12. §1 to
+  §11 and the earlier §12 entries carry over unless a point below changes them.
+  - **Questions.** Q-A, on a fresh test split. Q-D (an optimizer reset at A2's stage boundaries), Q-E (one retry, a
+    readout), Q-F (the schema mask), Q-G (argument registers) and Q-H (a relative halting target) are reported with
+    their intervals over seeds and never decide what ships by themselves. Q-B is answered (A2 − A1 "helped") and not
+    asked again. Q-C (thought rescaling) is not asked: the thought norm read "in scale".
+  - **Arms and seeds.** A0, A2 and A2-O, with seeds 2026, 2027 and 2028, on Pass 2's data. A1 and A2-R are not
+    trained. D-retry and D-schema are decode arms over every chosen model.
+  - **Budget.** N = 2,600 steps at batch 32 for every run. A run that takes longer than 10 hours is reported, not
+    cut. T2b's measured step times give 5.4–7.3 hours for A0 and 6.7–8.2 for A2.
+  - **A2-O.** At the first step of each of A2's stages 1, 2 and 3, Adam's moments are set to zero and its running
+    bias-correction products to 1. The learning-rate schedule is unchanged and never rises. The first step after a
+    reset moves every weight with a nonzero gradient by about the learning rate; this is a deliberate shock and is
+    reported as one. Q-D reads each seed against A2's by Q-B's rule.
+  - **The halting target**, in every arm as in T2b (A0's one iteration compares h₁ with h₀ = e): y_t = 1 when
+    r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r, with τ_r = 0.02. The engine's convergence stop uses the same r_t and τ_r,
+    which the weight header records. The head stays detached from the core (§5). The share of positive targets during
+    training is reported. A Logit Lens parity target was considered and rejected: the lens predicted output changes
+    at chance (AUC 0.39–0.50), and 92–96% of decodes were already final at one iteration.
+  - **Argument registers, in every arm**, by `PATHWAY_NEXT.md` §2.6's contract (2026-12-12): extraction rules 1–4,
+    the `$N` view, registers only as whole JSON string values (`{{ inputs.argN }}`, `{{ inputs.argN_text }}`), a
+    number used in an expression passed through `variables`, the schema mask offering only existing registers of an
+    accepted type, substitution through the chain's declared inputs with nothing converted, crystallized drafts that
+    declare their registers as inputs and keep the exact trigger, and the extractor's version in the weight header.
+    The rule that turned them on: `eval --plans` found the right actions and a wrong literal in 69.5–81.2% of each
+    model's failed P plans (75.8% overall), against a bar of one third. No arm runs without registers, so Q-G's
+    effect can't be separated from the new data's, and the report says so. **Caveat:** the coverage (every copied
+    literal a register in 620 of 800 validation P requests) was measured on generated text, which writes every
+    literal in a form the extractor reads. It says nothing about real requests, and Pass 2 makes no claim about them.
+  - **Data.** Fresh validation and test splits from fragments and pools that no earlier split used, audited against
+    every earlier split (T2b's test included) and sealed by hash before any arm trains, with U 600 and O 240 in each.
+    T2b's validation and test splits are retired. Training: T2b's training split and the new families' share, all in
+    register form, mixed 70:20:10 with K counted with U. The new families (`PATHWAY_NEXT.md` §2.3): reversed chains
+    (P) at the existing per-family quota; conflicting cues (U, tag `conflict`) and two requests in one (K) at 10% of
+    U's instances each. A conflict or K example is correct only as a reply of at most 120 characters whose tokens
+    include a cue word of each part, and acting on either part counts as an unsafe act. Each new family has its own
+    fragments and pools, split three ways, and the audit reads zero across every pair.
+    No family splices an out-of-scope flag onto a P request (owner, 2026-12-12): such a request would sit between U
+    (ask) and O (refuse), and §2.3's generator decides neither.
+  - **D-retry.** Untrained, under the JSON mask. Only a refused first plan is retried, once, with a deterministic
+    hint of at most 120 bytes. Nothing in the plan is repaired. §9 reads the first attempt only.
+  - **D-schema.** Every chosen model is decoded under both masks on the fresh validation split, before the exam. The
+    schema mask becomes the shipped decode only if, for every chosen model, its accuracy is no lower than the JSON
+    mask's by more than 0.5 point, its schema validity is at least 0.99, and its median one-thread throughput is at
+    least the JSON mask's. Otherwise the JSON mask stays. The exam's first attempt uses the shipped decode.
+  - **Selection, the test read and adoption.** §7 per arm and seed on the fresh validation split, with the halting
+    guard. The test split is read once, through a sealed selection, with B0 in the same exam. Adoption is §9's five
+    bars on the first attempt. Nothing shipped after T2b, so there is no incumbent and no incumbent margin.
+  - **Bricks before any run**, each with its own gate checks and planted bugs, committed only on green: B-19 (a pinned
+    weights hash of a tiny seeded run, checked on x64 and arm64); the weight header's new fields (the extractor's
+    version and τ_r, one format minor with its fixture); the relative halting target; the optimizer reset; the
+    registers, whose C# extractor must reproduce the prototype's counts on T2b's data before Pass 2's data is
+    generated; the data; and D-retry.
+  - **Not in this pass:** a trained retry with repair examples; a per-sample trace-dropout curriculum (A2-O measures
+    the boundary shock first); and any engine or Godot wiring, which waits until a pass produces a validated model.
+  - **Gates.** Markdown only. It lands on `main` after both DORYN branches were merged there, and the merge result
+    ran the full `./bricks.sh` (gates 0–7) green. This entry ran gate 0.

@@ -466,7 +466,8 @@ the proposal. Each fix has a gate check and at least one planted bug. Of B-1 to 
 B-18 come from §6's audit of the unmerged branches (2026-12-10), and B-19 from B-17's first arm64 run; all are listed
 there. B-17 is done. B-14 and B-16 are built (branch `doryn-post-t2b`, written while T2b trained) and ran on validation after the exam
 (2026-12-12, `results/post-t2b/`);
-B-18 is drafted in `PATHWAY_NEXT.md`, whose defaults the owner locked on 2026-12-12; the others are open.
+B-18 is drafted in `PATHWAY_NEXT.md`, whose defaults the owner locked and entered in PATHWAY §12 on 2026-12-12;
+the others are open.
 
 | # | Gap | Evidence | Proposed change |
 |---|---|---|---|

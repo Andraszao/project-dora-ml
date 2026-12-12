@@ -236,5 +236,5 @@ tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
   stage boundaries, compound and conflicting phrasing families, one retry with the validator's hint, the schema mask
   as a decode arm, a relative halting target, and argument registers, read on a fresh test split. Thought rescaling
   is not trained: T2b's thought norm reads "in scale". Over the nine chosen models, 75.8% of failed P plans had the
-  right actions and a wrong literal (`results/post-t2b/plans/`). The owner locked the draft's defaults on 2026-12-12;
-  they bind once they are committed to PATHWAY §12 as a dated entry.
+  right actions and a wrong literal (`results/post-t2b/plans/`). The owner locked the draft's defaults on 2026-12-12,
+  and they were entered in PATHWAY §12 the same day: they bind the next pass, which hasn't run.

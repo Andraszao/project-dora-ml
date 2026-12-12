@@ -360,6 +360,6 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   validation it lifts T2b's models' schema validity to 0.992–1 and leaves their accuracy as it was (2026-12-12).
   B-18 is drafted in `doryn/PATHWAY_NEXT.md`, revised on 2026-12-12 with T2b's results, these measurements and a
   recommended default for each open decision. `eval --plans` found the right actions with a wrong literal in 75.8% of
-  failed P plans, so argument registers are in. The owner locked the defaults on 2026-12-12; they bind once they are
-  committed to PATHWAY §12 as a dated entry.
+  failed P plans, so argument registers are in. The owner locked the defaults on 2026-12-12, and they were entered in
+  PATHWAY §12 the same day, so they bind the next pass (Pass 2). Its first brick is B-19.
   The others are open.
