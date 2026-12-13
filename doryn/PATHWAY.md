@@ -715,3 +715,61 @@ Entries are dated, say what changed and why, and say whether any score had been 
     the boundary shock first); and any engine or Godot wiring, which waits until a pass produces a validated model.
   - **Gates.** Markdown only. It lands on `main` after both DORYN branches were merged there, and the merge result
     ran the full `./bricks.sh` (gates 0–7) green. This entry ran gate 0.
+- **2026-12-13, Pass 2: a post-selection thought readout, and A2-1, a non-shipping comparator for Q-B.** Written
+  after §7's items 1–5 of `PATHWAY_NEXT.md` were built (B-19, weight format 1.1, the relative halting target, A2-O,
+  argument registers) and merged into `main`, and before any Pass 2 run existed. Nothing of Pass 2 has been trained
+  or scored. The owner locked this entry on 2026-12-13, from the draft in `PATHWAY_NEXT.md` §11. It adds one readout
+  and one arm to the entry of 2026-12-12, and changes that entry only where a point below says so.
+  - **Why.** B-14's probe of T2b's A2 (`PATHWAY_NEXT.md` §0.2) read the iteration ablation "not used" (six
+    iterations against one: +8, +2 and −2 examples), and patching couldn't run: no seed had 20 eligible examples.
+    T2b had no arm that trains A2's curriculum without its iterations, so its Q-B (A2 − A1, A2 − A0) can't say
+    whether A2's gain over A1 came from the thought's depth or from the curriculum. Every arm, A0 included, has the
+    same `core.adapter` (a [d, 2d] matrix over [h_{t−1}; e]), and A0 runs it once. So A2-1 has A0's parameters: A2-1
+    against A2 isolates the iterations, and A2-1 against A0 isolates the curriculum.
+  - **The readout (Q-I, reported only).** After the exam has reported, on Pass 2's validation split only, for each
+    chosen A2 and A2-O checkpoint (§7's choice per seed, six models). A checkpoint chosen at stage s trained at
+    max(1, 2s) core iterations (1, 2, 4 and 6 at stages 0 to 3), and the report names its stage.
+    - (a) The iteration ablation of the entry of 2026-12-10: exactly k core iterations at `<|bot|>` for k = 1 to
+      max(1, 2s), and once as shipped, with its change classes, its lens and state distances and its AUCs. The
+      readings compare k = 2s against k = 1 and scale with the split: "depth beyond one iteration is used" if
+      correct at k = 2s exceeds correct at k = 1 by at least 2 points of the validation examples on every seed;
+      "not used" if the two are within 1 point on every seed; otherwise "unresolved". At s = 0 only k = 1 runs,
+      and the comparison is reported as not applicable.
+    - (b) Cross-request state patching, as that entry fixes it, at the last of 2s iterations for s = 1, 2 and 3
+      (6 at s = 3): 500 pairs and 500 controls per seed from SplitMix64 (seed 2026), the same readings. If fewer
+      than 20 validation P examples are eligible, (b) is reported as not run, with the count, as it was for T2b. At
+      s = 0, (b) is reported as not run: the one iteration carries in h₀ = e, the prelude's own output, so no
+      thought state precedes it.
+    - It decides nothing. It is reported in the same results document as §9's metrics, beside them, and it can't
+      change a selection, the exam or adoption: it starts only once `exam/report.json` exists, as B-14's probe did.
+  - **A2-1 (Q-B, the thought's depth).** A2's recipe in every point but one: the core runs exactly one iteration at
+    `<|bot|>` at every stage, in training and in decoding (`MinThoughtSteps` = `MaxThoughtSteps` = 1). So it keeps
+    A2's stage-wise line dropping (`TrainingSequence.DropLines`: whole trace lines by stage, the same for every
+    example at a step, 40/20/20/20% of the steps), its trace-first mode in stages 0–2, plan mode in stage 3, and the
+    same adapter. Seeds 2026, 2027 and 2028, N = 2,600 steps at batch 32, on Pass 2's data in register form, with the
+    relative halting target as every arm has it.
+    - **Selection.** §7 per seed on the fresh validation split, as every arm. The halting guard doesn't apply: one
+      iteration can't stop early.
+    - **The exam.** The three chosen A2-1 checkpoints are decoded in the same sealed exam, so that Q-B reads on
+      test.
+    - **Never ships.** A2-1 is excluded from adoption: it is not ranked for §9, can't be the winner and is not
+      exported as best-not-adopted. §9's bars and their reading are unchanged for A0, A2 and A2-O.
+    - **Q-B is asked again, in this comparison only.** The entry of 2026-12-12 said Q-B is answered and not asked
+      again. That stays true of A2 − A1, which is not re-measured. Pass 2 adds A2 − A2-1 in test accuracy per seed,
+      read by Q-B's rule: "the thought's depth helped" only if all three differences are positive and their mean
+      exceeds 0.02; "hurt" by the mirror rule; otherwise "unresolved". A2-1 − A0 (the curriculum at one iteration)
+      is reported beside it with its interval over seeds and decides nothing.
+  - **Budget.** A2-1 runs one iteration where A2 runs 2, 4 and 6 in stages 1–3, so a run takes at most A2's 6.7–8.2
+    hours (T2b's step times), and its three seeds at most 20.1–24.6 hours. With A0 (16.2–21.9), A2 (20.1–24.6) and
+    A2-O (20.1–24.6), Pass 2's twelve runs take at most about 77–96 hours. A run that exceeds 10 hours is still
+    reported, not cut. The exam decodes four arms instead of three, so it takes about a third longer.
+  - **Bricks before any Pass 2 run,** besides the data and D-retry, each with its own gate checks and planted bugs,
+    committed only on green:
+    - **A2-1:** the arm in the trainer, `train` and `eval` (`--arm A2-1`), its sequences and decoding requests (one
+      iteration at every stage), five seeded steps pinned beside the other arms', and the matrix tooling's handling
+      of a non-shipping arm (selected and examined, never ranked for adoption or exported).
+    - **The readout:** `probe-a2` generalized from T2b's run directory and fixed export steps to Pass 2's chosen
+      checkpoints, for A2 and A2-O, with (a)'s readings scaled to the split and the stage rules above. It keeps
+      B-14's refusals: validation only, and nothing before the exam's report exists.
+  - **Gates.** Markdown only. It lands after §7's items 1–5 were merged into `main` (55492f7), whose branch CI run
+    passed every job, gate 7 included. This entry ran gate 0 and `./bricks.sh --docs`.

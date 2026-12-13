@@ -586,7 +586,13 @@ hashes are untouched. Nothing here is built.
    - **Drawing the trace changes nothing the model decides.** Tracing is a request option and a pure observer, so
      the host can show it or not without changing a decode.
 
-## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (not locked)
+## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (locked on 2026-12-13)
+
+**Locked.** The owner locked this draft on 2026-12-13 as `PATHWAY.md` §12's entry of that date, which binds; the
+text below is the draft as reviewed. The locked entry differs in three points: it was written after items 1–5
+(registers included) were built and merged; a checkpoint chosen at stage s trained at max(1, 2s) iterations, so
+at s = 0 the ablation runs only k = 1 and its comparison is reported as not applicable; and at s = 0 patching is
+reported as not run, since the one iteration carries in h₀ = e, the prelude's own output, not a thought state.
 
 Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
 being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter
