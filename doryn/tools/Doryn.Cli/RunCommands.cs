@@ -19,16 +19,25 @@ public static class RunCommands
     /// same command again; a checkpoint of other settings is refused. The raw and averaged weights are exported as Q8_0
     /// <c>.dwt</c> files every N/10 steps, where the F32 validation loss is measured on a fixed sample; the state is saved
     /// every <c>--save-every</c> steps. <c>--minutes</c> and <c>--for</c> stop this invocation early (training time, steps).
+    /// <c>--relative-convergence TAU</c> gives the model format 1.1's τ_r in place of τ_δ (which becomes 0): its thought
+    /// stops at r_t ≤ TAU, and the halting head trains toward the same rule (PATHWAY §12's entry of 2026-12-12: 0.02).
+    /// It is part of the model's config, so a run directory resumes only with the same value.
     /// </summary>
     public static int Train(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "exports",
-                    "save-every", "for");
+                    "save-every", "for", "relative-convergence");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2"));
         if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
+        float? tau = null;
+        if (args.Has("relative-convergence"))
+        {
+            tau = args.Float("relative-convergence", 0f, 0f, 1f);
+            if (!(tau > 0f && tau < 1f)) throw new UsageException("--relative-convergence must be above 0 and below 1");
+        }
         var (_, data, manifest) = TrainingCommands.PinnedData(dir);
         var options = new TrainerOptions
         {
@@ -39,6 +48,7 @@ public static class RunCommands
             Manifest = DataManifest.ShortHash(manifest),
         };
         var config = ModelConfig.Preset(args.Option("config", "small"));
+        if (tau is { } r) config = config with { ConvergenceEpsilon = 0f, RelativeConvergence = r };
         TrainingRun run;
         try { run = TrainingRun.Open(outDir, config, options, data.Train); }
         catch (InvalidDataException e) { throw new DataException(e.Message); }

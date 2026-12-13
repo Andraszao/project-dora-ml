@@ -8,7 +8,8 @@ namespace Doryn.Tests;
 /// <summary>
 /// T3 (PATHWAY §2): the training forward pass equals the engine's bits; every operation's gradient and the whole
 /// model's match finite differences in double; per-sample gradients summed in sample order give one result on 1, 2
-/// and 4 threads; the halting head's gradient stops at h.
+/// and 4 threads; the halting head's gradient stops at h. Pass 2 (PATHWAY_NEXT §7, item 3): the halting target is the
+/// model's own convergence rule, r_t ≤ τ_r with format 1.1's τ_r, and the engine stops where it first reads 1.
 /// </summary>
 [Trait(Bricks.Trait, Bricks.Training)]
 public class GradientTests
@@ -223,18 +224,103 @@ public class GradientTests
         for (int i = 0; i < vd.Length; i++) Close(Fd(x => Loss(qd, kd, x), vd, i), dv[i], $"dv[{i}]");
     }
 
-    // ---- the whole model against finite differences in double -------------------------------------------------------
+    // ---- the halting target ----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// δ_t and r_t at each iteration of s's thought (index t − 1): the engine's own states (B-14's recorder) under a
+    /// fixed iteration count, with δ and the norm recomputed by the scalar lane-order emulation, not by the code under test.
+    /// </summary>
+    private static (float[] Delta, float[] Ratio) Thought(TrainableModel model, TrainingSequence s)
+    {
+        var engine = new RecurrentModel(model.ToWeights(WeightDType.F32, "test", trained: false));
+        var probe = new LatentStateRecorder();
+        using var session = engine.StartSession(s.Length, probe: probe);
+        var policy = HaltingPolicy.Fixed(s.ThoughtSteps);
+        for (int p = 0; p <= s.ThoughtPosition; p++) session.Step(s.Tokens[p], thought: p == s.ThoughtPosition, policy);
+        Assert.Equal(s.ThoughtSteps, probe.States.Count);
+        var (deltas, r) = (new float[s.ThoughtSteps], new float[s.ThoughtSteps]);
+        for (int t = 1; t <= r.Length; t++)
+        {
+            float[] h = probe.States[t - 1], previous = t == 1 ? probe.Prelude! : probe.States[t - 2];
+            var d = h.Zip(previous, (x, y) => x - y).ToArray();
+            float delta = MathF.Sqrt(Reference.LaneDot(d, d)), norm = MathF.Sqrt(Reference.LaneDot(h, h));
+            Assert.True(delta > 0 && norm > 0);
+            (deltas[t - 1], r[t - 1]) = (delta, delta / norm);
+        }
+        return (deltas, r);
+    }
+
+    private static TrainableModel WithConfig(TrainableModel model, ModelConfig config) => new(new ParameterLayout(config), model.Parameters);
+
+    private static ModelConfig Tau(float tau) => TinyF32 with { ConvergenceEpsilon = 0f, RelativeConvergence = tau };
 
     [Fact]
-    public void TheWholeModelsGradientMatchesFiniteDifferencesInDouble()
+    public void TheHaltingTargetIsTheModelsOwnConvergenceRule()
+    {
+        const int Steps = 6;
+        var s = Sequence(steps: Steps);
+        var plain = TrainableModel.Synthetic(TinyF32, 13);
+        var (deltas, r) = Thought(plain, s);
+        (float[] Targets, SampleLoss Loss) Run(ModelConfig config)
+        {
+            var mg = new ModelGradient(WithConfig(plain, config), 0.1f);
+            var loss = mg.Run(s, Span<float>.Empty);
+            return (mg.LastTarget.ToArray(), loss);
+        }
+
+        // τ_r: y_t = 1 exactly where r_t ≤ τ_r, at and one ulp below measured r_t. Whatever the order of the r_t, the
+        // sweep gives some iterations both targets.
+        var under = r.Where(x => x < 1f).Distinct().Order().ToArray();
+        Assert.True(under.Length >= 3, string.Join(" ", r));
+        float middle = under[under.Length / 2];
+        var mixed = 0;
+        foreach (float tau in new[] { middle, MathF.BitDecrement(middle), under[0], MathF.BitDecrement(under[0]), under[^1] })
+        {
+            var (targets, loss) = Run(Tau(tau));
+            Assert.Equal(r.Select(x => x <= tau ? 1f : 0f), targets);
+            Assert.Equal((Steps, targets.Count(y => y == 1f)), (loss.HaltTargets, loss.HaltPositives));
+            if (targets.Contains(0f) && targets.Contains(1f)) mixed++;
+
+            // The engine stops at the first iteration whose target is 1, by the same rule: PATHWAY §12's "same r_t and τ_r".
+            var engine = new RecurrentModel(WithConfig(plain, Tau(tau)).ToWeights(WeightDType.F32, "test", trained: false));
+            using var session = engine.StartSession(s.Length);
+            var policy = new HaltingPolicy(Steps, 1, float.PositiveInfinity, 0f, tau).Validated();
+            for (int p = 0; p <= s.ThoughtPosition; p++) session.Step(s.Tokens[p], thought: p == s.ThoughtPosition, policy);
+            int first = Array.IndexOf(targets, 1f) + 1;
+            Assert.Equal(first == 0 ? (Steps, HaltReason.MaxSteps) : (first, HaltReason.Converged),
+                         (session.LastThought.Steps, session.LastThought.Reason));
+        }
+        Assert.True(mixed >= 3, $"{mixed} of the τ_r values gave both targets");
+
+        // τ_r = 0: T2b's target, y_t = 1 where δ_t ≤ τ_δ, unchanged (B-19's pins hold it bit for bit), at a measured δ_t.
+        float eps = deltas.Order().ElementAt(Steps / 2);
+        Assert.Equal(deltas.Select(x => x <= eps ? 1f : 0f), Run(TinyF32 with { ConvergenceEpsilon = eps }).Targets);
+        Assert.Equal(new float[Steps], Run(TinyF32 with { ConvergenceEpsilon = 0f }).Targets);
+    }
+
+    // ---- the whole model against finite differences in double -------------------------------------------------------
+
+    /// <summary>With T2b's target (all 0 on these weights) and with a τ_r that gives both targets.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheWholeModelsGradientMatchesFiniteDifferencesInDouble(bool relative)
     {
         var model = TrainableModel.Synthetic(TinyF32, 21);
         var s = Sequence(steps: 3);
+        if (relative)
+        {
+            var r = Thought(model, s).Ratio.Where(x => x < 1f).Order().ToArray();
+            Assert.NotEmpty(r);
+            model = WithConfig(model, Tau(r[0]));
+        }
         var mg = new ModelGradient(model, 0.1f);
         var grad = new float[model.Layout.Count];
         var loss = mg.Run(s, grad);
-        var deltas = mg.LastDelta.ToArray();
-        var reference = new TrainingLossD(model.Layout, s, deltas);
+        var targets = mg.LastTarget.ToArray();
+        Assert.Equal(relative, targets.Contains(1f));
+        Assert.Contains(0f, targets);
+        var reference = new TrainingLossD(model.Layout, s, targets);
         var theta = D(model.Parameters);
         Assert.Equal(loss.TokenLoss, reference.TokenLoss(theta), 4);
         Assert.Equal(loss.HaltLoss, reference.HaltLoss(theta), 4);
@@ -308,9 +394,10 @@ public class GradientTests
 
 /// <summary>
 /// The training loss in double, from flat parameters in layout order, written for clarity: position by position like
-/// the engine, Math.* functions, no SIMD, no tape. The halting targets are the F32 run's (they are piecewise constant).
+/// the engine, Math.* functions, no SIMD, no tape. The halting targets are the F32 run's (they are piecewise constant,
+/// constants of the loss); <c>TheHaltingTargetIsTheModelsOwnConvergenceRule</c> checks how that run sets them.
 /// </summary>
-internal sealed class TrainingLossD(ParameterLayout layout, TrainingSequence s, float[] f32Deltas)
+internal sealed class TrainingLossD(ParameterLayout layout, TrainingSequence s, float[] f32Targets)
 {
     private readonly ModelConfig _c = layout.Config;
 
@@ -410,7 +497,7 @@ internal sealed class TrainingLossD(ParameterLayout layout, TrainingSequence s, 
         double total = 0;
         for (int t = 0; t < z.Length; t++)
         {
-            double y = f32Deltas[t] <= _c.ConvergenceEpsilon ? 1 : 0;
+            double y = f32Targets[t];
             total += Math.Max(z[t], 0) + Math.Log(1 + Math.Exp(-Math.Abs(z[t]))) - y * z[t];
         }
         return total / z.Length;

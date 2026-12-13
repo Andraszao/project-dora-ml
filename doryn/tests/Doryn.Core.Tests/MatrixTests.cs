@@ -167,6 +167,17 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         var deltas = fixedSteps.SelectMany(r => r.Trace!).Where(t => t.Step == 2).Select(t => t.Delta).Order().ToList();
         Assert.Equal(deltas[1], report["by_iteration"]![1]!["delta"]!["p50"]!.GetValue<float>());
         Assert.Equal(deltas[^1], report["by_iteration"]![1]!["delta"]!["max"]!.GetValue<float>());
+        foreach (var i in report["by_iteration"]!.AsArray())
+            Assert.Equal(fixedSteps.SelectMany(r => r.Trace!).Count(t => t.Step == i!["iteration"]!.GetValue<int>() && t.Delta <= eager.Config.ConvergenceEpsilon),
+                         i!["converged"]!.GetValue<int>());
+
+        // A τ_r model's trace records δ but not ‖h_t‖₂, so its count is null, not the count of δ ≤ τ_δ = 0.
+        var tau = eager.Config with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.5f };
+        Assert.All(ThoughtStats.Report(fixedSteps, tau)["by_iteration"]!.AsArray(), i =>
+        {
+            Assert.True(i!.AsObject().ContainsKey("converged"));
+            Assert.Null(i["converged"]);
+        });
         Assert.Null(ThoughtStats.Report(halted.Select(r => r with { Trace = null }).ToList(), eager.Config)["by_iteration"]);
     }
 
@@ -296,6 +307,58 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         finally
         {
             Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// <c>train --relative-convergence</c> gives the run's model format 1.1's τ_r (PATHWAY_NEXT §7, item 3). τ_r is
+    /// part of the config, so a run directory resumes only under the same value. A finished run's checkpoint lets the
+    /// command open the run without training a step.
+    /// </summary>
+    [Fact]
+    public void TrainTakesTauFromTheCommandLineAndResumesOnlyUnderIt()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "doryn-tau-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            (int Code, string Out, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, o.ToString(), e.ToString());
+            }
+            var config = ModelConfig.Tiny with { WeightType = WeightDType.F32, ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
+            var options = new TrainerOptions { Arm = Arm.A0, Seed = 2026, Steps = 1, Threads = 1, Manifest = DataManifest.ShortHash(f.CommittedManifest) };
+            var shortExamples = Enum.GetValues<Category>().SelectMany(c => f.Data.Train
+                .Where(e => e.Category == c && TrainingPlan.Sequence(Arm.A0, 0, e).Length <= 200).Take(4)).ToList();
+            var trainer = new Trainer(config, options, shortExamples);
+            trainer.TrainStep();
+            TrainingCheckpoint.Write(trainer, Path.Combine(dir, TrainingRun.CheckpointFile));
+
+            string[] train = ["train", "--arm", "A0", "--steps", "1", "--out", dir, "--config", "tiny", "--threads", "1", "--dir", DatasetFixture.Directory];
+            var (code, output, err) = Run([.. train, "--relative-convergence", "0.02"]);
+            Assert.True(code == 0, err);
+            var summary = JsonNode.Parse(output[output.IndexOf('{')..])!;
+            Assert.Equal((0.02f, true), (summary["relative_convergence"]!.GetValue<float>(), summary["finished"]!.GetValue<bool>()));
+
+            foreach (var other in new[] { train, [.. train, "--relative-convergence", "0.03"] })
+            {
+                (code, _, err) = Run(other);
+                Assert.Equal(1, code);
+                Assert.Contains("another model config", err);
+            }
+            foreach (string bad in new[] { "0", "1", "1.5", "-0.02", "NaN", "abc" })
+            {
+                (code, _, err) = Run([.. train, "--relative-convergence", bad]);
+                Assert.Equal(2, code);
+                Assert.Contains("--relative-convergence", err);
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
         }
     }
 

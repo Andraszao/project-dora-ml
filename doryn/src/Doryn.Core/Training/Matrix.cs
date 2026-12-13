@@ -215,7 +215,11 @@ public static class Adoption
 /// </summary>
 public static class ThoughtStats
 {
-    /// <param name="config">The decoding model's config: its τ_p and τ_δ, which the requests didn't override.</param>
+    /// <param name="config">
+    /// The decoding model's config: its τ_p and τ_δ, which the requests didn't override. Each iteration's
+    /// <c>converged</c> counts the steps with δ ≤ τ_δ; for a model with τ_r above 0 it is null, because a trace step
+    /// records δ but not ‖h_t‖₂, so r_t can't be measured from it (the reasons still count every stop).
+    /// </param>
     public static JsonObject Report(IReadOnlyList<GenerationResult> results, ModelConfig config)
     {
         var thoughts = results.SelectMany(r => r.Thoughts.Where(t => t.IsThought)).ToList();
@@ -240,7 +244,7 @@ public static class ThoughtStats
                     ["iteration"] = g.Key,
                     ["n"] = delta.Count,
                     ["delta"] = Quantiles(delta),
-                    ["converged"] = g.Count(s => s.Delta <= config.ConvergenceEpsilon),
+                    ["converged"] = config.RelativeConvergence > 0 ? null : g.Count(s => s.Delta <= config.ConvergenceEpsilon),
                     ["p_halt"] = Quantiles(halt),
                     ["p_halt_at_least_threshold"] = g.Count(s => s.PHalt >= config.HaltThreshold),
                 };

@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 202 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 211 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as five shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -366,4 +366,5 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   PATHWAY §12 the same day, so they bind the next pass (Pass 2). Its first brick, B-19, is done. Its second, weight
   format 1.1 (2026-12-13), records the request view (only view 0, the raw request, runs) and τ_r at header bytes 192
   and 196, and the engine stops at r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r. A model with neither is still written as
-  1.0, byte for byte, and the trainer refuses τ_r until its target (item 3) is built. The others are open.
+  1.0, byte for byte. Its third, the relative halting target (2026-12-13), trains the head toward that same
+  r_t ≤ τ_r (`doryn train --relative-convergence 0.02`; checkpoint version 2 records τ_r). The others are open.

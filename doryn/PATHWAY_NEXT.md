@@ -418,10 +418,14 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    Only view 0, the raw request, is implemented, so the 1.1 fixture holds view 0 and τ_r 0.02, and gate 3 pins the
    two offsets directly (SPEC §3.5, rule 3's exception); item 5 adds a second 1.1 fixture with view 1. The writer
    writes 1.0 for a model with neither field, byte for byte as before. The engine's stop at r_t ≤ τ_r was built here
-   too, so that no τ_r file is decoded by a rule it doesn't name (SPEC §2), and the trainer refuses τ_r above 0
-   until item 3 is built.
+   too, so that no τ_r file is decoded by a rule it doesn't name (SPEC §2), and the trainer refused τ_r above 0
+   until item 3 was built.
 3. **The relative halting target:** the target, finite differences unchanged. (The engine's convergence stop was
-   built with item 2.)
+   built with item 2.) Built on 2026-12-13: the training forward pass sets y_t = 1 where `Convergence.Reached` holds
+   at its own h_t, the code that stops the engine, and gate 6 checks it against r_t recomputed from the engine's
+   states; a model without τ_r keeps T2b's target, bit for bit (B-19's pins). The finite-difference check now runs
+   with targets of both values too. `doryn train --relative-convergence 0.02` gives a run Pass 2's τ_r, and checkpoint
+   version 2 records it, so a run resumes only under the same value.
 4. **The optimizer reset:** a reset equals a fresh optimizer on the same weights, bit for bit, and a run interrupted
    across a stage boundary resumes to the same bytes.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's

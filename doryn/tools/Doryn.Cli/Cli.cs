@@ -34,7 +34,9 @@ public static class Cli
           baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
           train --arm A0|A1|A2 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
-                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
+                [--relative-convergence TAU]
+                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps;
+                                         --relative-convergence: format 1.1's τ_r in place of τ_δ, the stop and the head's target
           eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped]
                                          decode through the generator, scored by PATHWAY section 8, with the thought report;

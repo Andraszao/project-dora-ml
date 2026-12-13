@@ -436,7 +436,7 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/ModelGradient.cs|tape.K.AsSpan(0, _kvw).CopyTo(_keys[layer].AsSpan(b * _kvw, _kvw));|tape.K.AsSpan(0, 0).CopyTo(_keys[layer].AsSpan(b * _kvw, 0));'
   '6|src/Doryn.Core/Training/ModelGradient.cs|Lanes.Add(dh, dE.Slice(b * d, d));|Lanes.Add(dh[..0], dE.Slice(b * d, 0));'
   '6|src/Doryn.Core/Training/ModelGradient.cs|for (int j = 0; j < g.Length; j++) g[j] *= invScored;|for (int j = 0; j < g.Length; j++) g[j] *= 1f;'
-  '6|src/Doryn.Core/Training/ModelGradient.cs|(_delta[t - 1] <= c.ConvergenceEpsilon ? 1f : 0f)|(_delta[t - 1] > c.ConvergenceEpsilon ? 1f : 0f)'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|(_pHalt[t - 1] - _target[t - 1]) * haltScale|(_pHalt[t - 1] - (1f - _target[t - 1])) * haltScale'
   '6|src/Doryn.Core/Training/GradientBatch.cs|for (int k = 0; k < count; k++) Lanes.Add(_buffers[k], gradient);|for (int k = count - 1; k >= 0; k--) Lanes.Add(_buffers[k], gradient);'
   '6|src/Doryn.Core/Training/TrainingPlan.cs|(FinalLearningRate - (double)PeakLearningRate) * f);|(FinalLearningRate - (double)PeakLearningRate) * (1 - f));'
   '6|src/Doryn.Core/Training/TrainingPlan.cs|step < steps * 4 / 10 ? 0|step < steps * 5 / 10 ? 0'
@@ -518,7 +518,16 @@ MUTATIONS=(
   '3|src/Doryn.Core/Weights/WeightFileWriter.cs|(OffRelativeConvergence, c.RelativeConvergence),|(OffRelativeConvergence + 4, c.RelativeConvergence),'
   '5|tools/Doryn.Cli/ModelCommands.cs|["format"] = $"{WeightFileFormat.Major}.{file.FormatMinor}",|["format"] = $"{WeightFileFormat.Major}.{WeightFileFormat.Minor}",'
   '5|tools/Doryn.Cli/ModelCommands.cs|["relative_convergence"] = c.RelativeConvergence,|["relative_convergence"] = c.ConvergenceEpsilon,'
-  '6|src/Doryn.Core/Training/Trainer.cs|if (model.Config.RelativeConvergence != 0)|if (model.Config.RelativeConvergence > 1)'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|c.RelativeConvergence > 0f ? Convergence.Reached|c.RelativeConvergence > 1f ? Convergence.Reached'
+  '6|src/Doryn.Core/Training/ModelGradient.cs|bool y = _target[t - 1] != 0f;|bool y = _target[t - 1] == 0f;'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|WeightFileFormat.MinorFor(c) == 0 ? 1u : 2u;|WeightFileFormat.MinorFor(c) == 0 ? 1u : 1u;'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|w.Write(c.RelativeConvergence);|w.Write(0.02f);'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|if (VersionFor(config) != version)|if (VersionFor(config) > version)'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|if (version is < 1 or > Version)|if (version is > Version)'
+  '6|src/Doryn.Core/Training/Matrix.cs|config.RelativeConvergence > 0 ? null|config.RelativeConvergence > 1 ? null'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|["relative_convergence"] = Trainer.Model.Config.RelativeConvergence,|["relative_convergence"] = Trainer.Model.Config.ConvergenceEpsilon,'
+  '6|tools/Doryn.Cli/RunCommands.cs|config = config with { ConvergenceEpsilon = 0f, RelativeConvergence = r };|config = config with { ConvergenceEpsilon = 0f };'
+  '6|tools/Doryn.Cli/RunCommands.cs|if (!(tau > 0f && tau < 1f))|if (!(tau >= 0f && tau < 1f))'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's

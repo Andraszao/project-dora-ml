@@ -188,6 +188,7 @@ public sealed class TrainingRun
             ["threads"] = o.Threads,
             ["batch"] = o.BatchSize,
             ["data_manifest"] = o.Manifest,
+            ["relative_convergence"] = Trainer.Model.Config.RelativeConvergence,
             ["parameters"] = Trainer.Model.Layout.Count,
             ["weights_sha256"] = Trainer.Hash(Trainer.Model.Parameters),
             ["steps_logged"] = _steps.Count,

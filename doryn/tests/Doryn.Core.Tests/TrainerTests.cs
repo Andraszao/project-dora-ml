@@ -174,14 +174,59 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Throws<InvalidOperationException>(() => whole.TrainStep());
     }
 
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 3): a model with format 1.1's τ_r trains toward its own rule, and its checkpoint
+    /// carries τ_r, so a resumed run is the same run. Without τ_r the checkpoint keeps version 1's bytes.
+    /// </summary>
     [Fact]
-    public void ATauModelWaitsForTheRelativeTarget()
+    public void ATauModelTrainsTowardItsRuleAndItsCheckpointCarriesTau()
     {
-        // τ_r is format 1.1's (PATHWAY §12, Pass 2); its training target is PATHWAY_NEXT §7's item 3, not built yet.
-        var tau = Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
-        var e = Assert.Throws<ArgumentException>(() => new Trainer(tau, Options(steps: 1), Short(1)));
-        Assert.Contains("relative halting target", e.Message);
-        Assert.NotNull(new Trainer(Tiny with { ConvergenceEpsilon = 0f }, Options(steps: 1), Short(1)));
+        var train = Short(4);
+        // τ_r = 0.5 sits above later iterations' r_t on the synthetic weights, so some targets are 1; δ ≤ τ_δ = 0 never holds.
+        var tau = Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.5f };
+        var off = Tiny with { ConvergenceEpsilon = 0f };
+        (Trainer Trainer, int Positives) Run(ModelConfig config, int steps = 5)
+        {
+            var t = new Trainer(config, Options(arm: Arm.A2, steps: 5), train);
+            int positives = 0;
+            for (int k = 0; k < steps; k++) positives += t.TrainStep().Loss.HaltPositives;
+            return (t, positives);
+        }
+        var (withTau, positives) = Run(tau);
+        var (without, none) = Run(off);
+        Assert.True(positives > 0);
+        Assert.Equal(0, none);
+        // The targets reach only the halting head (gate 6's detachment test), and they change it.
+        Assert.NotEqual(Trainer.Hash(without.Model.Parameters), Trainer.Hash(withTau.Model.Parameters));
+
+        // Version 2 with τ_r, version 1 without it; a τ_r run resumes to the same bytes and the same config.
+        var first = Run(tau, steps: 2).Trainer;
+        var bytes = TrainingCheckpoint.Serialize(first);
+        Assert.Equal((2u, 1u), (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(TrainingCheckpoint.Serialize(Run(off, 2).Trainer), 8)));
+        Assert.Equal((2u, 1u, 1u), (TrainingCheckpoint.VersionFor(tau), TrainingCheckpoint.VersionFor(off), TrainingCheckpoint.VersionFor(Tiny)));
+        var resumed = TrainingCheckpoint.Deserialize(bytes, train, threads: 2);
+        Assert.Equal(tau, resumed.Model.Config);
+        while (!resumed.Finished) resumed.TrainStep();
+        Assert.Equal(TrainingCheckpoint.Serialize(withTau), TrainingCheckpoint.Serialize(resumed));
+
+        // τ_r and the request view follow the config's four floats: 8 + 4 + 1 + 8 + 8 + 4 + 4 + 4 + (1 + 16) + 13·4 + 4·4.
+        const int At = 126;
+        Assert.Equal((0.5f, 0u), (BitConverter.ToSingle(bytes, At), BitConverter.ToUInt32(bytes, At + 4)));
+        byte[] Patched(int offset, byte[] value)
+        {
+            var b = (byte[])bytes.Clone();
+            value.CopyTo(b, offset);
+            BitConverter.GetBytes(Crc32C.Compute(b.AsSpan(0, b.Length - 4))).CopyTo(b, b.Length - 4);
+            return b;
+        }
+        string Refused(byte[] b) => Assert.Throws<InvalidDataException>(() => TrainingCheckpoint.Deserialize(b, train, 1)).Message;
+        Assert.Equal("checkpoint version 3; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(3u))));
+        Assert.Equal("checkpoint version 0; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(0u))));
+        Assert.Contains("version 1 holds", Refused(Patched(At, BitConverter.GetBytes(0f))));
+        Assert.Contains("relative_convergence", Refused(Patched(At, BitConverter.GetBytes(1f))));
+        Assert.Contains("request_view 1 ", Refused(Patched(At + 4, BitConverter.GetBytes(1u))));
+        Assert.Contains("request_view 4294967295 ", Refused(Patched(At + 4, BitConverter.GetBytes(uint.MaxValue))));
+        Assert.Equal(0.25f, TrainingCheckpoint.Deserialize(Patched(At, BitConverter.GetBytes(0.25f)), train, 1).Model.Config.RelativeConvergence);
     }
 
     [Fact]
