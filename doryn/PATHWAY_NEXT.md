@@ -450,3 +450,115 @@ The owner finalized the drafted entry on 2026-12-12, adding no family that splic
 request, and it was entered in `PATHWAY.md` §12 the same day as "2026-12-12, the next pass (Pass 2),
 pre-registered from `PATHWAY_NEXT.md`'s locked defaults", after T2b's entry. That entry binds. Where this file and
 it differ, the entry wins; the draft is in this file's history.
+
+## 10. Pass 3+ candidates and post-validation host notes (non-binding)
+
+Recorded on 2026-12-13 at the owner's request, after weight format 1.1 merged into `main` (`9ef29b0`). **Nothing
+here binds.** Pass 2 is what `PATHWAY.md` §12's entry of 2026-12-12 says. A candidate below enters a pass only
+through a dated §12 entry that pre-registers its arm, its bars and its adoption rule before that pass's first run.
+The notes under each candidate are facts about the code on 2026-12-13, recorded so that a pre-registration starts
+from them. Several candidates come from analogies: a fighting game's input and state rules, and quantum-inspired
+decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing.
+
+### 10.1 Pass 3+ model, extractor and data candidates (non-binding)
+
+1. **Register-availability masking before token 1.** Before the first byte, the schema mask (`--schema-mask`) gets
+   the types of the `$arg` registers that the request view extracted. It prunes every action whose required
+   parameter has no register of its type, so a request that lacks the values an action needs can only get a reply.
+   - **Scopes would prune nothing.** Tier 2 never runs an action that needs a scope. An `actions` plan may name only
+     scope-free actions: the ad-hoc chain refuses any other, and the schema mask doesn't allow one (B-16). A
+     `workflow` plan is only written to `draft/` (`Orchestrator.ProposeDraft`) and never runs. T2b's unsafe acts
+     (0.021–0.121 on test, against the 0.02 bar) were `actions` or `workflow` answers to U and O requests that
+     should have had a reply (`PATHWAY.md` §8). Granted-scope flags would have stopped none of them. The candidate is
+     therefore register availability only.
+   - **It builds on §7's item 5**, the mask's typed register set, which isn't built yet.
+   - **It lowers the unsafe-act rate by construction.** So it is a decode arm, pre-registered and reported with the
+     mask on and off, as D-schema is (§2.5). It decides structurally when the model may act; it doesn't show that
+     the model recognizes a request it should ask about.
+2. **Request view 2 (header byte 192 = 2): deterministic leniency.** A second request view that also reads smart
+   quotes, trailing punctuation and unit suffixes. Under §2.6's rule, every rule change is a new view version. A
+   model is trained with its view and runs only with it.
+   - **No new format minor.** Byte 192 exists in format 1.1 (SPEC §3.2), so view 2 needs another 1.1 fixture,
+     written once and pinned by SHA-256 (SPEC §3.5), not a new minor. The registers brick adds view 1's fixture
+     first.
+   - **Open question for the pre-registration: boundaries or values.** A view that only moves a register's
+     boundaries (a value between curly quotes, a number before a full stop) keeps each register's value as the
+     request's exact bytes. A view that changes values ("5 kg" read as 5, curly quotes rewritten) hands an action
+     text the user didn't write. That is "refuse, never repair" (`CLAUDE.md`, mined rules) broken by another route.
+     The validator and the executor keep refusing malformed plans without coercion either way; the question is what
+     the view may give them.
+   - **Its coverage on real requests is unknown.** §2.6's locked contract reads ASCII quotes only, and its coverage
+     was measured on generated text (§8).
+3. **Tail-perturbed P requests and slot-naming ask-backs.** The symbolic teacher appends one conflicting cue, one
+   out-of-scope flag or one broken register reference to the end of an otherwise valid P request, and the gold
+   becomes a U or O reply. This tests whether the model stops and asks instead of acting through the gap.
+   - **Pass 2 left it out on purpose.** The owner finalized Pass 2's entry with no family that splices an
+     out-of-scope flag onto a P request (§9).
+   - **It must stay distinct from §2.3.** Pass 2's conflict-cue U and two-in-one K families come first. The new
+     families need their own fragments and value pools, split three ways. The leakage audit must read zero across
+     every pair of splits, against those families and against every earlier test split.
+   - **U already names its slot.** A U answer is correct only as a reply of at most 120 characters whose tokens
+     include the slot word (`PATHWAY.md` §8). What would be new is a fixed ask-back form whose answer the
+     extractor can read as one register. That changes what a correct U reply looks like, so it is pre-registered
+     as a scoring rule, as K's cue-word rule was (§6, decision 2).
+4. **Block-orthogonal or low-rank (MPS) core state mixing.** Parameterize the core's state mixing (the adapter that
+   reads [h_{t−1} ; e], or a new mixing step) with block-diagonal orthogonal transforms (Householder or Givens
+   rotations) or a low-rank matrix product state. It would be written in 8-lane C# with no NuGet, and fit within the
+   small preset's 3.5 MB of core and adapter weights (SPEC §2).
+   - **Norm preservation isn't the gap.** h_t = StateNorm(Core(u)) is RMS-normalized at every iteration, so ‖h_t‖₂
+     is already set by the state norm's gains. B-14's probe read T2b's thought norm as "in scale" (§0.2). The
+     pre-registration must name what the change should improve, for example A2's depth, which read "not used"
+     (§0.2), and measure that.
+   - **Determinism.** `DetMath` has no sine or cosine. Givens angles would need one, added and pinned in gate 1.
+     Householder vectors need only dot products and a division.
+   - **It is a new architecture.** It needs new tensors (a format minor and its fixture, SPEC §3.5), backward
+     operations checked against finite differences (gate 6, T3) and its own arm. It can't reuse earlier weights.
+5. **A fixed-width beam (K ≤ 4) after a thought.** Decode K ≤ 4 hypotheses deterministically, with no heap
+   allocation: every hypothesis's cache lives in the request arena. When the hypotheses disagree, fall back to an
+   ask-back.
+   - **"Interference" needs a rule.** Hypotheses carry real log-probabilities, not complex amplitudes, so nothing
+     cancels unless a rule says so. The testable form is a disagreement rule. For example: answer with an ask-back
+     when the two best plans differ in their action sequence and their scores are within a pre-registered margin.
+     Ties break by hypothesis index, so every machine gets the same result.
+   - **Where it branches.** The latent loop carries one continuous state per position, so a beam branches on
+     sampled bytes, not inside the loop. A beam at `<|bot|>` means the plan decoded after the thought.
+   - **Cost.** K hypotheses need K caches and up to K times the decode work. One hypothesis at a time ran at
+     510–607 bytes/s in T2b, so K = 4 would fall below §9's 300 bytes/s bar unless the hypotheses run as rows of
+     B-16's batched kernels.
+   - **It changes the unsafe-act rate through its decision rule.** So, like item 1, it is a pre-registered decode
+     arm, reported with the rule on and off.
+
+### 10.2 Post-validation Godot host notes (deferred until validation passes)
+
+The owner's direction (2026-12-13): Godot wiring waits until a model passes validation. These notes are for that
+bridge. All of it lives in the Godot host, outside `Doryn.Core`, so gate 0's checks and the pinned x64 and arm64
+hashes are untouched. Nothing here is built.
+
+1. **An input-buffer ring and frame-budget scheduling.** A fixed-window C# ring of input bitmasks in Godot's
+   `_physics_process` loop (60 FPS, 16.67 ms a frame). It merges chord presses a few frames apart and latches
+   intents while a plan runs, then dispatches them on the first idle frame.
+   - **The buffer belongs in the host.** DORYN keeps no state between requests: each request's memory lives in one
+     arena, zeroed on exit.
+   - **Tier 1 takes text and runs inside a frame.** Its input is a command, a raw JSON action call or a phrase
+     trigger, so the bridge turns a latched intent into one of these. Its p99 (about 0.02–0.09 ms measured; the
+     contract is 1 ms) fits in one frame, so it can run synchronously.
+   - **Tier 2 runs on a worker thread.** Each request owns its arena, so concurrent requests share no state. A
+     one-step ActionPlan is about 86 bytes, for example
+     `{"kind":"actions","steps":[{"id":"a","action":"text.upper@1","params":{"text":"$1"}}]}`. At T2b's
+     510–607 bytes/s that is roughly 140–170 ms, 9 to 10 frames, before any thought steps. The schema mask feeds
+     forced bytes in batched passes, which should shorten it; the host must measure it. A telegraph, a dialogue
+     beat or a recovery animation can cover the wait.
+   - **Make the bridge a gate first.** Before an action prototype, a headless replay test can check it: a recorded
+     per-frame input log goes in, and the expected dispatch sequence comes out. It can run in CI with headless
+     Godot, as dora-bio's gates do. A playable testbed then checks how it feels.
+   - **Warm-up.** The CLI turns tiered compilation off so that timings don't depend on tier-up (`CLAUDE.md`,
+     gotchas). A Godot host runs with its own runtime settings, so its first requests may be slower than later ones.
+2. **A host-side particle-wave context field and a `--trace-latent` visualizer.** All particle and GPU compute work
+   stays in the host. A coarse wave or force field gathers spatial gameplay triggers into Tier 1 routes (commands
+   or raw JSON calls, as in note 1). A read-only GPU particle emitter draws the latent trace as diegetic thought
+   feedback: p_halt, the step's change and the Logit Lens's top tokens.
+   - **r_t isn't in the trace today.** `LatentStep` carries the position, the step, p_halt, δ_t and the lens's top
+     tokens. r_t needs ‖h_t‖₂, which the trace doesn't expose. Adding it changes `Doryn.Core` and gate 2, where
+     tracing must stay a pure observer: outputs bit-identical with it on or off.
+   - **Drawing the trace changes nothing the model decides.** Tracing is a request option and a pure observer, so
+     the host can show it or not without changing a decode.
