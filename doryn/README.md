@@ -246,8 +246,10 @@ tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
   is not trained: T2b's thought norm reads "in scale". Over the nine chosen models, 75.8% of failed P plans had the
   right actions and a wrong literal (`results/post-t2b/plans/`). The owner locked the draft's defaults on 2026-12-12,
   and they were entered in PATHWAY §12 the same day: they bind the next pass, which hasn't run. A second entry
-  (2026-12-13) adds A2-1 and a post-selection readout of A2's thought. Six of its bricks are built. B-19 pins a training
-  run. Weight format 1.1 (2026-12-13; PATHWAY_NEXT §7, item 2) records the request view and τ_r, and the engine stops at
+  (2026-12-13) adds A2-1 and a post-selection readout of A2's thought; a third (2026-12-13) adds direction
+  statistics, a one-iteration disagreement count and false asks beside unsafe acts, reported only. Six of its
+  bricks are built. B-19 pins a training run.
+  Weight format 1.1 (2026-12-13; PATHWAY_NEXT §7, item 2) records the request view and τ_r, and the engine stops at
   r_t ≤ τ_r (SPEC §2). A model that uses neither field is still written as 1.0, byte for byte. The relative halting
   target (2026-12-13, item 3) trains the head toward the same r_t ≤ τ_r that stops the engine; `doryn train
   --relative-convergence 0.02` gives a run Pass 2's τ_r. A2-O's optimizer reset (2026-12-13, item 4) zeroes Adam's

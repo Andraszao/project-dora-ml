@@ -778,7 +778,12 @@ The entry, as drafted:
       B-14's refusals: validation only, and nothing before the exam's report exists.
   - **Gates.** Markdown only.
 
-## 12. Draft §12 addendum: two direction statistics for Q-I (draft, 2026-12-13)
+## 12. Draft §12 addendum: two direction statistics for Q-I (locked on 2026-12-13, without option (c))
+
+**Locked.** The owner locked this draft on 2026-12-13 as `PATHWAY.md` §12's third entry of that date, which
+binds; the text below is the draft as reviewed. The locked entry keeps the direction statistics and options (d)
+and (e), and strikes option (c): on T2b's A2 the act-or-reply decision was already readable from h₀ = e. It
+also says where (e) is built: before any Pass 2 export is scored, since the validation curves report it.
 
 **Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written after T2b's states
 export was measured on validation (§10.3, item 2), and before any Pass 2 run existed.

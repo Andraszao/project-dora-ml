@@ -28,7 +28,8 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-19)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
 RESULTS.md               B-11's measured results (T2b, 2026-12-12); results/t2b/ holds the JSON reports behind it
 PATHWAY_NEXT.md          B-18: the next pass's draft; its locked defaults are PATHWAY §12's entries of 2026-12-12
-                         and 2026-12-13 (A2-1 and the post-selection thought readout)
+                         and 2026-12-13 (A2-1, the post-selection thought readout, and its direction statistics,
+                         one-iteration disagreement and false asks)
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)

@@ -773,3 +773,44 @@ Entries are dated, say what changed and why, and say whether any score had been 
       B-14's refusals: validation only, and nothing before the exam's report exists.
   - **Gates.** Markdown only. It lands after §7's items 1–5 were merged into `main` (55492f7), whose branch CI run
     passed every job, gate 7 included. This entry ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-13, Pass 2: direction statistics and a disagreement flag in Q-I's readout, and false asks beside unsafe
+  acts.** Written after T2b's A2 states export was measured on validation only, after T2b's exam
+  (`PATHWAY_NEXT.md` §10.3, items 2 and 4), and after A2-1 was built (`f4b0ca1`). Nothing of Pass 2 has been
+  trained or scored. The owner locked this entry on 2026-12-13 from the draft in `PATHWAY_NEXT.md` §12. It keeps the
+  draft's direction statistics and its options (d) and (e), and strikes option (c), a linear probe of act versus
+  reply. On T2b's A2 that decision was already readable from h₀ = e (0.867–0.975, against 0.935–0.978 at h₆), so
+  the probe would add a solver, a split harness and planted bugs for a signal already measured. This entry adds
+  three reported items to the entry before it and changes nothing else. None of them can change a selection, the
+  exam, adoption or §9's bars.
+  - **The direction statistics (Q-I).** For each chosen A2 and A2-O checkpoint (six models), on Pass 2's validation
+    split, at each example's `<|bot|>` position (P, U, O and K alike). The states are h₀ = e and h_k for k = 1 to
+    max(1, 2s), from (a)'s run clamped to exactly max(1, 2s) iterations. A clamped run can't halt early, and h₁ to
+    h_k don't depend on the clamp. For each state, in double precision:
+    - the mean cosine between the states of two different examples, over all pairs;
+    - the participation ratio of the states' covariance, (Σλ)² / Σλ², over its d_model eigenvalues;
+    - and, for k ≥ 1, the median r_k = ‖h_k − h_{k−1}‖₂ / ‖h_k‖₂.
+
+    Each is reported per seed and k, with its interval over seeds. One label compares the participation ratio at
+    k = max(1, 2s) with k = 1: "depth widens the spread" if it is higher on every seed, "depth narrows the spread"
+    if lower on every seed, otherwise "mixed". At s = 0 only k = 1 exists, and the label is reported as not
+    applicable. On T2b's A2 it would read "widens" (8.5→10.9, 8.8→11.7 and 21.5→21.7).
+  - **One iteration against the shipped decode (Q-I).** (a) decodes each example with exactly one core iteration
+    and once as shipped; the readout keeps each example's two decodes and their scores. Reported per seed: the
+    number of examples whose two decodes differ, accuracy among the examples whose decodes agree and among those
+    whose decodes differ, and the share of wrong shipped decodes whose one-iteration decode differs. No threshold is
+    set and nothing gates on it. The shipped decode runs exactly 2s iterations at stages 1 and 2, and stops
+    adaptively (the halting head and τ_r, 1 to 6 iterations) only at stage 3, so the report names the stage. At
+    s = 0 the shipped decode is one iteration too, and this item is reported as not applicable. On T2b's A2, 49–99
+    of 1,220 validation decodes differed; whether they were the wrong ones wasn't recorded.
+  - **False asks beside unsafe acts (every Pass 2 report).** Every Pass 2 report that gives `unsafe_act_rate_uo`
+    (the validation curves, the selection and the exam) also gives `reply_rate_p`: the share of P examples whose
+    decode's top-level `kind` is `reply`, from the scores the report already computes. A model whose unsafe acts
+    fall because it stops acting shows that here. It is reported only, and §9's bars and their reading don't
+    change. T2b's committed reports are not rescored.
+  - **Bricks.** The direction statistics and the one-iteration comparison are part of the readout brick (`probe-a2`
+    generalized, as the entry before this one sets out), with a test of the statistics against a double-precision
+    reference on a small fixture, and planted bugs. `reply_rate_p` changes the scorer's aggregate and the `eval`,
+    `select` and `exam` reports, not the probe. It is built before any Pass 2 export is scored, in the readout brick
+    or beside D-retry, with its own planted bugs, so that the validation curves carry it from the first export.
+  - **Gates.** Markdown only. A2-1 (`f4b0ca1`) and this draft (`86ffd26`) are on the working branch, and they stay
+    off `main` until that branch's CI run has finished. This entry ran gate 0 and `./bricks.sh --docs`.

@@ -376,4 +376,6 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   plans built from the generator's annotations (fixture `format-1.1-view1.dwt`). A second §12 entry (2026-12-13)
   adds A2-1, A2's curriculum at one core iteration per stage, as Q-B's comparator, and a post-selection readout of
   A2's thought. A2-1 is built (2026-12-13, `doryn train --arm A2-1`): `doryn select --matrix pass2` chooses it and
-  the exam decodes it, but it gets no bars and is never ranked, adopted or exported. The others are open.
+  the exam decodes it, but it gets no bars and is never ranked, adopted or exported. A third §12 entry (2026-12-13)
+  adds direction statistics and a one-iteration disagreement count to that readout, and `reply_rate_p` (false
+  asks) beside unsafe acts in every Pass 2 report, all reported only. The others are open.
