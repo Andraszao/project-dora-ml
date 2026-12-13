@@ -21,8 +21,8 @@ public static class PlanEvaluation
     public static GenerationRequest Request(Arm arm, int stage, Example example, bool masked, PlanSchema? schema = null,
                                             bool batchedPrefill = true)
     {
-        bool trace = arm == Arm.A1 || (arm == Arm.A2 && stage < 3);
-        int cap = arm == Arm.A2 ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
+        bool trace = arm == Arm.A1 || (TrainingPlan.Curriculum(arm) && stage < 3);
+        int cap = TrainingPlan.Curriculum(arm) ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
         return new GenerationRequest
         {
             Prompt = example.Request,
@@ -33,7 +33,7 @@ public static class PlanEvaluation
             MaxNewTokens = MaxJsonTokens,
             MaxTraceBytes = DataGenerator.MaxTraceBytes,
             MaxThoughtSteps = cap,
-            MinThoughtSteps = arm == Arm.A2 && stage == 3 ? 1 : cap,
+            MinThoughtSteps = TrainingPlan.Curriculum(arm) && stage == 3 ? 1 : cap,
             Temperature = 0,
         };
     }

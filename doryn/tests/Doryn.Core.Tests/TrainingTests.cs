@@ -289,6 +289,44 @@ public class AdamOptimizerTests
         Assert.Throws<ArgumentException>(() => new AdamOptimizer(3, 1e-3f).Apply(new float[3], new float[2]));
     }
 
+    /// <summary>
+    /// A2-O (PATHWAY §12, 2026-12-12): after a reset the optimizer is a fresh one at the current rate, bit for bit, on
+    /// the same weights and for every later step. The settings and the rate survive it, and the rate still can't rise.
+    /// </summary>
+    [Fact]
+    public void AResetOptimizerIsAFreshOneOnTheSameWeights()
+    {
+        const int n = 300;
+        var rng = new SplitMix64(17);
+        var p = new float[n];
+        rng.Fill(p, 1f);
+        AdamOptimizer Make(float lr) => new(n, lr) { ClipNorm = 1f, Beta1 = 0.8f, Beta2 = 0.99f, Epsilon = 1e-6f };
+        var adam = Make(1e-2f);
+        for (int step = 0; step < 7; step++) adam.Apply(p, Gradient(rng, n, step));
+        adam.LearningRate = 4e-3f;
+        adam.Reset();
+        var (m, v, t, b1, b2, lr) = adam.State;
+        Assert.Equal((0L, 1.0, 1.0, 4e-3f), (t, b1, b2, lr));
+        Assert.All(m.Concat(v), x => Assert.Equal(0, BitConverter.SingleToInt32Bits(x)));
+        Assert.Equal((1f, 0.8f, 0.99f, 1e-6f), (adam.ClipNorm, adam.Beta1, adam.Beta2, adam.Epsilon));
+
+        var fresh = Make(4e-3f);
+        var q = (float[])p.Clone();
+        static int[] Bits(float[] a) => [.. a.Select(BitConverter.SingleToInt32Bits)];
+        for (int step = 0; step < 5; step++)
+        {
+            var g = Gradient(rng, n, step);
+            Assert.Equal(fresh.Apply(q, g), adam.Apply(p, g));
+            Assert.Equal(Bits(q), Bits(p));
+        }
+        var (fm, fv, ft, fb1, fb2, _) = fresh.State;
+        (m, v, t, b1, b2, _) = adam.State;
+        Assert.Equal(Bits(fm), Bits(m));
+        Assert.Equal(Bits(fv), Bits(v));
+        Assert.Equal((5L, 5L, fb1, fb2), (ft, t, b1, b2));
+        Assert.Throws<InvalidOperationException>(() => adam.LearningRate = 5e-3f);
+    }
+
     [Fact]
     public void TwoHundredStepsGiveThePinnedBits()
     {

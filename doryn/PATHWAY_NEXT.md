@@ -427,7 +427,14 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    with targets of both values too. `doryn train --relative-convergence 0.02` gives a run Pass 2's τ_r, and checkpoint
    version 2 records it, so a run resumes only under the same value.
 4. **The optimizer reset:** a reset equals a fresh optimizer on the same weights, bit for bit, and a run interrupted
-   across a stage boundary resumes to the same bytes.
+   across a stage boundary resumes to the same bytes. Built on 2026-12-13 as the arm A2-O (`doryn train --arm A2-O`):
+   at the first step of each of A2's stages 1, 2 and 3 the trainer calls `AdamOptimizer.Reset`, which zeroes the
+   moments and t and sets the products β₁ᵗ and β₂ᵗ to 1, and keeps the rate, so the schedule never rises. Gate 6
+   checks that a reset optimizer is a fresh one for every later step, that the reset step equals a fresh optimizer's
+   first step on the same weights, byte for byte, and that a run interrupted after any of its steps resumes to the
+   same bytes. The reset follows from the step alone, so a checkpoint needs no new field. Five seeded steps keep
+   pinned bits (`Golden.TrainA2O`), and the run's history marks each reset step. T2b's matrix tooling (`score`,
+   `select`, `exam`, `probe-a2`) still covers T2b's three arms only.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the

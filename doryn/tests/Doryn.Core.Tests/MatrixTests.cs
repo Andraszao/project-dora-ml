@@ -106,6 +106,112 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         }
     }
 
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 4): an A2-O run's history marks the steps that reset Adam, and only those, also
+    /// when the run was interrupted between two resets; its log says so, and its exports and summary name it "A2-O".
+    /// A run directory resumes only under its own arm.
+    /// </summary>
+    [Fact]
+    public void AnA2ORunMarksItsResetsAndResumesAcrossThem()
+    {
+        var train = Short(f.Data.Train, 4);
+        var sample = Short(f.Data.Validation, 1);
+        string root = Path.Combine(Path.GetTempPath(), "doryn-a2o-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            string whole = Path.Combine(root, "whole"), cut = Path.Combine(root, "cut");
+            var log = new StringWriter();
+            // Six steps: stages 0, 0, 1, 2, 3, 3, so the last step is a stage-3 step that doesn't reset.
+            TrainingRun.Open(whole, Tiny, Options(Arm.A2O), train).Run(sample, exports: 3, saveEvery: 4, log: log);
+            TrainingRun.Open(cut, Tiny, Options(Arm.A2O), train).Run(sample, exports: 3, saveEvery: 4, maxSteps: 3);
+            TrainingRun.Open(cut, Tiny, Options(Arm.A2O), train).Run(sample, exports: 3, saveEvery: 4);
+            Assert.Equal(File.ReadAllBytes(Path.Combine(whole, TrainingRun.CheckpointFile)), File.ReadAllBytes(Path.Combine(cut, TrainingRun.CheckpointFile)));
+
+            foreach (string dir in new[] { whole, cut })
+            {
+                var steps = JsonNode.Parse(File.ReadAllText(Path.Combine(dir, TrainingRun.HistoryFile)))!["steps"]!.AsArray();
+                Assert.Equal(Enumerable.Range(0, 6), steps.Select(s => s!["step"]!.GetValue<int>()));
+                var marked = steps.Where(s => s!.AsObject().ContainsKey("optimizer_reset")).ToList();
+                Assert.Equal([2, 3, 4], marked.Select(s => s!["step"]!.GetValue<int>()));
+                Assert.All(marked, s => Assert.True(s!["optimizer_reset"]!.GetValue<bool>()));
+            }
+            var lines = log.ToString().Split('\n');
+            Assert.Equal(["step 3/6", "step 4/6", "step 5/6"],
+                         lines.Where(l => l.TrimEnd().EndsWith(", Adam reset", StringComparison.Ordinal)).Select(l => l[..l.IndexOf(':')]));
+
+            using var export = WeightFile.FromBytes(File.ReadAllBytes(Path.Combine(whole, CheckpointSchedule.Name(4, averaged: false) + ".dwt")));
+            Assert.Equal("A2-O s2026 t4/6 m0123456789abcdef raw", export.Weights.Provenance);
+            var done = TrainingRun.Open(whole, Tiny, Options(Arm.A2O), train);
+            Assert.Equal("A2-O", done.Summary(sample.Count)["arm"]!.GetValue<string>());
+            var refused = Assert.Throws<InvalidDataException>(() => TrainingRun.Open(whole, Tiny, Options(Arm.A2), train));
+            Assert.Contains("is A2-O seed 2026", refused.Message);
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 4): the command line takes A2-O by its PATHWAY name and no other spelling, resumes
+    /// an A2-O run only as A2-O, and gives eval's <c>--stage</c> to A2 and A2-O only.
+    /// </summary>
+    [Fact]
+    public void TheCommandLineTakesA2OByItsName()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "doryn-a2o-cli-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            (int Code, string Out, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, o.ToString(), e.ToString());
+            }
+            var options = new TrainerOptions { Arm = Arm.A2O, Seed = 2026, Steps = 1, Threads = 1, Manifest = DataManifest.ShortHash(f.CommittedManifest) };
+            var trainer = new Trainer(Tiny, options, Short(f.Data.Train, 4));
+            Assert.False(trainer.TrainStep().OptimizerReset);
+            TrainingCheckpoint.Write(trainer, Path.Combine(dir, TrainingRun.CheckpointFile));
+
+            string[] Train(string arm) => ["train", "--arm", arm, "--steps", "1", "--out", dir, "--config", "tiny", "--threads", "1", "--dir", DatasetFixture.Directory];
+            var (code, output, err) = Run(Train("A2-O"));
+            Assert.True(code == 0, err);
+            var summary = JsonNode.Parse(output[output.IndexOf('{')..])!;
+            Assert.Equal(("A2-O", true), (summary["arm"]!.GetValue<string>(), summary["finished"]!.GetValue<bool>()));
+
+            (code, _, err) = Run(Train("A2"));
+            Assert.Equal(1, code);
+            Assert.Contains("is A2-O seed 2026", err);
+            foreach (string bad in new[] { "A2O", "a2-o", "A2-o", "A3" })
+            {
+                (code, _, err) = Run(Train(bad));
+                Assert.Equal(2, code);
+                Assert.Contains($"--arm takes A0, A1, A2 or A2-O, not '{bad}'", err);
+            }
+            foreach (string arm in new[] { "A0", "A1" })
+            {
+                (code, _, err) = Run("eval", "--weights", "x.dwt", "--arm", arm, "--stage", "1");
+                Assert.Equal(2, code);
+                Assert.Contains("--stage is A2's and A2-O's", err);
+            }
+
+            // eval decodes A2-O as A2: at stage 3 unless told otherwise.
+            string weights = Path.Combine(dir, "w.dwt");
+            Assert.Equal(0, Run("init-weights", "--out", weights, "--preset", "small").Code);
+            (code, output, err) = Run("eval", "--weights", weights, "--arm", "A2-O", "--split", "validation", "--limit", "1", "--decode", "masked",
+                                      "--threads", "1", "--dir", DatasetFixture.Directory);
+            Assert.True(code == 0, err);
+            var report = JsonNode.Parse(output)!;
+            Assert.Equal(("A2-O", 3), (report["arm"]!.GetValue<string>(), report["stage"]!.GetValue<int>()));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     [Fact]
     public void TheHaltingGuardDisablesTheHeadAndNothingElse()
     {
@@ -279,7 +385,7 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
 
             // Nine documents with crafted counts: A2 meets every bar on every seed, its median seed ships.
             var exams = new List<JsonObject>();
-            foreach (var arm in Enum.GetValues<Arm>())
+            foreach (var arm in TrainingPlan.T2bArms)
                 foreach (ulong seed in TrainingPlan.Seeds)
                 {
                     var m = one.DeepClone().AsObject();
@@ -444,7 +550,7 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Contains("sealed selection", err);
 
             var chosen = new JsonArray();
-            foreach (var arm in Enum.GetValues<Arm>())
+            foreach (var arm in TrainingPlan.T2bArms)
                 foreach (ulong seed in TrainingPlan.Seeds)
                 {
                     string file = $"chosen/{arm}-s{seed}.dwt";

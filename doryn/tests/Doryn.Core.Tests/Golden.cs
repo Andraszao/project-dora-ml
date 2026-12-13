@@ -18,4 +18,6 @@ public static class Golden
     public const string TrainA0 = "c598604407d1c435";
     public const string TrainA1 = "a45a412b094988f9";
     public const string TrainA2 = "cea4b73290669f2d";
+    // Pass 2 (PATHWAY_NEXT §7, item 4): A2-O's five steps, which reset Adam at steps 2, 3 and 4.
+    public const string TrainA2O = "739c7d0672e09749";
 }

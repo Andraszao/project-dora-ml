@@ -11,6 +11,11 @@ public enum Arm
     A1,
     /// <summary>Coconut-style curriculum: stage k drops k trace lines and runs 2k core iterations instead.</summary>
     A2,
+    /// <summary>
+    /// A2-O (Pass 2, PATHWAY §12's entry of 2026-12-12): A2's curriculum, with Adam reset at the first step of each of
+    /// stages 1, 2 and 3 (<see cref="TrainingPlan.ResetsOptimizer"/>). Named "A2-O" (<see cref="TrainingPlan.Name"/>).
+    /// </summary>
+    A2O,
 }
 
 /// <summary>
@@ -62,10 +67,27 @@ public static class TrainingPlan
         return (float)(PeakLearningRate + (FinalLearningRate - (double)PeakLearningRate) * f);
     }
 
+    /// <summary>T2b's arms, in §9's order. T2b's matrix tooling (score, select, exam, probe-a2) covers these and no others.</summary>
+    public static readonly IReadOnlyList<Arm> T2bArms = [Arm.A0, Arm.A1, Arm.A2];
+
+    /// <summary>Whether an arm follows A2's curriculum (§6): its stages, sequences and decoding requests. A2 and A2-O.</summary>
+    public static bool Curriculum(Arm arm) => arm is Arm.A2 or Arm.A2O;
+
+    /// <summary>An arm's name in PATHWAY, on the command line and in reports and provenance: A0, A1, A2 or A2-O.</summary>
+    public static string Name(Arm arm) => arm == Arm.A2O ? "A2-O" : arm.ToString();
+
+    /// <summary>
+    /// Whether <paramref name="step"/> starts by resetting Adam: A2-O's first step of each of stages 1, 2 and 3, never
+    /// a run's first step. The moments go to zero and the bias-correction products to 1; the learning-rate schedule is
+    /// unchanged (PATHWAY §12, 2026-12-12).
+    /// </summary>
+    public static bool ResetsOptimizer(Arm arm, long step, long steps) =>
+        arm == Arm.A2O && step > 0 && Stage(arm, step, steps) != Stage(arm, step - 1, steps);
+
     /// <summary>A2's stage at a step: 0 for the first 40% of the steps, then 1, 2 and 3 for 20% each (§6). A0 and A1: 0.</summary>
     public static int Stage(Arm arm, long step, long steps)
     {
-        if (arm != Arm.A2) return 0;
+        if (!Curriculum(arm)) return 0;
         return step < steps * 4 / 10 ? 0 : step < steps * 6 / 10 ? 1 : step < steps * 8 / 10 ? 2 : 3;
     }
 
