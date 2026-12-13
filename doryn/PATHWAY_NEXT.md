@@ -413,8 +413,15 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    need it first. Built on 2026-12-12 (`Golden.TrainA0`–`TrainA2`, gate 6); CI's arm64 job passed it
    on 2026-12-13.
 2. **The weight header's new fields** (§2.6, §2.7): the extractor's version and τ_r, one format minor with its
-   fixture; every older file reads as before, bit for bit.
-3. **The relative halting target:** the target, the engine's convergence stop, finite differences unchanged.
+   fixture; every older file reads as before, bit for bit. Built on 2026-12-13 as format 1.1 (SPEC §3): the request
+   view's version (u32, byte 192; it covers the four span rules and the `$N` / `$$` encoding) and τ_r (f32, byte 196).
+   Only view 0, the raw request, is implemented, so the 1.1 fixture holds view 0 and τ_r 0.02, and gate 3 pins the
+   two offsets directly (SPEC §3.5, rule 3's exception); item 5 adds a second 1.1 fixture with view 1. The writer
+   writes 1.0 for a model with neither field, byte for byte as before. The engine's stop at r_t ≤ τ_r was built here
+   too, so that no τ_r file is decoded by a rule it doesn't name (SPEC §2), and the trainer refuses τ_r above 0
+   until item 3 is built.
+3. **The relative halting target:** the target, finite differences unchanged. (The engine's convergence stop was
+   built with item 2.)
 4. **The optimizer reset:** a reset equals a fresh optimizer on the same weights, bit for bit, and a run interrupted
    across a stage boundary resumes to the same bytes.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's

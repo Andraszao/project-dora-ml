@@ -58,7 +58,7 @@ public static class WeightFileWriter
         var h = file.AsSpan(0, HeaderSize);
         Magic.CopyTo(h);
         BinaryPrimitives.WriteUInt16LittleEndian(h[OffMajor..], Major);
-        BinaryPrimitives.WriteUInt16LittleEndian(h[OffMinor..], Minor);
+        BinaryPrimitives.WriteUInt16LittleEndian(h[OffMinor..], MinorFor(c));
         BinaryPrimitives.WriteUInt32LittleEndian(h[OffHeaderSize..], HeaderSize);
         BinaryPrimitives.WriteUInt64LittleEndian(h[OffFileSize..], (ulong)fileSize);
         BinaryPrimitives.WriteUInt32LittleEndian(h[OffFlags..], weights.Trained ? FlagTrained : 0u);
@@ -80,11 +80,13 @@ public static class WeightFileWriter
             (OffKvHeads, c.KvHeads), (OffHeadDim, c.HeadDim), (OffFfn, c.FfnDim), (OffPrelude, c.PreludeLayers),
             (OffCore, c.CoreLayers), (OffCoda, c.CodaLayers), (OffMaxSeq, c.MaxSeqLen), (OffMaxThought, c.MaxThoughtSteps),
             (OffTokenSteps, c.TokenSteps), (OffTokenizer, ByteTokenizer.Kind), (OffMinThought, c.MinThoughtSteps),
+            (OffRequestView, c.RequestView),   // 1.1; zero in a model that 1.0 holds, so its bytes are 1.0's reserved zeros
         ];
         foreach (var (at, value) in integers) BinaryPrimitives.WriteUInt32LittleEndian(h[at..], (uint)value);
         (int At, float Value)[] reals =
         [
             (OffRmsEps, c.RmsEps), (OffRopeTheta, c.RopeTheta), (OffHaltThreshold, c.HaltThreshold), (OffConvergence, c.ConvergenceEpsilon),
+            (OffRelativeConvergence, c.RelativeConvergence),   // 1.1, as above
         ];
         foreach (var (at, value) in reals) BinaryPrimitives.WriteSingleLittleEndian(h[at..], value);
     }

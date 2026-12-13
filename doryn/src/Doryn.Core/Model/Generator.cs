@@ -76,7 +76,8 @@ public sealed record GenerationRequest
         MaxThoughtSteps ?? c.MaxThoughtSteps,
         MinThoughtSteps ?? Math.Min(c.MinThoughtSteps, MaxThoughtSteps ?? c.MaxThoughtSteps),
         HaltThreshold ?? c.HaltThreshold,
-        ConvergenceEpsilon ?? c.ConvergenceEpsilon).Validated();
+        ConvergenceEpsilon ?? c.ConvergenceEpsilon,
+        c.RelativeConvergence).Validated();
 }
 
 /// <summary>What one request produced. <see cref="ElapsedMs"/> is the only field that varies between identical requests.</summary>

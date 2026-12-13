@@ -180,6 +180,7 @@ public sealed class InferenceSession : IDisposable
             }
             if (t >= minSteps && pHalt >= policy.HaltThreshold) { reason = HaltReason.HaltHead; break; }
             if (t >= minSteps && delta <= policy.ConvergenceEpsilon) { reason = HaltReason.Converged; break; }
+            if (t >= minSteps && Convergence.Reached(delta, h, policy.RelativeConvergence)) { reason = HaltReason.Converged; break; }
             if (t >= maxSteps) { reason = HaltReason.MaxSteps; break; }
         }
 

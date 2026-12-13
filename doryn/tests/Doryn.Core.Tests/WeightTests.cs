@@ -43,6 +43,10 @@ public class WeightFileTests
     private static ModelWeights TinyWeights(WeightDType dtype = WeightDType.Q8_0) =>
         ModelWeights.Synthetic(ModelConfig.Tiny with { WeightType = dtype }, 1);
 
+    /// <summary>A model that only format 1.1 holds: τ_r above 0 (and ε 0, so that one convergence rule applies).</summary>
+    private static ModelWeights TauWeights(float tau = 0.02f) =>
+        ModelWeights.Synthetic(ModelConfig.Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = tau }, 1);
+
     private static readonly GenerationRequest Probe = new() { Prompt = "What is 17 * 23?", MaxNewTokens = 24 };
 
     /// <summary>Recomputes the header and table CRCs after a deliberate edit, so the semantic rule (not the checksum) must catch it.</summary>
@@ -106,6 +110,7 @@ public class WeightFileTests
         Assert.Equal((uint)c.MaxThoughtSteps, BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(96)));
         Assert.Equal(c.RopeTheta, BinaryPrimitives.ReadSingleLittleEndian(f.AsSpan(108)));
         Assert.StartsWith("synthetic seed=1", Encoding.UTF8.GetString(f, 128, 64));
+        Assert.True(f.AsSpan(192, 60).IndexOfAnyExcept((byte)0) < 0);                         // 1.0: 192–251 reserved, zero
         Assert.Equal(Crc32C.Compute(f.AsSpan(0, 252)), BinaryPrimitives.ReadUInt32LittleEndian(f.AsSpan(252)));
         Assert.Equal("embed\0"u8.ToArray(), f[256..262]);
         Assert.Equal(0L, f.Length % 64);
@@ -116,9 +121,14 @@ public class WeightFileTests
     [Fact]
     public void EveryCorruptedByteIsRefused()
     {
+        RefusesEveryCorruptedByte(WeightFileWriter.Serialize(TinyWeights()));        // format 1.0
+        RefusesEveryCorruptedByte(WeightFileWriter.Serialize(TauWeights()));         // format 1.1
+    }
+
+    private static void RefusesEveryCorruptedByte(byte[] f)
+    {
         // Every byte of a valid file is covered by a checksum or a must-be-zero rule. Flip all header and table bytes, every
         // padding byte, and a sample of payload bytes: each flip must be refused.
-        var f = WeightFileWriter.Serialize(TinyWeights());
         using (var ok = WeightFile.FromBytes(f)) Assert.NotEmpty(ok.Entries);
         var positions = new List<int>();
         using (var file = WeightFile.FromBytes((byte[])f.Clone()))
@@ -167,7 +177,7 @@ public class WeightFileTests
         }
         int entry0 = HeaderSize, entry1 = HeaderSize + EntrySize;
         Assert.Equal(WeightFileError.UnsupportedVersion, Refusal(Edit(f => f[OffMajor] = 2)));
-        Assert.Equal(WeightFileError.UnsupportedVersion, Refusal(Edit(f => f[OffMinor] = 1)));
+        Assert.Equal(WeightFileError.UnsupportedVersion, Refusal(Edit(f => f[OffMinor] = 2)));
         Assert.Equal(WeightFileError.HeaderField, Refusal(Edit(f => f[OffFlags] = 2)));
         Assert.Equal(WeightFileError.BadConfig, Refusal(Edit(f => BinaryPrimitives.WriteUInt32LittleEndian(f.AsSpan(OffDModel), 48))));
         Assert.Equal(WeightFileError.BadConfig, Refusal(Edit(f => BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(OffHaltThreshold), float.NaN))));
@@ -190,6 +200,94 @@ public class WeightFileTests
             Reseal(f);
             return f;
         }
+    }
+
+    [Fact]
+    public void TheWriterWritesTheLowestMinorThatHoldsTheModel()
+    {
+        Assert.Equal(0, MinorFor(ModelConfig.Tiny));
+        Assert.Equal(1, MinorFor(TauWeights().Config));
+        Assert.Equal(1, MinorFor(ModelConfig.Tiny with { RequestView = 1 }));
+        // A model that uses no 1.1 field is written as 1.0, with all of 192–251 zero, and reads back as view 0 and τ_r 0.
+        var f10 = WeightFileWriter.Serialize(TinyWeights());
+        Assert.Equal(0, BinaryPrimitives.ReadUInt16LittleEndian(f10.AsSpan(OffMinor)));
+        Assert.True(f10.AsSpan(OffRequestView, OffHeaderCrc - OffRequestView).IndexOfAnyExcept((byte)0) < 0);
+        using (var file = WeightFile.FromBytes(f10))
+        {
+            Assert.Equal(0, file.FormatMinor);
+            Assert.Equal(0, file.Weights.Config.RequestView);
+            Assert.Equal(0, BitConverter.SingleToInt32Bits(file.Weights.Config.RelativeConvergence));
+        }
+        // A τ_r model needs 1.1: view 0 at 192, τ_r at 196, and 200–251 still zero.
+        var f11 = WeightFileWriter.Serialize(TauWeights());
+        Assert.Equal(1, BinaryPrimitives.ReadUInt16LittleEndian(f11.AsSpan(OffMinor)));
+        Assert.Equal(0u, BinaryPrimitives.ReadUInt32LittleEndian(f11.AsSpan(192)));
+        Assert.Equal(0.02f, BinaryPrimitives.ReadSingleLittleEndian(f11.AsSpan(196)));
+        Assert.True(f11.AsSpan(200, 52).IndexOfAnyExcept((byte)0) < 0);
+        Assert.Equal(f10.Length, f11.Length);
+        using var tau = WeightFile.FromBytes(f11);
+        Assert.Equal(1, tau.FormatMinor);
+        Assert.Equal(TauWeights().Config, tau.Weights.Config);
+        Assert.Equal(f11, WeightFileWriter.Serialize(tau.Weights));
+    }
+
+    [Fact]
+    public void TheNewFieldsSitAtBytes192And196()
+    {
+        // Values that no default and no fixture holds: the request view at 192 (u32 LE) and τ_r at 196 (f32 LE).
+        var h = new byte[HeaderSize];
+        WeightFileWriter.WriteConfig(h, ModelConfig.Tiny with { RequestView = 0x01020304, ConvergenceEpsilon = 0f, RelativeConvergence = 0.25f });
+        Assert.Equal(new byte[] { 4, 3, 2, 1 }, h[192..196]);
+        Assert.Equal(0.25f, BinaryPrimitives.ReadSingleLittleEndian(h.AsSpan(196)));
+        Assert.True(h.AsSpan(200, 52).IndexOfAnyExcept((byte)0) < 0);
+        // The reader takes the config's values from the same bytes, all 32 bits of the view.
+        var f = WeightFileWriter.Serialize(TauWeights());
+        string Refused(Action<byte[]> change)
+        {
+            var g = (byte[])f.Clone();
+            change(g);
+            Reseal(g);
+            var e = Assert.Throws<WeightFileException>(() => WeightFile.FromBytes(g).Dispose());
+            Assert.Equal(WeightFileError.BadConfig, e.Error);
+            return e.Message;
+        }
+        Assert.StartsWith("BadConfig: request_view 7 isn't implemented", Refused(g => g[192] = 7));
+        Assert.StartsWith("BadConfig: request_view 4294967295 isn't implemented", Refused(g => g.AsSpan(192, 4).Fill(0xFF)));
+        var quarter = (byte[])f.Clone();
+        BinaryPrimitives.WriteSingleLittleEndian(quarter.AsSpan(196), 0.25f);
+        Reseal(quarter);
+        using var file = WeightFile.FromBytes(quarter);
+        Assert.Equal(0.25f, file.Weights.Config.RelativeConvergence);
+        Assert.Equal(0, file.Weights.Config.RequestView);
+    }
+
+    [Fact]
+    public void EachMinorHasItsOwnReservedBytesAndOneEncoding()
+    {
+        var f10 = WeightFileWriter.Serialize(TinyWeights());
+        var f11 = WeightFileWriter.Serialize(TauWeights());
+        static byte[] Edit(byte[] good, Action<byte[]> change)
+        {
+            var f = (byte[])good.Clone();
+            change(f);
+            Reseal(f);
+            return f;
+        }
+        // 1.0 has no 1.1 field: any value in 192–199 is padding there, as is the rest up to 251.
+        foreach (int at in new[] { 192, 195, 196, 199, 200, 251 })
+            Assert.Equal(WeightFileError.NonZeroPadding, Refusal(Edit(f10, f => f[at] = 1)));
+        // 1.1's reserved bytes are 200–251.
+        foreach (int at in new[] { 200, 223, 251 })
+            Assert.Equal(WeightFileError.NonZeroPadding, Refusal(Edit(f11, f => f[at] = 1)));
+        // One model, one encoding: a 1.1 header for a model that 1.0 holds is refused, not read as 1.0.
+        Assert.Equal(WeightFileError.HeaderField, Refusal(Edit(f10, f => f[OffMinor] = 1)));
+        Assert.Equal(WeightFileError.HeaderField, Refusal(Edit(f11, f => BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(196), 0f))));
+        Assert.Equal(WeightFileError.NonZeroPadding, Refusal(Edit(f11, f => f[OffMinor] = 0)));
+        Assert.Equal(WeightFileError.UnsupportedVersion, Refusal(Edit(f11, f => f[OffMinor] = 2)));
+        // τ_r's range and the one-rule check hold in a header as in a config.
+        foreach (float bad in new[] { 1f, -0f, -0.5f, float.NaN, float.PositiveInfinity })
+            Assert.Equal(WeightFileError.BadConfig, Refusal(Edit(f11, f => BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(196), bad))));
+        Assert.Equal(WeightFileError.BadConfig, Refusal(Edit(f11, f => BinaryPrimitives.WriteSingleLittleEndian(f.AsSpan(OffConvergence), 1e-3f))));
     }
 
     [Fact]
@@ -307,13 +405,15 @@ public class AtomicFileTests : IDisposable
 
 /// <summary>
 /// B-5: every shipped .dwt minor version has a committed fixture whose SHA-256 this gate pins, and the current reader
-/// must still read each one into exactly the model it was written from (SPEC.md §3.5). The fixture's header values are
-/// all distinct from the defaults (and min_thought_steps from tokenizer_kind), so a moved field can't read back right.
+/// must still read each one into exactly the model it was written from (SPEC.md §3.5). The fixtures' header values are
+/// distinct from the defaults (and min_thought_steps from tokenizer_kind), so a moved field can't read back right. The
+/// one exception (SPEC.md §3.5, rule 3) is 1.1's: its request view is the default 0, the only view this build runs, and
+/// its ε is 0, which τ_r requires; <see cref="WeightFileTests"/> pins bytes 192 and 196 with values that aren't zero.
 /// </summary>
 [Trait(Bricks.Trait, Bricks.Weights)]
 public class FormatFixtureTests
 {
-    public static readonly ModelConfig Config = new()
+    private static readonly ModelConfig Config10 = new()
     {
         DModel = 32, Heads = 1, KvHeads = 1, HeadDim = 32, FfnDim = 64,
         PreludeLayers = 1, CoreLayers = 1, CodaLayers = 1, MaxSeqLen = 48,
@@ -322,12 +422,20 @@ public class FormatFixtureTests
         WeightType = WeightDType.Q8_0,
     };
 
+    /// <summary>The config each minor's fixture was written from, indexed by minor.</summary>
+    public static readonly ModelConfig[] Configs =
+    [
+        Config10,                                                             // format 1.0
+        Config10 with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f },   // format 1.1: τ_r, the rule's value (PATHWAY §12)
+    ];
+
     public const ulong Seed = 7;
 
     /// <summary>SHA-256 of Fixtures/format-1.N.dwt, indexed by N. A new minor appends one; none is ever edited.</summary>
     public static readonly string[] Pinned =
     [
         "84fc8ee1756d84378d50745ecdc2dc0fdaa1e375dc081c4df0b6139309acbe98",   // format 1.0
+        "660dc286b108de5e1db9937d8d59f1ce5bd2c819b106f585001661707c94dbbf",   // format 1.1
     ];
 
     private static string FixturePath(int minor) => Path.Combine(AppContext.BaseDirectory, "Fixtures", $"format-{WeightFileFormat.Major}.{minor}.dwt");
@@ -339,9 +447,10 @@ public class FormatFixtureTests
         if (Environment.GetEnvironmentVariable("DORYN_WRITE_FIXTURES") == "1")
         {
             string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures", $"format-{WeightFileFormat.Major}.{WeightFileFormat.Minor}.dwt"));
-            if (!File.Exists(source)) File.WriteAllBytes(source, WeightFileWriter.Serialize(ModelWeights.Synthetic(Config, Seed)));
+            if (!File.Exists(source)) File.WriteAllBytes(source, WeightFileWriter.Serialize(ModelWeights.Synthetic(Configs[WeightFileFormat.Minor], Seed)));
         }
         Assert.True(Pinned.Length == WeightFileFormat.Minor + 1, "one pinned hash per shipped minor");
+        Assert.True(Configs.Length == WeightFileFormat.Minor + 1, "one fixture config per shipped minor");
         for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
         {
             Assert.True(File.Exists(FixturePath(minor)), $"format 1.{minor} has no fixture");
@@ -354,11 +463,12 @@ public class FormatFixtureTests
     [Fact]
     public void TheCurrentReaderReadsEveryFixtureIntoTheModelItWasWrittenFrom()
     {
-        var expected = ModelWeights.Synthetic(Config, Seed);
         for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
         {
+            var expected = ModelWeights.Synthetic(Configs[minor], Seed);
             using var file = WeightFile.FromBytes(File.ReadAllBytes(FixturePath(minor)));
-            Assert.Equal(Config, file.Weights.Config);
+            Assert.Equal(minor, file.FormatMinor);
+            Assert.Equal(Configs[minor], file.Weights.Config);
             Assert.Equal($"synthetic seed={Seed} (untrained)", file.Weights.Provenance);
             Assert.False(file.Weights.Trained);
             foreach (var ((spec, a), (_, b)) in expected.Tensors().Zip(file.Weights.Tensors()))
@@ -371,12 +481,17 @@ public class FormatFixtureTests
     }
 
     [Fact]
-    public void TheCurrentWriterReproducesTheCurrentMinorsFixture()
+    public void TheCurrentWriterReproducesEveryFixture()
     {
-        var bytes = WeightFileWriter.Serialize(ModelWeights.Synthetic(Config, Seed));
-        Assert.Equal(File.ReadAllBytes(FixturePath(WeightFileFormat.Minor)), bytes);
-        Assert.Equal(WeightFileFormat.Minor, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(OffMinor)));
-        Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffTokenizer)));
-        Assert.Equal(2u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffMinThought)));
+        // The writer writes the lowest minor that holds a model, so each fixture's model comes back as its own minor's
+        // bytes: a 1.0 model is still written as 1.0, bit for bit.
+        for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+        {
+            var bytes = WeightFileWriter.Serialize(ModelWeights.Synthetic(Configs[minor], Seed));
+            Assert.Equal(File.ReadAllBytes(FixturePath(minor)), bytes);
+            Assert.Equal(minor, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(OffMinor)));
+            Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffTokenizer)));
+            Assert.Equal(2u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffMinThought)));
+        }
     }
 }

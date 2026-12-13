@@ -42,7 +42,7 @@ public static class ModelCommands
         var fp = Footprint.Of(w, c.MaxSeqLen);
         Cli.WriteJson(o, new JsonObject
         {
-            ["path"] = args.Positional[0], ["bytes"] = file.FileSize, ["format"] = $"{WeightFileFormat.Major}.{WeightFileFormat.Minor}",
+            ["path"] = args.Positional[0], ["bytes"] = file.FileSize, ["format"] = $"{WeightFileFormat.Major}.{file.FormatMinor}",
             ["trained"] = w.Trained, ["provenance"] = w.Provenance, ["tensors"] = file.Entries.Count,
             ["parameters"] = ModelWeights.ParameterCount(c),
             ["config"] = new JsonObject
@@ -51,7 +51,8 @@ public static class ModelCommands
                 ["kv_heads"] = c.KvHeads, ["head_dim"] = c.HeadDim, ["ffn"] = c.FfnDim, ["prelude"] = c.PreludeLayers,
                 ["core"] = c.CoreLayers, ["coda"] = c.CodaLayers, ["max_seq_len"] = c.MaxSeqLen, ["max_thought_steps"] = c.MaxThoughtSteps,
                 ["min_thought_steps"] = c.MinThoughtSteps, ["token_steps"] = c.TokenSteps, ["halt_threshold"] = c.HaltThreshold,
-                ["convergence_epsilon"] = c.ConvergenceEpsilon, ["rms_eps"] = c.RmsEps, ["rope_theta"] = c.RopeTheta,
+                ["convergence_epsilon"] = c.ConvergenceEpsilon, ["relative_convergence"] = c.RelativeConvergence,
+                ["request_view"] = c.RequestView, ["rms_eps"] = c.RmsEps, ["rope_theta"] = c.RopeTheta,
             },
             ["footprint"] = new JsonObject
             {
