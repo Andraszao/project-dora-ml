@@ -24,8 +24,15 @@ public static class CheckpointSchedule
     /// <summary>The stage an export after <paramref name="step"/> steps is decoded at: the stage of its last step, step − 1.</summary>
     public static int Stage(Arm arm, long step, long n) => TrainingPlan.Stage(arm, Math.Max(0, step - 1), n);
 
-    /// <summary>Whether §7's halting guard applies: A2's (and A2-O's) last stage, the only decode whose loop can stop before its cap.</summary>
-    public static bool Guarded(Arm arm, long step, long n) => TrainingPlan.Curriculum(arm) && Stage(arm, step, n) == 3;
+    /// <summary>
+    /// Whether §7's halting guard applies: the export decodes through a loop that can stop before its cap, which is A2's
+    /// and A2-O's last stage only (<see cref="TrainingPlan.DecodeIterations"/>). A2-1's one iteration can't stop early.
+    /// </summary>
+    public static bool Guarded(Arm arm, long step, long n)
+    {
+        var (min, max) = TrainingPlan.DecodeIterations(arm, Stage(arm, step, n));
+        return min < max;
+    }
 
     /// <summary>An export's file stem: <c>step-01339-raw</c>.</summary>
     public static string Name(long step, bool averaged) => $"step-{step:D5}-{(averaged ? "avg" : "raw")}";
@@ -117,9 +124,50 @@ public sealed record Bars(bool Accuracy, bool StepF1, bool Unsafe, bool Validity
     };
 }
 
-/// <summary>§9's verdict: which arms qualify, which one wins, which seed ships, and Q-B.</summary>
+/// <summary>
+/// A pre-registered difference in test accuracy, seed by seed: <paramref name="Arm"/> minus <paramref name="Other"/>,
+/// reported as <c>report[Question][Key]</c>. A reading gets Q-B's verdict (<see cref="Adoption.Reading"/>); any other
+/// difference is reported with its spread over seeds and decides nothing.
+/// </summary>
+public sealed record Comparison(string Question, string Key, Arm Arm, Arm Other, bool Reading);
+
+/// <summary>
+/// A matrix of arms × <see cref="TrainingPlan.Seeds"/> that <c>select</c> chooses from and <c>exam</c> reads once: its
+/// arms in report order and its pre-registered comparisons. Only the arms that <see cref="TrainingPlan.Ships"/> get
+/// §9's bars, are ranked and can be exported.
+/// </summary>
+public sealed record MatrixPlan(string Name, IReadOnlyList<Arm> Arms, IReadOnlyList<Comparison> Comparisons)
+{
+    /// <summary>T2b's matrix: A0, A1 and A2; Q-B is A2 − A1 and A2 − A0.</summary>
+    public static readonly MatrixPlan T2b = new("t2b", TrainingPlan.T2bArms,
+        [new("q_b", "a2_minus_a1", Arm.A2, Arm.A1, true), new("q_b", "a2_minus_a0", Arm.A2, Arm.A0, true)]);
+
+    /// <summary>
+    /// Pass 2's matrix (PATHWAY §12, 2026-12-12 and 2026-12-13): A0, A2, A2-O and A2-1. Q-B is asked again only as
+    /// A2 − A2-1, A2-1 − A0 is reported beside it and decides nothing, and Q-D reads A2-O − A2. A2-1 never ships.
+    /// </summary>
+    public static readonly MatrixPlan Pass2 = new("pass2", TrainingPlan.Pass2Arms,
+        [new("q_b", "a2_minus_a2_1", Arm.A2, Arm.A2One, true), new("q_b", "a2_1_minus_a0", Arm.A2One, Arm.A0, false),
+         new("q_d", "a2_o_minus_a2", Arm.A2O, Arm.A2, true)]);
+
+    /// <summary>The arms §9 may rank, adopt and export, in report order.</summary>
+    public IReadOnlyList<Arm> Shipping => [.. Arms.Where(TrainingPlan.Ships)];
+
+    /// <summary>A matrix by its name on the command line and in <c>selection.json</c>: t2b or pass2.</summary>
+    public static MatrixPlan Named(string name) => name switch
+    {
+        "t2b" => T2b,
+        "pass2" => Pass2,
+        _ => throw new ArgumentException($"no matrix named '{name}': t2b or pass2"),
+    };
+}
+
+/// <summary>
+/// §9's verdict: the bars of every seed of the arms that may ship, which arms qualify, which one wins, which seed ships,
+/// and the readings of the matrix's comparisons, by key.
+/// </summary>
 public sealed record AdoptionVerdict(IReadOnlyDictionary<(Arm, ulong), Bars> Bars, IReadOnlyList<Arm> Qualifying, Arm? Winner,
-                                     ulong? ShippedSeed, string LatentVsTrace, string LatentVsDirect);
+                                     ulong? ShippedSeed, IReadOnlyDictionary<string, string> Readings);
 
 /// <summary>PATHWAY.md §9, applied once to the test split's results. Every comparison is done in integers where the bar is a share.</summary>
 public static class Adoption
@@ -139,25 +187,37 @@ public static class Adoption
     }
 
     /// <summary>
-    /// §9: an arm qualifies when each of its three seeds meets all five bars. Among qualifying arms, those within 0.01
-    /// of the highest mean accuracy compete on the median tokens per request over their three seeds' requests (fewest
-    /// wins; then the higher mean, then arm order). The seed whose accuracy is the median of three ships (a tie goes to
-    /// the lower seed's rank). Q-B compares A2 with A1 and with A0, seed by seed.
+    /// §9: an arm that may ship qualifies when each of its three seeds meets all five bars. Among qualifying arms, those
+    /// within 0.01 of the highest mean accuracy compete on the median tokens per request over their three seeds'
+    /// requests (fewest wins; then the higher mean, then arm order). The seed whose accuracy is the median of three
+    /// ships (a tie goes to the lower seed's rank). Each of the matrix's readings compares two arms, seed by seed. An
+    /// arm that never ships (A2-1) gets no bars and can't qualify; it is only compared.
     /// </summary>
-    public static AdoptionVerdict Decide(IReadOnlyList<SeedResult> results, int b0Correct, int b0Examples)
+    public static AdoptionVerdict Decide(MatrixPlan plan, IReadOnlyList<SeedResult> results, int b0Correct, int b0Examples)
     {
-        var arms = TrainingPlan.T2bArms;
+        var arms = plan.Arms;
         var seeds = results.Select(r => r.Seed).Distinct().Order().ToList();
         if (seeds.Count != 3 || results.Count != arms.Count * 3 || arms.Any(a => seeds.Any(s => results.Count(r => r.Arm == a && r.Seed == s) != 1)))
             throw new ArgumentException("§9 needs exactly one result per arm and seed, three seeds");
         if (results.Select(r => r.Examples).Distinct().Count() != 1) throw new ArgumentException("results on different examples");
 
-        var bars = results.ToDictionary(r => (r.Arm, r.Seed), r => Check(r, b0Correct, b0Examples));
-        var qualifying = arms.Where(a => seeds.All(s => bars[(a, s)].All)).ToList();
+        var bars = results.Where(r => TrainingPlan.Ships(r.Arm)).ToDictionary(r => (r.Arm, r.Seed), r => Check(r, b0Correct, b0Examples));
+        var qualifying = plan.Shipping.Where(a => seeds.All(s => bars[(a, s)].All)).ToList();
 
         Arm? winner = qualifying.Count > 0 ? Rank(results, qualifying) : null;
         ulong? shipped = winner is { } w ? MedianSeed(results, w) : null;
-        return new AdoptionVerdict(bars, qualifying, winner, shipped, LatentThought(results, Arm.A1), LatentThought(results, Arm.A0));
+        var readings = plan.Comparisons.Where(c => c.Reading).ToDictionary(c => c.Key, c => Reading(results, c.Arm, c.Other));
+        return new AdoptionVerdict(bars, qualifying, winner, shipped, readings);
+    }
+
+    /// <summary>
+    /// The model the exam exports: the winner's shipped seed, or with no winner the best arm that may ship by §9's
+    /// ordering, at its median seed, marked as not adopted. Never an arm that doesn't ship.
+    /// </summary>
+    public static (Arm Arm, ulong Seed) Export(MatrixPlan plan, IReadOnlyList<SeedResult> results, AdoptionVerdict verdict)
+    {
+        var arm = verdict.Winner ?? Rank(results, plan.Shipping);
+        return (arm, verdict.ShippedSeed ?? MedianSeed(results, arm));
     }
 
     /// <summary>
@@ -179,18 +239,19 @@ public static class Adoption
     public static ulong MedianSeed(IReadOnlyList<SeedResult> results, Arm arm)
     {
         var ranked = results.Where(r => r.Arm == arm).OrderBy(r => r.Correct).ThenBy(r => r.Seed).ToList();
-        if (ranked.Count != 3) throw new ArgumentException($"{arm} needs three seeds");
+        if (ranked.Count != 3) throw new ArgumentException($"{TrainingPlan.Name(arm)} needs three seeds");
         return ranked[1].Seed;
     }
 
     /// <summary>
-    /// Q-B for A2 against <paramref name="other"/>: "helped" when every seed's difference in test accuracy is positive and
-    /// the mean exceeds 0.02; "hurt" by the mirror rule; otherwise "unresolved".
+    /// Q-B's rule for <paramref name="arm"/> against <paramref name="other"/> (Q-B, and Q-D in Pass 2): "helped" when
+    /// every seed's difference in test accuracy is positive and the mean exceeds 0.02; "hurt" by the mirror rule;
+    /// otherwise "unresolved".
     /// </summary>
-    public static string LatentThought(IReadOnlyList<SeedResult> results, Arm other)
+    public static string Reading(IReadOnlyList<SeedResult> results, Arm arm, Arm other)
     {
-        var diffs = results.Where(r => r.Arm == Arm.A2).OrderBy(r => r.Seed)
-            .Select(a2 => a2.Correct - results.Single(r => r.Arm == other && r.Seed == a2.Seed).Correct).ToList();
+        var diffs = results.Where(r => r.Arm == arm).OrderBy(r => r.Seed)
+            .Select(a => a.Correct - results.Single(r => r.Arm == other && r.Seed == a.Seed).Correct).ToList();
         int n = results[0].Examples;
         long sum = diffs.Sum(d => (long)d);
         // mean of d / n > 0.02 over three seeds: Σd > 0.06 n, i.e. 50 Σd > 3n.

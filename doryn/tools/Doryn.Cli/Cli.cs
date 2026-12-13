@@ -32,19 +32,21 @@ public static class Cli
         training (PATHWAY.md)
           data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
           baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
-          train --arm A0|A1|A2|A2-O --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
+          train --arm A0|A1|A2|A2-O|A2-1 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
                 [--relative-convergence TAU] [--request-view 0|1]
                                          one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps;
                                          --relative-convergence: format 1.1's τ_r in place of τ_δ, the stop and the head's target;
                                          --request-view 1: format 1.1's argument registers, trained in register form
-          eval --weights F.dwt --arm A0|A1|A2|A2-O [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
+          eval --weights F.dwt --arm A0|A1|A2|A2-O|A2-1 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped]
                                          decode through the generator, scored by PATHWAY section 8, with the thought report;
                                          --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time
           score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
-          select --runs DIR [--threads T] [--limit n]   section 7: one checkpoint per arm and seed on validation; seals selection.json
-          exam --runs DIR [--threads T]  the test split, read once: the nine chosen models and B0, sections 8 and 9
+          select --runs DIR [--matrix t2b|pass2] [--threads T] [--limit n]
+                                         section 7: one checkpoint per arm and seed of the matrix on validation; seals selection.json
+          exam --runs DIR [--threads T]  the test split, read once: the selection's chosen models and B0, sections 8 and 9;
+                                         exports the winner, or the best arm that may ship (never A2-1)
           probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]   after the exam: A2's thought on validation (section 12, report only)
 
         daemon and benchmarks

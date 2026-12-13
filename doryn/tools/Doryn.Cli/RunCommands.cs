@@ -32,7 +32,7 @@ public static class RunCommands
                     "save-every", "for", "relative-convergence", "request-view");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
-        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2|A2-O"));
+        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2|A2-O|A2-1"));
         if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         float? tau = null;
@@ -104,9 +104,9 @@ public static class RunCommands
         if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
-        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2|A2-O"));
+        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2|A2-O|A2-1"));
         int stage = args.Int("stage", TrainingPlan.Curriculum(arm) ? 3 : 0, 0, 3);
-        if (!TrainingPlan.Curriculum(arm) && stage != 0) throw new UsageException("--stage is A2's and A2-O's");
+        if (!TrainingPlan.Curriculum(arm) && stage != 0) throw new UsageException("--stage is A2's, A2-O's and A2-1's");
         bool both = args.Option("decode", "both") switch
         {
             "both" => true,
@@ -219,7 +219,8 @@ public static class RunCommands
         "A1" => Arm.A1,
         "A2" => Arm.A2,
         "A2-O" => Arm.A2O,
-        _ => throw new UsageException($"--arm takes A0, A1, A2 or A2-O, not '{name}' (B0 is 'doryn baseline')"),
+        "A2-1" => Arm.A2One,
+        _ => throw new UsageException($"--arm takes A0, A1, A2, A2-O or A2-1, not '{name}' (B0 is 'doryn baseline')"),
     };
 
     /// <summary>A fixed sample of a split: the first <paramref name="count"/> of a Fisher–Yates shuffle seeded 2026, in split order.</summary>

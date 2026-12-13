@@ -20,7 +20,7 @@ public sealed record TrainingSequence
     public int ScoredCount => Scored.Count(s => s);
 
     /// <param name="trace">The trace text that precedes the plan; empty for none (A0, and A2's last stage).</param>
-    /// <param name="thoughtSteps">Core iterations at &lt;|bot|&gt;: 1 for A0 and A1, 2k at A2's stage k ≥ 1.</param>
+    /// <param name="thoughtSteps">Core iterations at &lt;|bot|&gt;: 1 for A0, A1 and A2-1, 2k at A2's stage k ≥ 1.</param>
     public static TrainingSequence Build(string request, string trace, string output, int thoughtSteps)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(thoughtSteps, 1);

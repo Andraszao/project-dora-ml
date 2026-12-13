@@ -42,7 +42,7 @@ public static class ProbeCommands
             string name = MatrixCommands.RunName(Arm.A2, seed);
             string run = Path.Combine(runs, name);
             var info = MatrixCommands.RunInfo(run);
-            if (info.Arm != Arm.A2 || info.Seed != seed) throw new DataException($"{run}: holds {info.Arm} seed {info.Seed}");
+            if (info.Arm != Arm.A2 || info.Seed != seed) throw new DataException($"{run}: holds {TrainingPlan.Name(info.Arm)} seed {info.Seed}");
             if (!info.Finished) throw new DataException($"{run}: not finished");
             long n = info.Steps;
             var steps = StageExports(n);

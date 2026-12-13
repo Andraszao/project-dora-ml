@@ -434,7 +434,8 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    first step on the same weights, byte for byte, and that a run interrupted after any of its steps resumes to the
    same bytes. The reset follows from the step alone, so a checkpoint needs no new field. Five seeded steps keep
    pinned bits (`Golden.TrainA2O`), and the run's history marks each reset step. T2b's matrix tooling (`score`,
-   `select`, `exam`, `probe-a2`) still covers T2b's three arms only.
+   `select`, `exam`, `probe-a2`) covered T2b's three arms only until the A2-1 brick: since then `select --matrix
+   pass2` and the exam cover Pass 2's four arms (§11), and `probe-a2` still covers T2b's A2.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the
@@ -593,6 +594,13 @@ text below is the draft as reviewed. The locked entry differs in three points: i
 (registers included) were built and merged; a checkpoint chosen at stage s trained at max(1, 2s) iterations, so
 at s = 0 the ablation runs only k = 1 and its comparison is reported as not applicable; and at s = 0 patching is
 reported as not run, since the one iteration carries in h₀ = e, the prelude's own output, not a thought state.
+
+**A2-1 built (2026-12-13).** `doryn train --arm A2-1` trains A2's stages, dropped lines and modes at one core
+iteration per stage, and decodes at one (gate 6; five seeded steps pinned as `Golden.TrainA2One`; arm 4 in a
+checkpoint). The matrix is now named: `doryn select --matrix pass2` chooses A0, A2, A2-O and A2-1 per seed and records
+the matrix in `selection.json`, and the exam reads it from there. `TrainingPlan.Ships` is false for A2-1 only, so §9
+gives it no bars and never ranks, adopts or exports it; the exam reports Q-B as A2 − A2-1, A2-1 − A0 with its spread
+(it decides nothing), and Q-D as A2-O − A2. The readout brick (generalized `probe-a2`) is still open.
 
 Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
 being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter

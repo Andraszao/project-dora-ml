@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 265 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 286 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as five shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -373,4 +373,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   view 1 (SPEC §6.1a): the engine replaces each quoted value, JSON value, number and dotted path in a request by `$N`,
   a plan reads one only as a whole `{{ inputs.argN }}` value of a type its parameter takes, and the chain declares
   what it reads as typed inputs, with no conversion. `doryn train --request-view 1` trains in register form, with gold
-  plans built from the generator's annotations (fixture `format-1.1-view1.dwt`). The others are open.
+  plans built from the generator's annotations (fixture `format-1.1-view1.dwt`). A second §12 entry (2026-12-13)
+  adds A2-1, A2's curriculum at one core iteration per stage, as Q-B's comparator, and a post-selection readout of
+  A2's thought. A2-1 is built (2026-12-13, `doryn train --arm A2-1`): `doryn select --matrix pass2` chooses it and
+  the exam decodes it, but it gets no bars and is never ranked, adopted or exported. The others are open.

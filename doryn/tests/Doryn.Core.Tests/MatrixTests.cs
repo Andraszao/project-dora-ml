@@ -153,11 +153,12 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     }
 
     /// <summary>
-    /// Pass 2 (PATHWAY_NEXT §7, item 4): the command line takes A2-O by its PATHWAY name and no other spelling, resumes
-    /// an A2-O run only as A2-O, and gives eval's <c>--stage</c> to A2 and A2-O only.
+    /// Pass 2 (PATHWAY_NEXT §7, item 4, and PATHWAY §12, 2026-12-13): the command line takes A2-O and A2-1 by their
+    /// PATHWAY names and no other spelling, resumes an A2-O run only as A2-O, and gives eval's <c>--stage</c> to A2,
+    /// A2-O and A2-1 only. eval decodes A2-1 at stage 3 by default, with one core iteration.
     /// </summary>
     [Fact]
-    public void TheCommandLineTakesA2OByItsName()
+    public void TheCommandLineTakesA2OAndA2OneByTheirNames()
     {
         string dir = Path.Combine(Path.GetTempPath(), "doryn-a2o-cli-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
@@ -184,17 +185,20 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             (code, _, err) = Run(Train("A2"));
             Assert.Equal(1, code);
             Assert.Contains("is A2-O seed 2026", err);
-            foreach (string bad in new[] { "A2O", "a2-o", "A2-o", "A3" })
+            (code, _, err) = Run(Train("A2-1"));
+            Assert.Equal(1, code);
+            Assert.Contains("is A2-O seed 2026", err);
+            foreach (string bad in new[] { "A2O", "a2-o", "A2-o", "A3", "A21", "A2One", "a2-1", "A2-I" })
             {
                 (code, _, err) = Run(Train(bad));
                 Assert.Equal(2, code);
-                Assert.Contains($"--arm takes A0, A1, A2 or A2-O, not '{bad}'", err);
+                Assert.Contains($"--arm takes A0, A1, A2, A2-O or A2-1, not '{bad}'", err);
             }
             foreach (string arm in new[] { "A0", "A1" })
             {
                 (code, _, err) = Run("eval", "--weights", "x.dwt", "--arm", arm, "--stage", "1");
                 Assert.Equal(2, code);
-                Assert.Contains("--stage is A2's and A2-O's", err);
+                Assert.Contains("--stage is A2's, A2-O's and A2-1's", err);
             }
 
             // eval decodes A2-O as A2: at stage 3 unless told otherwise.
@@ -205,6 +209,26 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.True(code == 0, err);
             var report = JsonNode.Parse(output)!;
             Assert.Equal(("A2-O", 3), (report["arm"]!.GetValue<string>(), report["stage"]!.GetValue<int>()));
+
+            // A2-1 resumes under its own name; eval decodes it at stage 3, one iteration per thought.
+            string one = Path.Combine(dir, "one");
+            Directory.CreateDirectory(one);
+            trainer = new Trainer(Tiny, options with { Arm = Arm.A2One }, Short(f.Data.Train, 4));
+            trainer.TrainStep();
+            TrainingCheckpoint.Write(trainer, Path.Combine(one, TrainingRun.CheckpointFile));
+            (code, output, err) = Run(["train", "--arm", "A2-1", "--steps", "1", "--out", one, "--config", "tiny", "--threads", "1",
+                                       "--dir", DatasetFixture.Directory]);
+            Assert.True(code == 0, err);
+            summary = JsonNode.Parse(output[output.IndexOf('{')..])!;
+            Assert.Equal(("A2-1", true), (summary["arm"]!.GetValue<string>(), summary["finished"]!.GetValue<bool>()));
+            (code, output, err) = Run("eval", "--weights", weights, "--arm", "A2-1", "--split", "validation", "--limit", "2", "--decode", "masked",
+                                      "--threads", "1", "--dir", DatasetFixture.Directory);
+            Assert.True(code == 0, err);
+            report = JsonNode.Parse(output)!;
+            Assert.Equal(("A2-1", 3), (report["arm"]!.GetValue<string>(), report["stage"]!.GetValue<int>()));
+            var thought = report["masked"]!["thought"]!;
+            Assert.Equal(["1"], thought["iterations"]!.AsObject().Select(p => p.Key));
+            Assert.Equal(thought["thoughts"]!.GetValue<int>(), thought["reasons"]!["MaxSteps"]!.GetValue<int>());
         }
         finally
         {
@@ -337,32 +361,80 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         ];
 
         // Only A1 qualifies (A0 is under 0.80): A1 wins, and its median seed (885 of 850, 885, 900) ships.
-        var v = Adoption.Decide(Matrix([690, 700, 710], [850, 885, 900], [700, 700, 700]), 500, 1000);
+        var v = Adoption.Decide(MatrixPlan.T2b, Matrix([690, 700, 710], [850, 885, 900], [700, 700, 700]), 500, 1000);
         Assert.Equal([Arm.A1], v.Qualifying);
         Assert.Equal(Arm.A1, v.Winner);
         Assert.Equal(2027UL, v.ShippedSeed);
-        Assert.Equal("hurt", v.LatentVsTrace);
-        Assert.Equal("unresolved", v.LatentVsDirect);           // differences of +10, 0 and −10
+        Assert.Equal("hurt", v.Readings["a2_minus_a1"]);
+        Assert.Equal("unresolved", v.Readings["a2_minus_a0"]);   // differences of +10, 0 and −10
 
         // Within 0.01 of the best mean, the fewer tokens per request win; beyond it, accuracy does.
-        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [895, 895, 895], a1Tokens: 120, a2Tokens: 90), 500, 1000);
+        v = Adoption.Decide(MatrixPlan.T2b, Matrix([100, 100, 100], [900, 900, 900], [895, 895, 895], a1Tokens: 120, a2Tokens: 90), 500, 1000);
         Assert.Equal(Arm.A2, v.Winner);
-        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [889, 889, 889], a1Tokens: 120, a2Tokens: 90), 500, 1000);
+        v = Adoption.Decide(MatrixPlan.T2b, Matrix([100, 100, 100], [900, 900, 900], [889, 889, 889], a1Tokens: 120, a2Tokens: 90), 500, 1000);
         Assert.Equal(Arm.A1, v.Winner);
-        Assert.Equal("helped", v.LatentVsDirect);
+        Assert.Equal("helped", v.Readings["a2_minus_a0"]);
 
         // A seed that misses one bar keeps its arm out; nothing qualifies, nothing ships.
-        v = Adoption.Decide(Matrix([100, 100, 100], [900, 900, 900], [950, 950, 950], a2Throughput: 299), 850, 1000);
+        v = Adoption.Decide(MatrixPlan.T2b, Matrix([100, 100, 100], [900, 900, 900], [950, 950, 950], a2Throughput: 299), 850, 1000);
         Assert.Empty(v.Qualifying);
         Assert.Null(v.Winner);
         Assert.Null(v.ShippedSeed);
-        Assert.Equal("helped", v.LatentVsTrace);
+        Assert.Equal("helped", v.Readings["a2_minus_a1"]);
 
         // Q-B: every seed positive and a mean above 0.02; a mean of exactly 0.02 is not enough.
-        Assert.Equal("unresolved", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 520]), Arm.A1));
-        Assert.Equal("helped", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 521]), Arm.A1));
-        Assert.Equal("unresolved", Adoption.LatentThought(Matrix([0, 0, 0], [500, 500, 500], [499, 600, 600]), Arm.A1));
-        Assert.Throws<ArgumentException>(() => Adoption.Decide(Matrix([1, 1], [1, 1, 1], [1, 1, 1]), 0, 1000));
+        Assert.Equal("unresolved", Adoption.Reading(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 520]), Arm.A2, Arm.A1));
+        Assert.Equal("helped", Adoption.Reading(Matrix([0, 0, 0], [500, 500, 500], [520, 520, 521]), Arm.A2, Arm.A1));
+        Assert.Equal("unresolved", Adoption.Reading(Matrix([0, 0, 0], [500, 500, 500], [499, 600, 600]), Arm.A2, Arm.A1));
+        Assert.Throws<ArgumentException>(() => Adoption.Decide(MatrixPlan.T2b, Matrix([1, 1], [1, 1, 1], [1, 1, 1]), 0, 1000));
+    }
+
+    /// <summary>
+    /// Pass 2 (PATHWAY §12, 2026-12-13): A2-1 is selected and examined but never ships. It gets no bars, can't qualify,
+    /// win or be exported, even as the best arm; §9 reads A0, A2 and A2-O as before. Q-B reads A2 − A2-1, Q-D reads
+    /// A2-O − A2, and A2-1 − A0 has no reading.
+    /// </summary>
+    [Fact]
+    public void Pass2RanksAndExportsOnlyTheArmsThatShip()
+    {
+        List<SeedResult> Pass2(int[] a0, int[] a2, int[] a2o, int[] a21) =>
+        [
+            .. a0.Select((c, i) => R(Arm.A0, 2026 + (ulong)i, c)),
+            .. a2.Select((c, i) => R(Arm.A2, 2026 + (ulong)i, c)),
+            .. a2o.Select((c, i) => R(Arm.A2O, 2026 + (ulong)i, c)),
+            .. a21.Select((c, i) => R(Arm.A2One, 2026 + (ulong)i, c)),
+        ];
+        Assert.Equal([Arm.A0, Arm.A2, Arm.A2O], MatrixPlan.Pass2.Shipping);
+        Assert.Equal(MatrixPlan.T2b.Arms, MatrixPlan.T2b.Shipping);
+        Assert.Equal((MatrixPlan.T2b, MatrixPlan.Pass2), (MatrixPlan.Named("t2b"), MatrixPlan.Named("pass2")));
+        Assert.Throws<ArgumentException>(() => MatrixPlan.Named("pass3"));
+
+        // A2-1 meets every bar and leads by 0.10; A0 wins, A2-1 has no bars.
+        var results = Pass2([850, 850, 850], [820, 820, 820], [810, 810, 810], [950, 950, 950]);
+        var v = Adoption.Decide(MatrixPlan.Pass2, results, 500, 1000);
+        Assert.Equal([Arm.A0, Arm.A2, Arm.A2O], v.Qualifying);
+        Assert.Equal((Arm.A0, 2027UL), (v.Winner, v.ShippedSeed));
+        Assert.Equal(9, v.Bars.Count);
+        Assert.DoesNotContain(v.Bars.Keys, k => k.Item1 == Arm.A2One);
+        Assert.Equal((Arm.A0, 2027UL), Adoption.Export(MatrixPlan.Pass2, results, v));
+
+        // Nothing that may ship qualifies: the export is the best of them, not A2-1, which §9's ordering would rank first.
+        results = Pass2([700, 700, 700], [600, 600, 600], [650, 650, 650], [950, 950, 950]);
+        v = Adoption.Decide(MatrixPlan.Pass2, results, 500, 1000);
+        Assert.Empty(v.Qualifying);
+        Assert.Null(v.Winner);
+        Assert.Equal(Arm.A2One, Adoption.Rank(results, MatrixPlan.Pass2.Arms));
+        Assert.Equal((Arm.A0, 2027UL), Adoption.Export(MatrixPlan.Pass2, results, v));
+
+        // The readings: A2 − A2-1 of +20, +20, +21 helped; A2-O − A2 of −40, −40, −41 hurt; A2-1 − A0 has none.
+        results = Pass2([500, 500, 500], [530, 530, 531], [490, 490, 490], [510, 510, 510]);
+        v = Adoption.Decide(MatrixPlan.Pass2, results, 500, 1000);
+        Assert.Equal([("a2_minus_a2_1", "helped"), ("a2_o_minus_a2", "hurt")], v.Readings.OrderBy(r => r.Key).Select(r => (r.Key, r.Value)));
+
+        // Each matrix needs its own arms: T2b's nine don't make Pass 2's twelve.
+        var t2b = results.Where(r => r.Arm != Arm.A2One).Select(r => r with { Arm = r.Arm == Arm.A2O ? Arm.A1 : r.Arm }).ToList();
+        Assert.NotNull(Adoption.Decide(MatrixPlan.T2b, t2b, 500, 1000));
+        Assert.Throws<ArgumentException>(() => Adoption.Decide(MatrixPlan.Pass2, t2b, 500, 1000));
     }
 
     [Fact]
@@ -400,7 +472,7 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
                     exams.Add(m);
                 }
             var b0 = examples.Select((e, i) => new ExampleScore(e.Id, e.Category, e.Indirect, false, [], true, "reply", i == 0, 0, 0, 0, false, null)).ToList();
-            var (report, results, verdict) = MatrixCommands.Assemble(exams, b0);
+            var (report, results, verdict) = MatrixCommands.Assemble(MatrixPlan.T2b, exams, b0);
             Assert.Equal(9, results.Count);
             Assert.Equal(Arm.A2, verdict.Winner);
             Assert.Equal("A2", report["adoption"]!["winner"]!.GetValue<string>());
@@ -408,7 +480,40 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Equal("helped", report["q_b"]!["a2_minus_a1"]!["verdict"]!.GetValue<string>());
             Assert.Null(report["models"]!["A0-s2026"]!["tokens_per_request"]!["all"]);
             Assert.Equal(1.0, report["arms"]!["A2"]!["accuracy"]!["mean"]!.GetValue<double>());
-            Assert.Throws<DataException>(() => MatrixCommands.Assemble(exams, b0.Take(2).ToList()));
+            Assert.Equal(["per_seed", "verdict"], report["q_b"]!["a2_minus_a0"]!.AsObject().Select(p => p.Key));
+            Assert.Equal(("t2b", false), (report["matrix"]!.GetValue<string>(), report.ContainsKey("q_d")));
+            Assert.Throws<DataException>(() => MatrixCommands.Assemble(MatrixPlan.T2b, exams, b0.Take(2).ToList()));
+
+            // Pass 2's twelve: A2-1 is the best arm on every seed, but it gets no bars, isn't ranked and is never
+            // exported; nothing that may ship qualifies (1 of 3 correct), so A0 is exported as best-not-adopted.
+            var pass2 = new List<JsonObject>();
+            foreach (var arm in TrainingPlan.Pass2Arms)
+                foreach (ulong seed in TrainingPlan.Seeds)
+                {
+                    var m = exams[0].DeepClone().AsObject();
+                    m["chosen"] = new JsonObject { ["arm"] = TrainingPlan.Name(arm), ["seed"] = seed };
+                    m["counts"]!["correct"] = arm == Arm.A2One ? 3 : 1;
+                    pass2.Add(m);
+                }
+            Assert.Throws<ArgumentException>(() => MatrixCommands.Assemble(MatrixPlan.T2b, pass2, b0));
+            (report, results, verdict) = MatrixCommands.Assemble(MatrixPlan.Pass2, pass2, b0);
+            Assert.Equal(("pass2", 12), (report["matrix"]!.GetValue<string>(), results.Count));
+            Assert.Null(verdict.Winner);
+            Assert.Equal(["A0", "A2", "A2-O"], report["adoption"]!["ranked"]!.AsArray().Select(a => a!.GetValue<string>()));
+            var bars = report["adoption"]!["bars"]!.AsObject();
+            Assert.Equal(9, bars.Count);
+            Assert.True(bars.ContainsKey("A2-O-s2026"));
+            Assert.DoesNotContain(bars, b => b.Key.StartsWith("A2-1", StringComparison.Ordinal));
+            Assert.Equal((Arm.A0, 2027UL), Adoption.Export(MatrixPlan.Pass2, results, verdict));
+            Assert.Equal(1.0, report["arms"]!["A2-1"]!["accuracy"]!["mean"]!.GetValue<double>());
+            Assert.NotNull(report["models"]!["A2-1-s2028"]);
+            Assert.Equal("hurt", report["q_b"]!["a2_minus_a2_1"]!["verdict"]!.GetValue<string>());
+            var curriculum = report["q_b"]!["a2_1_minus_a0"]!.AsObject();
+            Assert.Equal(["per_seed", "mean", "min", "max", "decides"], curriculum.Select(p => p.Key));
+            Assert.Equal(2.0 / 3, curriculum["mean"]!.GetValue<double>(), 12);
+            Assert.Equal("nothing", curriculum["decides"]!.GetValue<string>());
+            Assert.Equal("unresolved", report["q_d"]!["a2_o_minus_a2"]!["verdict"]!.GetValue<string>());
+            Assert.False(report["q_b"]!.AsObject().ContainsKey("a2_minus_a1"));
         }
         finally
         {
@@ -561,15 +666,33 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
                         ["sha256"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes($"{arm}{seed}"))).ToLowerInvariant(),
                     });
                 }
-            string Selection(object? limit, string manifest = "b47d5ff886b5457b") => new JsonObject
+            string Selection(object? limit, string manifest = "b47d5ff886b5457b", string? matrix = "t2b") => new JsonObject
             {
-                ["data_manifest"] = manifest, ["limit"] = limit is null ? null : JsonValue.Create((int)limit), ["chosen"] = chosen.DeepClone(),
+                ["matrix"] = matrix, ["data_manifest"] = manifest, ["limit"] = limit is null ? null : JsonValue.Create((int)limit),
+                ["chosen"] = chosen.DeepClone(),
             }.ToJsonString();
 
             Write("selection.json", Selection(8));
             (code, err) = Run("exam", "--runs", runs);
             Assert.Equal(1, code);
             Assert.Contains("whole split", err);
+
+            // The selection names its matrix, and the exam reads the matrix's arms from it: Pass 2's needs twelve.
+            Write("selection.json", Selection(null, matrix: null));
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("names no matrix", err);
+            Write("selection.json", Selection(null, matrix: "pass3"));
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("selection.json: no matrix named 'pass3'", err);
+            Write("selection.json", Selection(null, matrix: "pass2"));
+            (code, err) = Run("exam", "--runs", runs);
+            Assert.Equal(1, code);
+            Assert.Contains("must choose one model per arm and seed", err);
+            (code, err) = Run("select", "--runs", runs, "--matrix", "pass3");
+            Assert.Equal(2, code);
+            Assert.Contains("--matrix: no matrix named 'pass3'", err);
 
             Write("selection.json", Selection(null));
             Write("chosen/A1-s2027.dwt", "tampered");

@@ -16,7 +16,8 @@ public static class PlanEvaluation
     public const int MaxJsonTokens = DataGenerator.MaxOutputBytes;
 
     /// <summary>The request an arm decodes at a stage (§6): A0 and A2's last stage in plan mode, A1 and A2's other stages
-    /// with a trace first. The thought runs the stage's iterations; A2's last stage runs the shipped loop (cap 6, min 1).
+    /// with a trace first (A2-O and A2-1 as A2). The thought runs <see cref="TrainingPlan.DecodeIterations"/>: the stage's
+    /// iterations, and on A2's and A2-O's last stage the shipped loop (cap 6, min 1).
     /// With <paramref name="schema"/>, a masked decode uses B-16's schema mask instead of the JSON mask (opt-in, never
     /// what §8 registered), feeding each forced run in one pass unless <paramref name="batchedPrefill"/> is false.</summary>
     public static GenerationRequest Request(Arm arm, int stage, Example example, bool masked, PlanSchema? schema = null,
@@ -25,7 +26,7 @@ public static class PlanEvaluation
         if (example.View != RequestView.Raw)
             throw new DataException($"{example.Id}: decode the generated request; the generator applies the model's own view");
         bool trace = arm == Arm.A1 || (TrainingPlan.Curriculum(arm) && stage < 3);
-        int cap = TrainingPlan.Curriculum(arm) ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
+        var (min, cap) = TrainingPlan.DecodeIterations(arm, stage);
         return new GenerationRequest
         {
             Prompt = example.Request,
@@ -36,7 +37,7 @@ public static class PlanEvaluation
             MaxNewTokens = MaxJsonTokens,
             MaxTraceBytes = DataGenerator.MaxTraceBytes,
             MaxThoughtSteps = cap,
-            MinThoughtSteps = TrainingPlan.Curriculum(arm) && stage == 3 ? 1 : cap,
+            MinThoughtSteps = min,
             Temperature = 0,
         };
     }

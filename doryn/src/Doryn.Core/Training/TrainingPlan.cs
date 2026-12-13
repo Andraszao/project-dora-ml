@@ -16,6 +16,12 @@ public enum Arm
     /// stages 1, 2 and 3 (<see cref="TrainingPlan.ResetsOptimizer"/>). Named "A2-O" (<see cref="TrainingPlan.Name"/>).
     /// </summary>
     A2O,
+    /// <summary>
+    /// A2-1 (Pass 2, PATHWAY §12's entry of 2026-12-13): A2's curriculum with exactly one core iteration at &lt;|bot|&gt;
+    /// at every stage, in training and in decoding (<see cref="TrainingPlan.Iterations"/>). A comparator for Q-B that
+    /// never ships (<see cref="TrainingPlan.Ships"/>). Named "A2-1".
+    /// </summary>
+    A2One,
 }
 
 /// <summary>
@@ -67,14 +73,31 @@ public static class TrainingPlan
         return (float)(PeakLearningRate + (FinalLearningRate - (double)PeakLearningRate) * f);
     }
 
-    /// <summary>T2b's arms, in §9's order. T2b's matrix tooling (score, select, exam, probe-a2) covers these and no others.</summary>
+    /// <summary>T2b's arms, in §9's order (<see cref="MatrixPlan.T2b"/>). probe-a2 covers these and no others.</summary>
     public static readonly IReadOnlyList<Arm> T2bArms = [Arm.A0, Arm.A1, Arm.A2];
 
-    /// <summary>Whether an arm follows A2's curriculum (§6): its stages, sequences and decoding requests. A2 and A2-O.</summary>
-    public static bool Curriculum(Arm arm) => arm is Arm.A2 or Arm.A2O;
+    /// <summary>Pass 2's arms, in report order (<see cref="MatrixPlan.Pass2"/>; PATHWAY §12, 2026-12-12 and 2026-12-13).</summary>
+    public static readonly IReadOnlyList<Arm> Pass2Arms = [Arm.A0, Arm.A2, Arm.A2O, Arm.A2One];
 
-    /// <summary>An arm's name in PATHWAY, on the command line and in reports and provenance: A0, A1, A2 or A2-O.</summary>
-    public static string Name(Arm arm) => arm == Arm.A2O ? "A2-O" : arm.ToString();
+    /// <summary>
+    /// Whether an arm follows A2's curriculum (§6): its stages, its sequences' dropped lines and its decoding modes.
+    /// A2, A2-O and A2-1; the core iterations each stage runs are <see cref="Iterations"/>.
+    /// </summary>
+    public static bool Curriculum(Arm arm) => arm is Arm.A2 or Arm.A2O or Arm.A2One;
+
+    /// <summary>An arm's name in PATHWAY, on the command line and in reports and provenance: A0, A1, A2, A2-O or A2-1.</summary>
+    public static string Name(Arm arm) => arm switch
+    {
+        Arm.A2O => "A2-O",
+        Arm.A2One => "A2-1",
+        _ => arm.ToString(),
+    };
+
+    /// <summary>
+    /// Whether an arm may be ranked for §9, adopted and exported: every arm but A2-1, which is selected and examined
+    /// only as Q-B's comparator (PATHWAY §12, 2026-12-13).
+    /// </summary>
+    public static bool Ships(Arm arm) => arm != Arm.A2One;
 
     /// <summary>
     /// Whether <paramref name="step"/> starts by resetting Adam: A2-O's first step of each of stages 1, 2 and 3, never
@@ -91,15 +114,32 @@ public static class TrainingPlan
         return step < steps * 4 / 10 ? 0 : step < steps * 6 / 10 ? 1 : step < steps * 8 / 10 ? 2 : 3;
     }
 
-    /// <summary>Core iterations at &lt;|bot|&gt; at a stage: 1 at stage 0, else 2k (c = 2 per removed line).</summary>
+    /// <summary>A2's core iterations at &lt;|bot|&gt; at a stage: 1 at stage 0, else 2k (c = 2 per removed line).</summary>
     public static int ThoughtSteps(int stage) => stage == 0 ? 1 : 2 * stage;
+
+    /// <summary>
+    /// The core iterations an arm trains at &lt;|bot|&gt; at a stage: A2's and A2-O's <see cref="ThoughtSteps"/>; one for
+    /// A0, A1 and A2-1, whatever the stage.
+    /// </summary>
+    public static int Iterations(Arm arm, int stage) => arm is Arm.A2 or Arm.A2O ? ThoughtSteps(stage) : 1;
+
+    /// <summary>
+    /// The thought's iterations when an arm decodes at a stage, as (min, max): exactly <see cref="Iterations"/>, except
+    /// A2's and A2-O's last stage, which runs the shipped loop (cap 6, min 1). Only that loop can stop before its cap.
+    /// </summary>
+    public static (int Min, int Max) DecodeIterations(Arm arm, int stage)
+    {
+        if (Curriculum(arm) && stage == 3 && arm != Arm.A2One) return (1, 6);
+        int k = Iterations(arm, stage);
+        return (k, k);
+    }
 
     /// <summary>The training sequence an example becomes for an arm at a stage (§4, §6).</summary>
     public static TrainingSequence Sequence(Arm arm, int stage, Example example) => arm switch
     {
         Arm.A0 => TrainingSequence.Build(example.Request, "", example.Output, 1),
         Arm.A1 => TrainingSequence.Build(example.Request, example.Trace, example.Output, 1),
-        _ => TrainingSequence.Build(example.Request, TrainingSequence.DropLines(example.Trace, stage), example.Output, ThoughtSteps(stage)),
+        _ => TrainingSequence.Build(example.Request, TrainingSequence.DropLines(example.Trace, stage), example.Output, Iterations(arm, stage)),
     };
 
     /// <summary>The seed of one step's draw: SplitMix64's finaliser over the run's seed and the step, so steps don't share streams.</summary>

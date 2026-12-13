@@ -10,7 +10,7 @@ namespace Doryn.Training;
 /// same steps bit for bit (gate 6). Layout, little-endian:
 /// <code>
 /// "DORYNCKP"  u32 version (1 or 2)
-/// u8 arm (0 A0, 1 A1, 2 A2, 3 A2-O)  u64 seed  i64 steps N  i32 batch  f32 λ  f32 d  string manifest
+/// u8 arm (0 A0, 1 A1, 2 A2, 3 A2-O, 4 A2-1)  u64 seed  i64 steps N  i32 batch  f32 λ  f32 d  string manifest
 /// config: i32 × 13 (vocabulary, d_model, heads, KV heads, head dim, FFN, prelude/core/coda layers, context,
 ///   max/token/min thought steps), f32 × 4 (RMS ε, RoPE θ, τ_p, τ_δ), version 2 only: f32 τ_r  u32 request view
 /// i32 parameter count P

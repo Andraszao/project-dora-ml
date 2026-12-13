@@ -50,7 +50,8 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              PlanScorer (PATHWAY §8) (T2a); ParameterLayout, TrainingSequence, Backward, ModelGradient, GradientBatch
              (T3: reverse mode, per-sample buffers summed in sample order); TrainingPlan (+BatchSampler), Trainer,
              WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a run
-             directory that resumes), Matrix (export schedule, HaltingGuard, Selection, Adoption, ThoughtStats) (T2b);
+             directory that resumes), Matrix (export schedule, HaltingGuard, Selection, MatrixPlan: T2b's and Pass 2's
+             arms and comparisons, Adoption, ThoughtStats) (T2b);
              ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
@@ -119,6 +120,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   whose files keep their SHA-256, and once (its `report.json` ends it). Don't add another reader, and don't run
   anything heavy beside the exam: it times §8's throughput. Only `doryn probe-a2` passes an `ILatentProbe` (B-14), it
   reads validation only, and it refuses to start before `runs/t2b/exam/report.json` exists (gate 0's `probe_check`).
+  An arm that `TrainingPlan.Ships` refuses (A2-1, Q-B's comparator) is selected and examined like any other, but
+  `Adoption` gives it no bars and never ranks, adopts or exports it: keep every new arm's shipping status explicit,
+  and keep the matrix a named `MatrixPlan` that the sealed selection records.
 
 ## Mined rules (from `DORYN_MINING_REPORT.md`)
 
@@ -196,7 +200,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 265 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 286 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

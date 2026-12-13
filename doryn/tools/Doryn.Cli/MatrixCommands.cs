@@ -9,10 +9,11 @@ using Doryn.Weights;
 namespace Doryn.Cli;
 
 /// <summary>
-/// T2b's matrix (PATHWAY.md §5–§10 and §12): <c>score</c> decodes every export of a run on validation, <c>select</c>
-/// chooses one checkpoint per arm and seed on validation (§7) and seals the choice, and <c>exam</c> reads the test split
-/// once for the nine chosen models and B0 (§9). Each is idempotent until its last file is written: run it again after a
-/// restart and it continues. A run lives in <c>RUNS/&lt;arm&gt;-s&lt;seed&gt;/</c>.
+/// A training matrix (PATHWAY.md §5–§10 and §12; <see cref="MatrixPlan"/>: T2b's, or Pass 2's with A2-1): <c>score</c>
+/// decodes every export of a run on validation, <c>select</c> chooses one checkpoint per arm and seed on validation (§7)
+/// and seals the choice, and <c>exam</c> reads the test split once for every chosen model and B0 (§9). Each is
+/// idempotent until its last file is written: run it again after a restart and it continues. A run lives in
+/// <c>RUNS/&lt;arm&gt;-s&lt;seed&gt;/</c>, the arm by its PATHWAY name (<c>A2-1-s2026</c>).
 /// </summary>
 public static class MatrixCommands
 {
@@ -21,7 +22,7 @@ public static class MatrixCommands
     public const string ExamReport = "report.json";
     public const string SealFile = "seal.json";
 
-    public static string RunName(Arm arm, ulong seed) => $"{arm}-s{seed}";
+    public static string RunName(Arm arm, ulong seed) => $"{TrainingPlan.Name(arm)}-s{seed}";
 
     internal static string EvalPath(string run, long step, bool averaged, bool haltingOff) =>
         Path.Combine(run, "eval", CheckpointSchedule.Name(step, averaged) + (haltingOff ? "-off" : "") + ".json");
@@ -98,7 +99,7 @@ public static class MatrixCommands
         side["thought"] = ThoughtStats.Report(masked, weights.Config);
         return new JsonObject
         {
-            ["arm"] = arm.ToString(),
+            ["arm"] = TrainingPlan.Name(arm),
             ["stage"] = stage,
             ["split"] = SplitNames.Of(split),
             ["halting"] = haltingOff ? "off" : "on",
@@ -121,16 +122,18 @@ public static class MatrixCommands
     }
 
     /// <summary>
-    /// <c>select --runs DIR</c>: §7 on validation for every arm and seed. Every run must be finished and every export
-    /// scored, each report must name the file it scored by SHA-256 and the data by its manifest. The chosen weights are
-    /// written to <c>chosen/</c> (head disabled when the guard says so), decoded once more on validation masked and
-    /// unmasked (§10), and the choice is sealed in <c>selection.json</c>, which the exam requires. Once the exam has
-    /// opened the test split, the selection can't be rewritten.
+    /// <c>select --runs DIR [--matrix t2b|pass2]</c>: §7 on validation for every arm and seed of the matrix (t2b unless
+    /// told otherwise). Every run must be finished and every export scored, each report must name the file it scored by
+    /// SHA-256 and the data by its manifest. The chosen weights are written to <c>chosen/</c> (head disabled when the
+    /// guard says so), decoded once more on validation masked and unmasked (§10), and the choice is sealed in
+    /// <c>selection.json</c>, which names the matrix and which the exam requires. Once the exam has opened the test
+    /// split, the selection can't be rewritten. A2-1 is selected like every arm: never shipping changes only §9.
     /// </summary>
     public static int Select(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "runs", "dir", "threads", "limit");
+        args.Expect(0, 0, "runs", "dir", "threads", "limit", "matrix");
         string runs = args.Option("runs") ?? throw new UsageException("select needs --runs DIR");
+        var plan = ParseMatrix(args.Option("matrix", "t2b"));
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         if (File.Exists(Path.Combine(runs, ExamDirectory, SealFile)))
             throw new DataException($"{runs}: the exam has opened the test split; the selection is sealed");
@@ -141,13 +144,13 @@ public static class MatrixCommands
         long? planned = null;
         var chosen = new JsonArray();
         var candidates = new JsonObject();
-        foreach (var arm in TrainingPlan.T2bArms)
+        foreach (var arm in plan.Arms)
             foreach (ulong seed in TrainingPlan.Seeds)
             {
                 string name = RunName(arm, seed);
                 string run = Path.Combine(runs, name);
                 var info = RunInfo(run);
-                if (info.Arm != arm || info.Seed != seed) throw new DataException($"{run}: holds {info.Arm} seed {info.Seed}");
+                if (info.Arm != arm || info.Seed != seed) throw new DataException($"{run}: holds {TrainingPlan.Name(info.Arm)} seed {info.Seed}");
                 if (!info.Finished) throw new DataException($"{run}: not finished");
                 if (planned is not null && planned != info.Steps) throw new DataException($"{run}: N = {info.Steps}, the others {planned}");
                 planned = info.Steps;
@@ -165,7 +168,7 @@ public static class MatrixCommands
                             if (!File.Exists(path)) throw new DataException($"{path}: missing; run 'doryn score --run {run}'");
                             var r = ReadJson(path);
                             string weights = WeightsPath(run, step, averaged);
-                            if (r["arm"]!.GetValue<string>() != arm.ToString() || r["stage"]!.GetValue<int>() != stage
+                            if (r["arm"]!.GetValue<string>() != TrainingPlan.Name(arm) || r["stage"]!.GetValue<int>() != stage
                                 || r["split"]!.GetValue<string>() != "validation" || r["halting"]!.GetValue<string>() != (off ? "off" : "on")
                                 || r["examples"]!.GetValue<int>() != examples.Count || r["data_manifest"]!.GetValue<string>() != shortManifest
                                 || r["weights_sha256"]!.GetValue<string>() != RunCommands.Sha256(weights))
@@ -209,7 +212,7 @@ public static class MatrixCommands
                 }
                 chosen.Add(new JsonObject
                 {
-                    ["arm"] = arm.ToString(), ["seed"] = seed, ["step"] = best.Step, ["weights"] = best.Averaged ? "avg" : "raw",
+                    ["arm"] = TrainingPlan.Name(arm), ["seed"] = seed, ["step"] = best.Step, ["weights"] = best.Averaged ? "avg" : "raw",
                     ["halting"] = best.HaltingOff ? "off" : "on", ["stage"] = bestStage,
                     ["source"] = Path.GetRelativePath(runs, source), ["file"] = Path.GetRelativePath(runs, target), ["sha256"] = sha,
                     ["validation_correct"] = best.Correct, ["validation_examples"] = best.Examples,
@@ -218,7 +221,7 @@ public static class MatrixCommands
             }
         RunCommands.WriteJson(Path.Combine(runs, SelectionFile), new JsonObject
         {
-            ["data_manifest"] = shortManifest, ["planned_steps"] = planned, ["validation_examples"] = examples.Count,
+            ["matrix"] = plan.Name, ["data_manifest"] = shortManifest, ["planned_steps"] = planned, ["validation_examples"] = examples.Count,
             ["limit"] = examples.Count == data.Validation.Count ? null : examples.Count,
             ["chosen"] = chosen, ["candidates"] = candidates,
         });
@@ -227,12 +230,13 @@ public static class MatrixCommands
     }
 
     /// <summary>
-    /// <c>exam --runs DIR</c>: the test split, read once (§7, §9). It requires the sealed selection and that every chosen
-    /// file still has the SHA-256 the selection recorded, and it refuses once its report exists. Each chosen model is
-    /// decoded masked one request at a time on one thread (the scores and §8's throughput), then unmasked (reported
-    /// only); then B0. Results are written model by model, so a restart continues the same exam (the seal pins the
-    /// selection it began with). Then §9 and Q-B are applied and the report written; the winner, or when none
-    /// qualifies the best arm by §9's ordering, is exported as a <c>.dwt</c> beside it.
+    /// <c>exam --runs DIR</c>: the test split, read once (§7, §9). It requires the sealed selection, which names its
+    /// matrix, and that every chosen file still has the SHA-256 the selection recorded, and it refuses once its report
+    /// exists. Each chosen model is decoded masked one request at a time on one thread (the scores and §8's
+    /// throughput), then unmasked (reported only); then B0. Results are written model by model, so a restart continues
+    /// the same exam (the seal pins the selection it began with). Then §9 and the matrix's comparisons are applied and
+    /// the report written; the winner, or when none qualifies the best arm that may ship by §9's ordering, is exported
+    /// as a <c>.dwt</c> beside it (<see cref="Adoption.Export"/>: never A2-1).
     /// </summary>
     public static int Exam(Args args, TextWriter o)
     {
@@ -247,8 +251,10 @@ public static class MatrixCommands
         string seal = RunCommands.Sha256(selectionPath);
         var selection = ReadJson(selectionPath);
         if (selection["limit"] is not null) throw new DataException($"{selectionPath}: chosen on a sample of validation (--limit); the exam needs the whole split");
+        var plan = selection["matrix"]?.GetValue<string>() is { } matrix ? ParseMatrix(matrix, selectionPath)
+            : throw new DataException($"{selectionPath}: names no matrix; select again ('doryn select --matrix')");
         var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
-        var expected = TrainingPlan.T2bArms.SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
+        var expected = plan.Arms.SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
         if (!chosen.Select(c => RunName(RunCommands.ParseArm(c["arm"]!.GetValue<string>()), c["seed"]!.GetValue<ulong>())).SequenceEqual(expected))
             throw new DataException($"{selectionPath}: must choose one model per arm and seed, in order");
         foreach (var c in chosen)
@@ -290,22 +296,21 @@ public static class MatrixCommands
 
         var b0 = new TemplateRetrieval(new DataGenerator(sources), data.Train);
         var b0Scores = test.Select(e => scorer.Score(e, b0.Answer(e.Request).Output)).ToList();
-        var (report, results, verdict) = Assemble(models, b0Scores);
+        var (report, results, verdict) = Assemble(plan, models, b0Scores);
         report["selection_sha256"] = seal;
         report["data_manifest"] = DataManifest.ShortHash(manifest);
         report["test_examples"] = test.Count;
         report["pace"] = new JsonObject { ["reference_ms"] = pace.ReferenceMs, ["pace"] = pace.Pace };
 
-        // The winner ships (§9); with none, the best arm by §9's ordering is exported too, marked as not adopted.
-        var exportArm = verdict.Winner ?? Adoption.Rank(results, TrainingPlan.T2bArms);
-        ulong exportSeed = verdict.ShippedSeed ?? Adoption.MedianSeed(results, exportArm);
-        var exported = chosen.Single(c => c["arm"]!.GetValue<string>() == exportArm.ToString() && c["seed"]!.GetValue<ulong>() == exportSeed);
+        // The winner ships (§9); with none, the best arm that may ship by §9's ordering is exported, marked as not adopted.
+        var (exportArm, exportSeed) = Adoption.Export(plan, results, verdict);
+        var exported = chosen.Single(c => c["arm"]!.GetValue<string>() == TrainingPlan.Name(exportArm) && c["seed"]!.GetValue<ulong>() == exportSeed);
         string exportPath = Path.Combine(examDir, verdict.Winner is null ? "best-not-adopted.dwt" : "winner.dwt");
         using (var file = WeightFile.OpenMapped(Path.Combine(runs, exported["file"]!.GetValue<string>())))
             WeightFileWriter.Write(file.Weights, exportPath);
         report["export"] = new JsonObject
         {
-            ["adopted"] = verdict.Winner is not null, ["arm"] = exportArm.ToString(), ["seed"] = exportSeed,
+            ["adopted"] = verdict.Winner is not null, ["arm"] = TrainingPlan.Name(exportArm), ["seed"] = exportSeed,
             ["file"] = Path.GetFileName(exportPath), ["sha256"] = RunCommands.Sha256(exportPath),
         };
         RunCommands.WriteJson(reportPath, report);
@@ -314,10 +319,11 @@ public static class MatrixCommands
     }
 
     /// <summary>
-    /// §9 and Q-B over the nine chosen models' results (<see cref="ExamModel"/>'s documents, in any order) and B0's
-    /// scores on the same examples: every metric per model, the spread over seeds per arm, the bars, the winner and Q-B.
+    /// §9 and the matrix's comparisons over the chosen models' results (<see cref="ExamModel"/>'s documents, in any
+    /// order) and B0's scores on the same examples: every metric per model, the spread over seeds per arm, the bars of
+    /// the arms that may ship, the winner, and each comparison under its question (<c>q_b</c>, and <c>q_d</c> in Pass 2).
     /// </summary>
-    public static (JsonObject Report, List<SeedResult> Results, AdoptionVerdict Verdict) Assemble(IReadOnlyList<JsonObject> exams,
+    public static (JsonObject Report, List<SeedResult> Results, AdoptionVerdict Verdict) Assemble(MatrixPlan plan, IReadOnlyList<JsonObject> exams,
                                                                                                    IReadOnlyList<ExampleScore> b0Scores)
     {
         var results = new List<SeedResult>();
@@ -339,26 +345,28 @@ public static class MatrixCommands
         }
         var b0 = PlanScorer.Aggregate(b0Scores);
         if (results.Any(r => r.Examples != b0Scores.Count)) throw new DataException("B0 and the models were scored on different examples");
-        var verdict = Adoption.Decide(results, b0.Accuracy.Numerator, b0.Accuracy.Denominator);
+        var verdict = Adoption.Decide(plan, results, b0.Accuracy.Numerator, b0.Accuracy.Denominator);
         var report = new JsonObject
         {
+            ["matrix"] = plan.Name,
             ["b0"] = PlanScorer.Report(b0Scores),
             ["models"] = models,
-            ["arms"] = new JsonObject([.. TrainingPlan.T2bArms.Select(a => KeyValuePair.Create(a.ToString(), (JsonNode?)ArmSummary(results, a)))]),
+            ["arms"] = new JsonObject([.. plan.Arms.Select(a => KeyValuePair.Create(TrainingPlan.Name(a), (JsonNode?)ArmSummary(results, a)))]),
             ["adoption"] = new JsonObject
             {
+                ["ranked"] = new JsonArray([.. plan.Shipping.Select(a => (JsonNode)TrainingPlan.Name(a))]),
                 ["bars"] = new JsonObject([.. verdict.Bars.OrderBy(b => b.Key.Item1).ThenBy(b => b.Key.Item2)
                     .Select(b => KeyValuePair.Create(RunName(b.Key.Item1, b.Key.Item2), (JsonNode?)b.Value.ToJson()))]),
-                ["qualifying"] = new JsonArray([.. verdict.Qualifying.Select(a => (JsonNode)a.ToString())]),
-                ["winner"] = verdict.Winner?.ToString(),
+                ["qualifying"] = new JsonArray([.. verdict.Qualifying.Select(a => (JsonNode)TrainingPlan.Name(a))]),
+                ["winner"] = verdict.Winner is { } w ? TrainingPlan.Name(w) : null,
                 ["shipped_seed"] = verdict.ShippedSeed,
             },
-            ["q_b"] = new JsonObject
-            {
-                ["a2_minus_a1"] = QB(results, Arm.A1, verdict.LatentVsTrace),
-                ["a2_minus_a0"] = QB(results, Arm.A0, verdict.LatentVsDirect),
-            },
         };
+        foreach (var c in plan.Comparisons)
+        {
+            if (report[c.Question] is not JsonObject question) report[c.Question] = question = new JsonObject();
+            question[c.Key] = Difference(results, c, verdict);
+        }
         return (report, results, verdict);
     }
 
@@ -432,13 +440,35 @@ public static class MatrixCommands
         };
     }
 
-    private static JsonObject QB(IReadOnlyList<SeedResult> results, Arm other, string verdict) => new()
+    /// <summary>
+    /// One comparison's test accuracy differences, seed by seed: with the verdict when it is a reading, else with their
+    /// mean, minimum and maximum over seeds (reported only).
+    /// </summary>
+    private static JsonObject Difference(IReadOnlyList<SeedResult> results, Comparison c, AdoptionVerdict verdict)
     {
-        ["per_seed"] = new JsonArray([.. results.Where(r => r.Arm == Arm.A2).OrderBy(r => r.Seed).Select(a2 => (JsonNode)new JsonObject
+        var diffs = results.Where(r => r.Arm == c.Arm).OrderBy(r => r.Seed)
+            .Select(a => (a.Seed, Value: (double)(a.Correct - results.Single(r => r.Arm == c.Other && r.Seed == a.Seed).Correct) / a.Examples))
+            .ToList();
+        var o = new JsonObject
         {
-            ["seed"] = a2.Seed,
-            ["difference"] = (double)(a2.Correct - results.Single(r => r.Arm == other && r.Seed == a2.Seed).Correct) / a2.Examples,
-        })]),
-        ["verdict"] = verdict,
-    };
+            ["per_seed"] = new JsonArray([.. diffs.Select(d => (JsonNode)new JsonObject { ["seed"] = d.Seed, ["difference"] = d.Value })]),
+        };
+        if (c.Reading) o["verdict"] = verdict.Readings[c.Key];
+        else
+        {
+            o["mean"] = diffs.Average(d => d.Value);
+            o["min"] = diffs.Min(d => d.Value);
+            o["max"] = diffs.Max(d => d.Value);
+            o["decides"] = "nothing";
+        }
+        return o;
+    }
+
+    /// <summary>A matrix by name (<see cref="MatrixPlan.Named"/>); on the command line a usage error, in a file a data error.</summary>
+    private static MatrixPlan ParseMatrix(string name, string? file = null)
+    {
+        try { return MatrixPlan.Named(name); }
+        catch (ArgumentException e) when (file is null) { throw new UsageException($"--matrix: {e.Message}"); }
+        catch (ArgumentException e) { throw new DataException($"{file}: {e.Message}"); }
+    }
 }

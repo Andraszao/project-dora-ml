@@ -146,7 +146,8 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             hash.Add(t.AveragedModel().Parameters);
             return hash.Value.ToString("x16");
         }
-        Assert.Equal((Golden.TrainA0, Golden.TrainA1, Golden.TrainA2, Golden.TrainA2O), (Run(Arm.A0), Run(Arm.A1), Run(Arm.A2), Run(Arm.A2O)));
+        Assert.Equal((Golden.TrainA0, Golden.TrainA1, Golden.TrainA2, Golden.TrainA2O, Golden.TrainA2One),
+                     (Run(Arm.A0), Run(Arm.A1), Run(Arm.A2), Run(Arm.A2O), Run(Arm.A2One)));
     }
 
     [Fact]
@@ -257,9 +258,66 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Equal(a2.ThoughtSteps, a2o.ThoughtSteps);
             Assert.Equal(PlanEvaluation.Request(Arm.A2, stage, e, masked: true), PlanEvaluation.Request(Arm.A2O, stage, e, masked: true));
         }
-        Assert.Equal(["A0", "A1", "A2", "A2-O"], Enum.GetValues<Arm>().Select(TrainingPlan.Name));
-        Assert.Equal([false, false, true, true], Enum.GetValues<Arm>().Select(TrainingPlan.Curriculum));
+        Assert.Equal(["A0", "A1", "A2", "A2-O", "A2-1"], Enum.GetValues<Arm>().Select(TrainingPlan.Name));
+        Assert.Equal([false, false, true, true, true], Enum.GetValues<Arm>().Select(TrainingPlan.Curriculum));
         Assert.Equal([Arm.A0, Arm.A1, Arm.A2], TrainingPlan.T2bArms);
+    }
+
+    /// <summary>
+    /// Pass 2 (PATHWAY §12, 2026-12-13): A2-1 is A2's recipe in every point but one: exactly one core iteration at
+    /// &lt;|bot|&gt; at every stage, in training and in decoding. Its stages, dropped lines and modes are A2's; it never
+    /// resets Adam, the halting guard never applies to it (one iteration can't stop early), and it is the one arm that
+    /// doesn't ship. A checkpoint records it as arm 4 and resumes as A2-1, bit for bit.
+    /// </summary>
+    [Fact]
+    public void A2OneIsA2WithOneCoreIterationAtEveryStage()
+    {
+        const long n = 100;
+        var steps = Enumerable.Range(0, (int)n).Select(s => (long)s).ToList();
+        Assert.Equal(steps.Select(s => TrainingPlan.Stage(Arm.A2, s, n)), steps.Select(s => TrainingPlan.Stage(Arm.A2One, s, n)));
+        Assert.DoesNotContain(steps, s => TrainingPlan.ResetsOptimizer(Arm.A2One, s, n));
+        Assert.DoesNotContain(steps, s => CheckpointSchedule.Guarded(Arm.A2One, s, n));
+        Assert.Equal(steps.Select(s => CheckpointSchedule.Stage(Arm.A2, s, n) == 3), steps.Select(s => CheckpointSchedule.Guarded(Arm.A2, s, n)));
+
+        int[] stages = [0, 1, 2, 3];
+        Assert.Equal([1, 2, 4, 6], stages.Select(s => TrainingPlan.Iterations(Arm.A2, s)));
+        Assert.Equal([1, 2, 4, 6], stages.Select(s => TrainingPlan.Iterations(Arm.A2O, s)));
+        foreach (var arm in new[] { Arm.A0, Arm.A1, Arm.A2One })
+            Assert.Equal([1, 1, 1, 1], stages.Select(s => TrainingPlan.Iterations(arm, s)));
+        Assert.Equal([(1, 1), (2, 2), (4, 4), (1, 6)], stages.Select(s => TrainingPlan.DecodeIterations(Arm.A2, s)));
+        Assert.Equal([(1, 1), (1, 1), (1, 1), (1, 1)], stages.Select(s => TrainingPlan.DecodeIterations(Arm.A2One, s)));
+
+        var e = f.Data.Train.First(x => x.Category == Category.P && x.Trace.Split('\n').Length == 3);
+        foreach (int stage in stages)
+        {
+            var (a2, one) = (TrainingPlan.Sequence(Arm.A2, stage, e), TrainingPlan.Sequence(Arm.A2One, stage, e));
+            Assert.Equal(a2.Tokens, one.Tokens);
+            Assert.Equal(a2.Scored, one.Scored);
+            Assert.Equal((a2.ThoughtPosition, 1), (one.ThoughtPosition, one.ThoughtSteps));
+            var request = PlanEvaluation.Request(Arm.A2One, stage, e, masked: true);
+            Assert.Equal(PlanEvaluation.Request(Arm.A2, stage, e, masked: true) with { MinThoughtSteps = 1, MaxThoughtSteps = 1 }, request);
+            Assert.Equal(stage < 3 ? GenerationMode.TracePlan : GenerationMode.Plan, request.Mode);
+        }
+        Assert.Equal([true, true, true, true, false], Enum.GetValues<Arm>().Select(TrainingPlan.Ships));
+        Assert.Equal([Arm.A0, Arm.A2, Arm.A2O, Arm.A2One], TrainingPlan.Pass2Arms);
+
+        var train = Short(4);
+        var whole = new Trainer(Tiny, Options(arm: Arm.A2One, steps: 5), train);
+        while (!whole.Finished) Assert.False(whole.TrainStep().OptimizerReset);
+        var end = TrainingCheckpoint.Serialize(whole);
+        var first = new Trainer(Tiny, Options(arm: Arm.A2One, steps: 5), train);
+        for (int s = 0; s < 3; s++) first.TrainStep();
+        var bytes = TrainingCheckpoint.Serialize(first);
+        Assert.Equal(4, bytes[12]);
+        var resumed = TrainingCheckpoint.Deserialize(bytes, train, threads: 2);
+        Assert.Equal((Arm.A2One, 3L), (resumed.Options.Arm, resumed.Step));
+        while (!resumed.Finished) resumed.TrainStep();
+        Assert.Equal(end, TrainingCheckpoint.Serialize(resumed));
+
+        // Arm 5 doesn't exist: a checkpoint that names it is refused, even with a good checksum.
+        bytes[12] = 5;
+        BitConverter.GetBytes(Crc32C.Compute(bytes.AsSpan(0, bytes.Length - 4))).CopyTo(bytes, bytes.Length - 4);
+        Assert.Contains("unknown arm 5", Assert.Throws<InvalidDataException>(() => TrainingCheckpoint.Deserialize(bytes, train, threads: 1)).Message);
     }
 
     /// <summary>
