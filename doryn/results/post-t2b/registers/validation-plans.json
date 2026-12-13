@@ -1,0 +1,22 @@
+{
+ "P": 800,
+ "plans_sha256": "8469e6f9af1b81d4e140a4e3654a8ed47d04f3395bce121b230e5bb3cb997b2e",
+ "views_sha256": "9ab0da54d79364ead560842f8b52eca954b592779f0473212380e3188e6a802c",
+ "ambiguous": [
+  "validation/sum-scale/0002",
+  "validation/sum-scale/0003",
+  "validation/sum-scale/0005",
+  "validation/sum-scale/0008",
+  "validation/sum-scale/0010",
+  "validation/sum-scale/0012",
+  "validation/sum-scale/0016",
+  "validation/sum-scale/0017",
+  "validation/sum-scale/0018",
+  "validation/sum-scale-prefix/0001",
+  "validation/sum-scale-prefix/0002",
+  "validation/sum-scale-prefix/0013",
+  "validation/sum-scale-prefix/0017",
+  "validation/sum-scale-prefix/0019",
+  "validation/sum-scale-prefix/0020"
+ ]
+}

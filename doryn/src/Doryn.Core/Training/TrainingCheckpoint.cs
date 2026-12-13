@@ -95,6 +95,8 @@ public static class TrainingCheckpoint
         var config = ReadConfig(r, version);
         if (VersionFor(config) != version)
             throw new InvalidDataException($"a version {version} checkpoint of a config that version {VersionFor(config)} holds");
+        if (train.FirstOrDefault(e => e.View != config.RequestView) is { } other)
+            throw new InvalidDataException($"the checkpoint's model reads request view {config.RequestView}, and {other.Id} is in view {other.View}");
         int p = r.ReadInt32();
         long step = r.ReadInt64();
         long adamStep = r.ReadInt64();
@@ -139,7 +141,7 @@ public static class TrainingCheckpoint
         var i = Enumerable.Range(0, 13).Select(_ => r.ReadInt32()).ToArray();
         var f = Enumerable.Range(0, 4).Select(_ => r.ReadSingle()).ToArray();
         float tau = version >= 2 ? r.ReadSingle() : 0f;
-        uint view = version >= 2 ? r.ReadUInt32() : 0u;   // all 32 bits: the config refuses every view but 0
+        uint view = version >= 2 ? r.ReadUInt32() : 0u;   // all 32 bits: the config refuses a view this build lacks
         try
         {
             return new ModelConfig

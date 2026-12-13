@@ -224,9 +224,12 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Equal("checkpoint version 0; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(0u))));
         Assert.Contains("version 1 holds", Refused(Patched(At, BitConverter.GetBytes(0f))));
         Assert.Contains("relative_convergence", Refused(Patched(At, BitConverter.GetBytes(1f))));
-        Assert.Contains("request_view 1 ", Refused(Patched(At + 4, BitConverter.GetBytes(1u))));
+        Assert.Contains("request_view 2 ", Refused(Patched(At + 4, BitConverter.GetBytes(2u))));
         Assert.Contains("request_view 4294967295 ", Refused(Patched(At + 4, BitConverter.GetBytes(uint.MaxValue))));
         Assert.Equal(0.25f, TrainingCheckpoint.Deserialize(Patched(At, BitConverter.GetBytes(0.25f)), train, 1).Model.Config.RelativeConvergence);
+        var view1 = Patched(At + 4, BitConverter.GetBytes(1u));
+        Assert.Contains("reads request view 1, and ", Refused(view1));
+        Assert.Equal(1, TrainingCheckpoint.Deserialize(view1, [.. train.Select(e => f.Generator.InView(e, 1))], 1).Model.Config.RequestView);
     }
 
     /// <summary>

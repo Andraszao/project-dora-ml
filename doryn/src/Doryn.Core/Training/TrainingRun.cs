@@ -145,6 +145,8 @@ public sealed class TrainingRun
         int stage = CheckpointSchedule.Stage(arm, Trainer.Step, Trainer.Options.Steps);
         var batch = new GradientBatch(Trainer.Model, Trainer.Options.Threads, Trainer.Options.HaltLambda);
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (sample.FirstOrDefault(e => e.View != Trainer.Model.Config.RequestView) is { } other)
+            throw new ArgumentException($"the model reads request view {Trainer.Model.Config.RequestView}, and {other.Id} is in view {other.View}", nameof(sample));
         var loss = batch.Evaluate([.. sample.Select(e => TrainingPlan.Sequence(arm, stage, e))]);
         var point = new JsonObject
         {
@@ -193,6 +195,7 @@ public sealed class TrainingRun
             ["batch"] = o.BatchSize,
             ["data_manifest"] = o.Manifest,
             ["relative_convergence"] = Trainer.Model.Config.RelativeConvergence,
+            ["request_view"] = Trainer.Model.Config.RequestView,
             ["parameters"] = Trainer.Model.Layout.Count,
             ["weights_sha256"] = Trainer.Hash(Trainer.Model.Parameters),
             ["steps_logged"] = _steps.Count,

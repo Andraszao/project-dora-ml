@@ -41,8 +41,8 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
   Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives, registry
              keyed by name@version, RegistryDocs), Workflows/ (definition, templates, Repeat unrolling, validator with
              dead outputs, executor + dry runner, promotion, TriggerOverlap, ScheduleBook), Routing/ (DeterministicRouter,
-             ExactMath, SpeedBudget), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer), Suggest.cs,
-             Orchestrator.cs
+             ExactMath, SpeedBudget), Planning/ (ActionPlan, LatentPlanner, AdHocChain, Crystallizer,
+             Registers: the request view's extractor), Suggest.cs, Orchestrator.cs
   Bench/     Brick 5: BenchmarkRunner (Footprint), MachineProbe (sysfs caches), MemoryProbe
   Training/  Brick 6 (B-11): OverlapAudit (exact n-gram leakage audit), AdamOptimizer (ported from dora-bio, MIT) (T1);
              DataSources, DataGenerator (SplitMix64, symbolic teacher), DataManifest, TemplateRetrieval (B0),
@@ -57,7 +57,8 @@ tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, Automat
                          ProbeCommands: probe-a2, after the exam)
 tools/t2b.sh             T2b's driver (PATHWAY §12): train and score 3 arms × 3 seeds in runs/t2b/, select, the one exam
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
-  Fixtures/              format-1.<m>.dwt, one per shipped weight-format minor; gate 3 pins each SHA-256. Never edit one
+  Fixtures/              format-1.<m>*.dwt, the pinned files of each shipped weight-format minor (1.1 has two, view 0
+                         and view 1); gate 3 pins each SHA-256. Never edit one
 workflows/draft/         six example workflows (the tests load them; keep their dry runs green and their examples apart)
 ```
 
@@ -153,8 +154,9 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   pinned by hash. Learned in dora-bio formats 2→8, gaonet's pipelines, Pocket-Sim's saves and n8n's `typeVersion`.
   **Met (B-4, B-5):** actions carry `@version` and lookups are exact; the activation record stores `execution_order`
   and the resolved `name@version` list; SPEC §3.5 states the weight format's evolution rules, and gate 3 pins
-  `Fixtures/format-1.0.dwt` and `format-1.1.dwt` by SHA-256. A new minor adds a fixture and a hash; it never edits an
-  old one. The writer writes the lowest minor that holds a model, so a model with no newer field keeps its old bytes.
+  `Fixtures/format-1.0.dwt`, `format-1.1.dwt` and `format-1.1-view1.dwt` by SHA-256. A new minor adds a fixture and
+  a hash; it never edits an old one. The writer writes the lowest minor that holds a model, so a model with no newer
+  field keeps its old bytes.
 - **Docs are code.** Numbers in README.md and SPEC.md must be recomputed by a gate. Every audited repository's docs
   drifted. **Met (B-8)** for the planted-bug counts, the gate list and ranges, and the figures the code defines
   (`mutations_check` and `docs_check` in bricks.sh, `ScaffoldTests.DocumentedFiguresMatchTheCode`). A new number in a
@@ -193,7 +195,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 230 planted bugs (about 2.5 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 265 planted bugs (about 2.5 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
@@ -219,8 +221,13 @@ every shard succeeded. Change the shards and the workflow's `shard:` matrix toge
   (`$'…\n…'`), which the entry's source text spells as backslash-n.
 - Gate 0 runs a nested `./bricks.sh --self-test 0` and interrupts it (about 4 s). `DORYN_NESTED=1` stops the nested
   run from doing the same; don't set it yourself.
-- A crystallized chain is constant (literal parameters, no inputs), so it can't fail. To give it a negative test,
-  turn a literal into an input with the observed value as its default.
+- A crystallized chain from a view-0 plan is constant (literal parameters, no inputs), so it can't fail. To give it a
+  negative test, turn a literal into an input with the observed value as its default. A view-1 plan's chain already
+  declares its registers as typed inputs (SPEC §6.1a).
+- A request-view-1 model reads `RequestView.Of(request).Text`, never the raw request; `Generator` applies the view
+  itself. Training examples go into the view through `DataGenerator.InView` (P's gold in register form), and the
+  trainer, a checkpoint, the curve and the scorer refuse examples or decodes in another view. Score a decode in the
+  view it read (`GenerationResult.View`), against the raw example.
 - `MiniJsonSchema`'s `oneOf` reports the errors of the one branch that is clearly closest (fewest errors), so a node
   with a bad `action` still says `$.nodes[0].action: …`, not "matches none of 2 shapes".
 - Unrolled repeat ids contain `#` (`total#3#acc`). The template grammar accepts them so the graph stage can check the

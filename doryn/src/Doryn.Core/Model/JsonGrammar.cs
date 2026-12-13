@@ -54,6 +54,9 @@ public struct JsonGrammar
     /// <summary>Inside a string (a key's or a value's), where whitespace is text (B-16's plan mask reads it).</summary>
     public readonly bool InString => _mode is Mode.String or Mode.Escape or Mode.Hex;
 
+    /// <summary>Inside a string that is a value, not a key (the plan mask tracks templates in these only).</summary>
+    public readonly bool InValueString => InString && !_keyString;
+
     /// <summary>Whether <paramref name="b"/> may come next.</summary>
     public readonly bool CanAccept(byte b)
     {

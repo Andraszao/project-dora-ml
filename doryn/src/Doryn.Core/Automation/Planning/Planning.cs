@@ -37,7 +37,8 @@ public sealed record ActionsPlan(IReadOnlyList<PlanStep> Steps) : ActionPlan;
 
 public sealed record WorkflowPlan(JsonObject Document) : ActionPlan;
 
-public sealed record PlanResult(ActionPlan? Plan, string RawText, string? Problem, GenerationResult? Generation);
+/// <summary>A plan and the request view it was made from (PATHWAY_NEXT §2.6): view 1's registers are the chain's inputs.</summary>
+public sealed record PlanResult(ActionPlan? Plan, string RawText, string? Problem, GenerationResult? Generation, RequestView? View = null);
 
 /// <summary>Tier 2: turns a request Tier 1 didn't match into an <see cref="ActionPlan"/>.</summary>
 public interface IPlanner
@@ -57,41 +58,49 @@ public sealed class LatentPlanner(Generator generator, int maxNewTokens = 256, i
         {
             Prompt = request, Mode = GenerationMode.Plan, MaxNewTokens = maxNewTokens, MaxThoughtSteps = maxThoughtSteps,
         });
-        if (result.JsonError is { } refused) return new PlanResult(null, result.Text, $"not JSON: {refused}", result);
-        if (result.Json is null) return new PlanResult(null, result.Text, $"no JSON object (stopped: {result.Stop})", result);
+        if (result.JsonError is { } refused) return new PlanResult(null, result.Text, $"not JSON: {refused}", result, result.View);
+        if (result.Json is null) return new PlanResult(null, result.Text, $"no JSON object (stopped: {result.Stop})", result, result.View);
         var plan = ActionPlan.Parse(result.Json, out var problems);
-        return new PlanResult(plan, result.Text, plan is null ? "not an ActionPlan: " + string.Join("; ", problems.Take(3)) : null, result);
+        return new PlanResult(plan, result.Text, plan is null ? "not an ActionPlan: " + string.Join("; ", problems.Take(3)) : null, result, result.View);
     }
 }
 
-/// <summary>A planner that returns fixed plans by exact request; for tests and for scripted demos.</summary>
-public sealed class ScriptedPlanner(IReadOnlyDictionary<string, string> plans) : IPlanner
+/// <summary>
+/// A planner that returns fixed plans by exact request; for tests and for scripted demos. It reads requests through
+/// <paramref name="requestView"/>, as a model with that view would (PATHWAY_NEXT §2.6).
+/// </summary>
+public sealed class ScriptedPlanner(IReadOnlyDictionary<string, string> plans, int requestView = RequestView.Raw) : IPlanner
 {
     public PlanResult Plan(string request)
     {
-        if (!plans.TryGetValue(request.Trim(), out var json)) return new PlanResult(null, "", "no scripted plan", null);
+        var view = RequestView.Of(request, requestView);
+        if (!plans.TryGetValue(request.Trim(), out var json)) return new PlanResult(null, "", "no scripted plan", null, view);
         JsonNode? document;
         try { document = JsonValues.Parse(json); }
-        catch (JsonException e) { return new PlanResult(null, json, $"not JSON: {e.Message}", null); }
+        catch (JsonException e) { return new PlanResult(null, json, $"not JSON: {e.Message}", null, view); }
         var plan = ActionPlan.Parse(document, out var problems);
-        return new PlanResult(plan, json, plan is null ? string.Join("; ", problems) : null, null);
+        return new PlanResult(plan, json, plan is null ? string.Join("; ", problems) : null, null, view);
     }
 }
 
 /// <summary>
 /// Ad-hoc chains: steps become a manual workflow with edges i → i+1 and no permissions, so only scope-free actions
-/// can pass the scope stage. They go through the same validator and executor as any workflow.
+/// can pass the scope stage. They go through the same validator and executor as any workflow. A chain built from a
+/// view-1 request declares one input per register its plan reads (PATHWAY_NEXT §2.6) and runs with their values.
 /// </summary>
 public static class AdHocChain
 {
     public const string Id = "ad-hoc";
 
-    public static WorkflowDefinition Build(IReadOnlyList<PlanStep> steps) => new()
+    public static WorkflowDefinition Build(IReadOnlyList<PlanStep> steps) => Build(steps, []);
+
+    /// <summary>The chain, declaring <paramref name="inputs"/> (required, no default): the registers its plan reads.</summary>
+    public static WorkflowDefinition Build(IReadOnlyList<PlanStep> steps, IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs) => new()
     {
         Id = Id,
         Name = "ad-hoc chain",
         Trigger = new ManualTrigger(),
-        Inputs = [],
+        Inputs = [.. inputs.Select(i => new InputSpec(i.Name, i.Type, Required: true, Default: null, HasDefault: false))],
         Permissions = Permissions.PureOnly,
         Nodes = steps.Select((s, i) => new WorkflowNode(s.Id, s.Action, (JsonObject)s.Params.DeepClone(), i)).ToList(),
         Edges = steps.Zip(steps.Skip(1)).Select(p => new WorkflowEdge(p.First.Id, p.Second.Id)).ToList(),
@@ -100,9 +109,131 @@ public static class AdHocChain
         Author = "doryn",
     };
 
-    /// <summary>Static checks (graph and scopes); empty when the chain may run.</summary>
+    /// <summary>The values a chain built with <paramref name="inputs"/> runs with.</summary>
+    public static JsonObject Values(IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs)
+    {
+        var o = new JsonObject();
+        foreach (var (name, _, value) in inputs) o[name] = JsonValues.Clone(value);
+        return o;
+    }
+
+    /// <summary>
+    /// The inputs a plan's chain declares under the request view its model read (PATHWAY_NEXT §2.6): none under view 0,
+    /// so a plan that reads an input fails validation there as before registers; otherwise the registers the steps read,
+    /// bound by <see cref="RequestView.Bind"/>. Null, with the reason, when the steps read an input the view lacks.
+    /// </summary>
+    public static (IReadOnlyList<(string Name, string Type, JsonNode Value)>? Inputs, string? Problem) Inputs(IReadOnlyList<PlanStep> steps,
+                                                                                                              RequestView? view) =>
+        view is { Version: > RequestView.Raw } v ? v.Bind(InputsRead(steps)) : ([], null);
+
+    /// <summary>The input names a plan's steps read, in ordinal order: the registers it uses. A malformed string gives none.</summary>
+    public static IReadOnlyList<string> InputsRead(IReadOnlyList<PlanStep> steps)
+    {
+        var names = new SortedSet<string>(StringComparer.Ordinal);
+        foreach (var s in steps) Collect(s.Params, names);
+        return [.. names];
+
+        static void Collect(JsonNode? node, SortedSet<string> names)
+        {
+            switch (node)
+            {
+                case JsonObject o:
+                    foreach (var (_, v) in o) Collect(v, names);
+                    break;
+                case JsonArray a:
+                    foreach (var v in a) Collect(v, names);
+                    break;
+                case JsonValue v when JsonValues.TypeOf(v) == "string":
+                    try { names.UnionWith(Templates.Split(v.GetValue<string>()).OfType<TemplateRef>().Where(r => r.Root == TemplateRoot.Input).Select(r => r.Name)); }
+                    catch (TemplateException) { /* reported by the graph stage */ }
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Static checks (graph, scopes and registers); empty when the chain may run.</summary>
     public static IReadOnlyList<Finding> Check(WorkflowValidator validator, WorkflowDefinition chain) =>
-        [.. validator.CheckGraph(chain), .. validator.CheckScopes(chain)];
+        [.. validator.CheckGraph(chain), .. validator.CheckScopes(chain), .. CheckRegisters(validator.Registry, chain)];
+
+    /// <summary>
+    /// PATHWAY_NEXT §2.6's rules for a chain's inputs: an input is read only as a whole JSON string value, without a path
+    /// (never inside a longer string, which would turn a number or an object into text); a whole input at a parameter
+    /// has a declared type that parameter takes (array items and object members are untyped, so take any); and every
+    /// declared input is read. A chain without inputs passes as before, except a non-whole input reference.
+    /// </summary>
+    public static IReadOnlyList<Finding> CheckRegisters(ActionRegistry registry, WorkflowDefinition chain)
+    {
+        var findings = new List<string>();
+        var read = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var node in chain.Nodes)
+        {
+            var action = registry.Find(node.Action);
+            foreach (var (name, value) in node.Params)
+            {
+                string where = $"node '{node.Id}'.params.{name}";
+                if (WholeInput(value) is { } whole)
+                {
+                    read.Add(whole.Name);
+                    var spec = action?.Parameters.FirstOrDefault(p => p.Name == name);
+                    if (spec is not null && chain.FindInput(whole.Name) is { } input && !Takes(spec.Type, input.Type))
+                        findings.Add($"{where}: input '{whole.Name}' is typed {input.Type}; {node.Action} takes {spec.Type.ToString().ToLowerInvariant()} here");
+                }
+                else Nested(where, value, read, findings);
+            }
+        }
+        foreach (var input in chain.Inputs.Where(i => !read.Contains(i.Name)))
+            findings.Add($"input '{input.Name}' is declared and never read");
+        return findings.Select(f => new Finding(CheckStage.Graph, f)).ToList();
+    }
+
+    /// <summary>A string that is exactly <c>{{ inputs.&lt;name&gt; }}</c> (no path), as a reference; null otherwise.</summary>
+    private static TemplateRef? WholeInput(JsonNode? value)
+    {
+        if (value is not JsonValue v || JsonValues.TypeOf(v) != "string") return null;
+        try { return Templates.Split(v.GetValue<string>()) is [TemplateRef { Root: TemplateRoot.Input, Path.Count: 0 } r] ? r : null; }
+        catch (TemplateException) { return null; }
+    }
+
+    private static void Nested(string where, JsonNode? value, HashSet<string> read, List<string> findings)
+    {
+        switch (value)
+        {
+            case JsonObject o:
+                foreach (var (k, v) in o) Member($"{where}.{k}", v, read, findings);
+                break;
+            case JsonArray a:
+                for (int i = 0; i < a.Count; i++) Member($"{where}[{i}]", a[i], read, findings);
+                break;
+            case JsonValue v when JsonValues.TypeOf(v) == "string":
+                IReadOnlyList<object> parts;
+                try { parts = Templates.Split(v.GetValue<string>()); }
+                catch (TemplateException) { return; }                    // reported by the graph stage
+                foreach (var r in parts.OfType<TemplateRef>().Where(r => r.Root == TemplateRoot.Input))
+                {
+                    read.Add(r.Name);
+                    findings.Add(r.Path.Count > 0 && parts.Count == 1
+                        ? $"{where}: '{{{{ {r.Text} }}}}' reads a path; an input is read whole"
+                        : $"{where}: '{{{{ {r.Text} }}}}' is inside a longer string; an input is read only as a whole string value");
+                }
+                break;
+        }
+    }
+
+    /// <summary>An array item or an object member: untyped, so a whole input of any type is fine.</summary>
+    private static void Member(string where, JsonNode? value, HashSet<string> read, List<string> findings)
+    {
+        if (WholeInput(value) is { } whole) read.Add(whole.Name);
+        else Nested(where, value, read, findings);
+    }
+
+    /// <summary>Whether a parameter of <paramref name="type"/> takes an input declared as <paramref name="inputType"/>.</summary>
+    private static bool Takes(ParamType type, string inputType) => type switch
+    {
+        ParamType.Any => true,
+        ParamType.Number => inputType is "number" or "integer",
+        ParamType.Integer => inputType is "integer" or "number",          // a number input is checked for an integer at run time
+        _ => InputTypes.ToParamType(inputType) == type,
+    };
 }
 
 /// <summary>
@@ -127,7 +258,31 @@ public sealed partial class Crystallizer(WorkflowStore store)
     }
 
     /// <summary>The draft document (a query: nothing is written).</summary>
-    public static JsonObject Draft(string request, IReadOnlyList<PlanStep> steps, JsonNode? observedOutput, DateTimeOffset now) => new()
+    public static JsonObject Draft(string request, IReadOnlyList<PlanStep> steps, JsonNode? observedOutput, DateTimeOffset now) =>
+        Draft(request, steps, [], observedOutput, now);
+
+    /// <summary>
+    /// The draft of a chain that read registers (PATHWAY_NEXT §2.6): its <c>inputs</c> are those registers, each with its
+    /// type and the observed value as its default, so the trigger stays the exact request and a negative test needs no
+    /// hand edit. With no inputs the draft is as before, without an <c>inputs</c> key.
+    /// </summary>
+    public static JsonObject Draft(string request, IReadOnlyList<PlanStep> steps, IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs,
+                                   JsonNode? observedOutput, DateTimeOffset now)
+    {
+        var draft = Document(request, steps, observedOutput, now);
+        if (inputs.Count == 0) return draft;
+        var declared = new JsonObject();
+        foreach (var (name, type, value) in inputs) declared[name] = new JsonObject { ["type"] = type, ["default"] = JsonValues.Clone(value) };
+        var ordered = new JsonObject();
+        foreach (var (k, v) in draft)                                           // inputs after the trigger, as SPEC §4.1 lists them
+        {
+            ordered[k] = JsonValues.Clone(v);
+            if (k == "trigger") ordered["inputs"] = declared;
+        }
+        return ordered;
+    }
+
+    private static JsonObject Document(string request, IReadOnlyList<PlanStep> steps, JsonNode? observedOutput, DateTimeOffset now) => new()
     {
         ["schema_version"] = 1,
         ["id"] = IdFor(request),

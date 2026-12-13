@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 230 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 265 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as five shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -364,9 +364,13 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   recommended default for each open decision. `eval --plans` found the right actions with a wrong literal in 75.8% of
   failed P plans, so argument registers are in. The owner locked the defaults on 2026-12-12, and they were entered in
   PATHWAY §12 the same day, so they bind the next pass (Pass 2). Its first brick, B-19, is done. Its second, weight
-  format 1.1 (2026-12-13), records the request view (only view 0, the raw request, runs) and τ_r at header bytes 192
-  and 196, and the engine stops at r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r. A model with neither is still written as
-  1.0, byte for byte. Its third, the relative halting target (2026-12-13), trains the head toward that same
+  format 1.1 (2026-12-13), records the request view (0, the raw request, until the fifth brick) and τ_r at header
+  bytes 192 and 196, and the engine stops at r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r. A model with neither is still
+  written as 1.0, byte for byte. Its third, the relative halting target (2026-12-13), trains the head toward that same
   r_t ≤ τ_r (`doryn train --relative-convergence 0.02`; checkpoint version 2 records τ_r). Its fourth, A2-O's
   optimizer reset (2026-12-13), resets Adam at the first step of each of A2's stages 1, 2 and 3, bit for bit a fresh
-  optimizer on the same weights (`doryn train --arm A2-O`). The others are open.
+  optimizer on the same weights (`doryn train --arm A2-O`). Its fifth, argument registers (2026-12-13), is request
+  view 1 (SPEC §6.1a): the engine replaces each quoted value, JSON value, number and dotted path in a request by `$N`,
+  a plan reads one only as a whole `{{ inputs.argN }}` value of a type its parameter takes, and the chain declares
+  what it reads as typed inputs, with no conversion. `doryn train --request-view 1` trains in register form, with gold
+  plans built from the generator's annotations (fixture `format-1.1-view1.dwt`). The others are open.

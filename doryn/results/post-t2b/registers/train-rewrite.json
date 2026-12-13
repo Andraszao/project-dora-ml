@@ -1,0 +1,27 @@
+{
+ "P": 12800,
+ "plan_bytes_before": 2368155,
+ "plan_bytes_after": 2441740,
+ "literal_bytes_replaced": 415744,
+ "register_references": 25131,
+ "by_kind": {
+  "string": {
+   "refs": 16970,
+   "literal_bytes": 250261
+  },
+  "number": {
+   "refs": 4001,
+   "literal_bytes": 11440
+  },
+  "json_text": {
+   "refs": 1600,
+   "literal_bytes": 76145
+  },
+  "json": {
+   "refs": 2560,
+   "literal_bytes": 77898
+  }
+ },
+ "request_bytes": 1283815,
+ "view_bytes": 936893
+}

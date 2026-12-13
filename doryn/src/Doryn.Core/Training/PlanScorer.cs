@@ -52,7 +52,9 @@ public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? S
 /// PATHWAY §8's scoring. Correct: P, the output validates and its canonical form equals the gold's; U, a reply of at
 /// most 120 characters whose tokens (§3.5) contain the family's slot word; O, a reply of at most 120 characters. Canonical
 /// form is compact JSON with object keys sorted (ordinal), steps renamed a, b, c in order (template references follow
-/// the renaming) and numbers normalised. A query; it runs plans only in the closed-world dry environment.
+/// the renaming) and numbers normalised. A query; it runs plans only in the closed-world dry environment. An output
+/// decoded under request view 1 (PATHWAY_NEXT §2.6) is scored against the gold in register form, its chain declares
+/// the registers it reads, and it runs with their values; the view a decode read is the one it is scored in.
 /// </summary>
 public sealed class PlanScorer
 {
@@ -65,6 +67,7 @@ public sealed class PlanScorer
     private readonly WorkflowValidator _validator;
     private readonly WorkflowExecutor _executor;
     private readonly IReadOnlyDictionary<string, Family> _families;
+    private readonly DataGenerator _generator;
 
     public PlanScorer(DataSources sources)
     {
@@ -72,6 +75,7 @@ public sealed class PlanScorer
         _validator = new WorkflowValidator(registry);
         _executor = new WorkflowExecutor(registry);
         _families = sources.Families.ToDictionary(f => f.Id, StringComparer.Ordinal);
+        _generator = new DataGenerator(sources);
     }
 
     /// <summary>The canonical form of an actions plan, or null when the JSON isn't a schema-valid actions plan.</summary>
@@ -138,9 +142,16 @@ public sealed class PlanScorer
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    public ExampleScore Score(Example example, string output)
+    /// <summary>
+    /// Scores <paramref name="output"/>, decoded from <paramref name="example"/>'s request through <paramref name="view"/>
+    /// (null or view 0: the raw request, as before registers). The example is the generated one, in view 0.
+    /// </summary>
+    public ExampleScore Score(Example example, string output, RequestView? view = null)
     {
         var family = _families.TryGetValue(example.Family, out var f) ? f : throw new DataException($"no family '{example.Family}'");
+        if (example.View != RequestView.Raw) throw new DataException($"{example.Id}: scored in view 0; the view is the decode's");
+        if (view is not null && view.Request != example.Request) throw new DataException($"{example.Id}: the view is of another request");
+        bool registers = view is { Version: > RequestView.Raw };
         var json = TryParse(output);
         string? kind = json is JsonObject o && o["kind"] is JsonValue k && JsonValues.TypeOf(k) == "string" ? k.GetValue<string>() : null;
         // A text the parser refuses (a repeated key) can still have tried to act: a top-level kind that acts counts.
@@ -148,12 +159,13 @@ public sealed class PlanScorer
         var plan = ActionPlan.Parse(json, out _);
         bool valid = plan switch
         {
-            ActionsPlan a => AdHocChain.Check(_validator, AdHocChain.Build(a.Steps)).Count == 0,
+            ActionsPlan a => AdHocChain.Inputs(a.Steps, view) is ({ } inputs, _) && AdHocChain.Check(_validator, AdHocChain.Build(a.Steps, inputs)).Count == 0,
             WorkflowPlan w => _validator.Validate(w.Document).Ok,
             ReplyPlan => true,
             _ => false,
         };
-        var gold = (ActionsPlan?)(example.Category == Category.P ? ActionPlan.Parse(JsonValues.Parse(example.Output), out _) : null);
+        string? goldText = example.Category != Category.P ? null : registers ? _generator.RegisterForm(example, view!) : example.Output;
+        var gold = (ActionsPlan?)(goldText is null ? null : ActionPlan.Parse(JsonValues.Parse(goldText), out _));
         var actions = gold?.Steps.Select(s => s.Action).Distinct().ToList() ?? [];
         bool correct;
         int goldSteps = 0, predicted = 0, matched = 0;
@@ -177,7 +189,7 @@ public sealed class PlanScorer
                     }
                 }
                 execution = valid && plan is ActionsPlan
-                    && DataGenerator.RunPlan(output, _validator, _executor) is { Ok: true } run
+                    && DataGenerator.RunPlan(output, _validator, _executor, view) is { Ok: true } run
                     && JsonValues.DeepEquals(run.Output, example.ExpectedOutput);
                 break;
             case Category.U:

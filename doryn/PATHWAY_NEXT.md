@@ -438,7 +438,19 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the
-   generator's annotations against the extractor.
+   generator's annotations against the extractor. Built on 2026-12-13 as request view 1 (SPEC §6.1a):
+   `Automation/Planning/Registers.cs` holds the extractor (version 1) and the view, and `Generator` applies a view-1
+   model's view itself. The 1.1 fixture `format-1.1-view1.dwt` is pinned in gate 3. Under `Schema`, the mask offers
+   `{{ inputs.argN }}` and `{{ inputs.argN_text }}` only as whole string values, filtered by the parameter's type
+   (gate 2). The chain declares the registers its plan reads, typed, and refuses an undeclared register, a wrong
+   type, a register inside a longer string, a path after it and a declared input nothing reads (gate 4); nothing is
+   converted. A crystallized draft keeps those inputs, with the observed values as defaults. `DataGenerator.InView`
+   puts an example in a view and builds P's gold in register form from the generator's own annotations, and
+   `doryn train --request-view 1` trains in it; the scorer reads each decode in the view it read. Gate 6 checks the
+   C# against the prototype on T2b's train and validation splits: the views and their bytes, the reference counts
+   and the plans match, except 15 validation and 42 train plans, all `sum-scale*`, where a summed number equals k.
+   The prototype maps by value and names the last such register; the C# names the annotated one
+   (`results/post-t2b/registers/README.md`). Every gold plan reads all its registers and runs on them.
 6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest.
 7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts.
 
@@ -573,3 +585,70 @@ hashes are untouched. Nothing here is built.
      tracing must stay a pure observer: outputs bit-identical with it on or off.
    - **Drawing the trace changes nothing the model decides.** Tracing is a request option and a pure observer, so
      the host can show it or not without changing a decode.
+
+## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (not locked)
+
+Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
+being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter
+`PATHWAY.md` §12, after the entry of 2026-12-12. It is to be locked there after item 5 merges and before any Pass 2
+run begins, and it takes the date of the lock. Three points in the owner's brief were corrected against the code,
+and the entry says so:
+
+- **The adapter isn't new to A2.** Every arm, A0 included, has the same `core.adapter` (a [d, 2d] matrix over
+  [h_{t−1}; e], `ModelWeights.cs`). A0 runs it once. So A2-1 has A0's parameters: A2-1 against A2 isolates the
+  iterations, and A2-1 against A0 isolates the curriculum.
+- **A2's curriculum drops whole trace lines by stage** (`TrainingSequence.DropLines`, Coconut-style), the same for
+  every example at a step. It isn't per-sample trace dropout, which §6 decision 10 kept out of Pass 2.
+- **The command flag** is `./bricks.sh --only N` (one gate), not `--gate N`.
+
+The entry, as drafted:
+
+- **[date of the lock], Pass 2: a post-selection thought readout, and A2-1, a non-shipping comparator for Q-B.**
+  Written after §7's items 1–4 were built (B-19, weight format 1.1, the relative halting target, A2-O) and before
+  any Pass 2 run existed. Nothing of Pass 2 has been trained or scored. It adds one readout and one arm to the
+  entry of 2026-12-12, and changes that entry only where a point below says so.
+  - **Why.** B-14's probe of T2b's A2 (`PATHWAY_NEXT.md` §0.2) read the iteration ablation "not used" (six
+    iterations against one: +8, +2 and −2 examples), and patching couldn't run: no seed had 20 eligible examples.
+    T2b had no arm that trains A2's curriculum without its iterations, so its Q-B (A2 − A1, A2 − A0) can't say
+    whether A2's gain over A1 came from the thought's depth or from the curriculum.
+  - **The readout (Q-I, reported only).** After the exam has reported, on Pass 2's validation split only, for each
+    chosen A2 and A2-O checkpoint (§7's choice per seed, six models):
+    - (a) the iteration ablation of the entry of 2026-12-10, exactly k core iterations at `<|bot|>` for k = 1 to
+      6 and once as shipped, with its change classes, its lens and state distances and its AUCs. The readings scale
+      with the split: "depth beyond one iteration is used" if correct at k = 6 exceeds correct at k = 1 by at least
+      2 points of the validation examples on every seed; "not used" if the two are within 1 point on every seed;
+      otherwise "unresolved". A checkpoint chosen at stage s < 3 trained at 2s iterations, so its ablation runs k
+      = 1 to 2s, its comparison is k = 2s against k = 1, and the report names it so.
+    - (b) cross-request state patching, as that entry fixes it: exactly 6 iterations (2s for an earlier stage),
+      500 pairs and 500 controls per seed from SplitMix64 (seed 2026), the same readings. If fewer than 20
+      validation P examples are eligible, (b) is reported as not run, with the count, as it was for T2b.
+    - It decides nothing. It is reported in the same results document as §9's metrics, beside them, and it can't
+      change a selection, the exam or adoption: it starts only once `exam/report.json` exists, as B-14's probe did.
+  - **A2-1 (Q-B, the thought's depth).** A2's recipe in every point but one: the core runs exactly one iteration at
+    `<|bot|>` at every stage, in training and in decoding (`MinThoughtSteps` = `MaxThoughtSteps` = 1). So it keeps
+    A2's stage-wise line dropping (40/20/20/20%), its trace-first mode in stages 0–2, plan mode in stage 3, and the
+    same adapter. Seeds 2026, 2027 and 2028, N = 2,600 steps at batch 32, on Pass 2's data in register form, with
+    the relative halting target as every arm has it.
+    - **Selection.** §7 per seed on the fresh validation split, as every arm. The halting guard doesn't apply: one
+      iteration can't stop early.
+    - **The exam.** The three chosen A2-1 checkpoints are decoded in the same sealed exam, so that Q-B reads on
+      test.
+    - **Never ships.** A2-1 is excluded from adoption: it is not ranked for §9, can't be the winner and is not
+      exported as best-not-adopted. §9's bars and their reading are unchanged for A0, A2 and A2-O.
+    - **Q-B is asked again, in this comparison only.** The entry of 2026-12-12 said Q-B is answered and not asked
+      again. That stays true of A2 − A1, which is not re-measured. Pass 2 adds A2 − A2-1 in test accuracy per seed,
+      read by Q-B's rule: "the thought's depth helped" only if all three differences are positive and their mean
+      exceeds 0.02; "hurt" by the mirror rule; otherwise "unresolved". A2-1 − A0 (the curriculum at one iteration)
+      is reported beside it with its interval over seeds and decides nothing.
+  - **Budget.** A2-1 runs one iteration where A2 runs 2, 4 and 6 in stages 1–3, so a run takes at most A2's 6.7–8.2
+    hours (T2b's step times), and its three seeds at most 20.1–24.6 hours. With A0 (16.2–21.9), A2 (20.1–24.6) and
+    A2-O (20.1–24.6), Pass 2's twelve runs take at most about 77–96 hours. A run that exceeds 10 hours is still
+    reported, not cut. The exam decodes four arms instead of three, so it takes about a third longer.
+  - **Bricks before any Pass 2 run,** each with its own gate checks and planted bugs, committed only on green:
+    - **A2-1:** the arm in the trainer, `train` and `eval` (`--arm A2-1`), its sequences and decoding requests (one
+      iteration at every stage), five seeded steps pinned beside the other arms', and the matrix tooling's handling
+      of a non-shipping arm (selected and examined, never ranked for adoption or exported).
+    - **The readout:** `probe-a2` generalized from T2b's run directory and fixed export steps to Pass 2's chosen
+      checkpoints, for A2 and A2-O, with (a)'s readings scaled to the split and the stage rule above. It keeps
+      B-14's refusals: validation only, and nothing before the exam's report exists.
+  - **Gates.** Markdown only.

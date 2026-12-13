@@ -49,8 +49,9 @@ public sealed record ModelConfig
     /// <summary>
     /// The request view the model reads (PATHWAY_NEXT §2.6): the extractor's span rules and the $N / $$ encoding,
     /// versioned together, since a change to either changes the bytes the model reads. 0, the default and the value of
-    /// every format-1.0 file, is the raw request. This build implements view 0 only, so a model that names another is
-    /// refused rather than run on the raw request. Format 1.1 records it.
+    /// every format-1.0 file, is the raw request; 1 is §2.6's registers (<see cref="Doryn.Automation.Planning.RequestView"/>).
+    /// A model that names a view this build doesn't implement is refused rather than run on another view. Format 1.1
+    /// records it.
     /// </summary>
     public int RequestView { get; init; }
 
@@ -104,7 +105,8 @@ public sealed record ModelConfig
             return "relative_convergence must be 0 (off) or in (0, 1)";
         if (RelativeConvergence > 0 && ConvergenceEpsilon != 0)
             return "relative_convergence above 0 needs convergence_epsilon 0: only one convergence rule may apply";
-        if (RequestView != 0) return $"request_view {(uint)RequestView} isn't implemented: this build reads the raw request (view 0) only";
+        if ((uint)RequestView > Doryn.Automation.Planning.RequestView.Latest)
+            return $"request_view {(uint)RequestView} isn't implemented: this build reads views 0 (the raw request) to {Doryn.Automation.Planning.RequestView.Latest}";
         if (!Enum.IsDefined(WeightType)) return "unknown weight dtype";
         return null;
     }

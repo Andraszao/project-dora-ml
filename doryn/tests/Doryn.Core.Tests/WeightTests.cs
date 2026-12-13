@@ -407,8 +407,9 @@ public class AtomicFileTests : IDisposable
 /// B-5: every shipped .dwt minor version has a committed fixture whose SHA-256 this gate pins, and the current reader
 /// must still read each one into exactly the model it was written from (SPEC.md §3.5). The fixtures' header values are
 /// distinct from the defaults (and min_thought_steps from tokenizer_kind), so a moved field can't read back right. The
-/// one exception (SPEC.md §3.5, rule 3) is 1.1's: its request view is the default 0, the only view this build runs, and
-/// its ε is 0, which τ_r requires; <see cref="WeightFileTests"/> pins bytes 192 and 196 with values that aren't zero.
+/// one exception (SPEC.md §3.5, rule 3) is 1.1's first fixture: its request view is the default 0, and its ε is 0, which
+/// τ_r requires; <see cref="WeightFileTests"/> pins bytes 192 and 196 with values that aren't zero. The registers brick
+/// (PATHWAY_NEXT §7 item 5) added 1.1's second fixture, with request view 1, a new file beside the first.
 /// </summary>
 [Trait(Bricks.Trait, Bricks.Weights)]
 public class FormatFixtureTests
@@ -422,53 +423,57 @@ public class FormatFixtureTests
         WeightType = WeightDType.Q8_0,
     };
 
-    /// <summary>The config each minor's fixture was written from, indexed by minor.</summary>
-    public static readonly ModelConfig[] Configs =
+    private static readonly ModelConfig Config11 = Config10 with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
+
+    /// <summary>
+    /// Each committed fixture: its minor, its file, the config it was written from and its SHA-256. A new fixture appends
+    /// one row; none is ever edited. Every shipped minor has at least one.
+    /// </summary>
+    public static readonly (int Minor, string File, ModelConfig Config, string Sha256)[] Fixtures =
     [
-        Config10,                                                             // format 1.0
-        Config10 with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f },   // format 1.1: τ_r, the rule's value (PATHWAY §12)
+        (0, "format-1.0.dwt", Config10, "84fc8ee1756d84378d50745ecdc2dc0fdaa1e375dc081c4df0b6139309acbe98"),
+        // τ_r, the rule's value (PATHWAY §12), and view 0
+        (1, "format-1.1.dwt", Config11, "660dc286b108de5e1db9937d8d59f1ce5bd2c819b106f585001661707c94dbbf"),
+        // τ_r and view 1, §2.6's registers (PATHWAY_NEXT §7 item 5)
+        (1, "format-1.1-view1.dwt", Config11 with { RequestView = 1 }, "06b855e81469ddee9e4f3966d37f02af79d58982d1d81cff72a2dc9873623309"),
     ];
 
     public const ulong Seed = 7;
 
-    /// <summary>SHA-256 of Fixtures/format-1.N.dwt, indexed by N. A new minor appends one; none is ever edited.</summary>
-    public static readonly string[] Pinned =
-    [
-        "84fc8ee1756d84378d50745ecdc2dc0fdaa1e375dc081c4df0b6139309acbe98",   // format 1.0
-        "660dc286b108de5e1db9937d8d59f1ce5bd2c819b106f585001661707c94dbbf",   // format 1.1
-    ];
-
-    private static string FixturePath(int minor) => Path.Combine(AppContext.BaseDirectory, "Fixtures", $"format-{WeightFileFormat.Major}.{minor}.dwt");
+    private static string FixturePath(string file) => Path.Combine(AppContext.BaseDirectory, "Fixtures", file);
 
     [Fact]
     public void EveryShippedMinorHasAPinnedFixture()
     {
-        // Run once with DORYN_WRITE_FIXTURES=1 to create the current minor's fixture in the source tree; never overwrites.
+        // Run once with DORYN_WRITE_FIXTURES=1 to create a new fixture in the source tree; it never overwrites one.
         if (Environment.GetEnvironmentVariable("DORYN_WRITE_FIXTURES") == "1")
-        {
-            string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures", $"format-{WeightFileFormat.Major}.{WeightFileFormat.Minor}.dwt"));
-            if (!File.Exists(source)) File.WriteAllBytes(source, WeightFileWriter.Serialize(ModelWeights.Synthetic(Configs[WeightFileFormat.Minor], Seed)));
-        }
-        Assert.True(Pinned.Length == WeightFileFormat.Minor + 1, "one pinned hash per shipped minor");
-        Assert.True(Configs.Length == WeightFileFormat.Minor + 1, "one fixture config per shipped minor");
+            foreach (var (_, name, config, _) in Fixtures)
+            {
+                string source = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../Fixtures", name));
+                if (!File.Exists(source)) File.WriteAllBytes(source, WeightFileWriter.Serialize(ModelWeights.Synthetic(config, Seed)));
+            }
         for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+            Assert.True(Fixtures.Any(x => x.Minor == minor), $"format 1.{minor} has no fixture");
+        Assert.True(Fixtures.All(x => x.Minor <= WeightFileFormat.Minor), "a fixture for a minor this build doesn't ship");
+        Assert.Equal(Fixtures.Length, Fixtures.Select(x => x.Config).Distinct().Count());
+        foreach (var (_, name, _, sha256) in Fixtures)
         {
-            Assert.True(File.Exists(FixturePath(minor)), $"format 1.{minor} has no fixture");
-            Assert.Equal(Pinned[minor], Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(FixturePath(minor)))).ToLowerInvariant());
+            Assert.True(File.Exists(FixturePath(name)), $"{name} is missing");
+            Assert.Equal(sha256, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(FixturePath(name)))).ToLowerInvariant());
         }
-        Assert.True(Directory.GetFiles(Path.GetDirectoryName(FixturePath(0))!, "format-*.dwt").Length == WeightFileFormat.Minor + 1,
-                    "a fixture for a minor this build doesn't ship");
+        Assert.Equal(Fixtures.Select(x => x.File).Order(StringComparer.Ordinal),
+                     Directory.GetFiles(Path.GetDirectoryName(FixturePath(Fixtures[0].File))!, "format-*.dwt").Select(Path.GetFileName).Order(StringComparer.Ordinal));
     }
 
     [Fact]
     public void TheCurrentReaderReadsEveryFixtureIntoTheModelItWasWrittenFrom()
     {
-        for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+        foreach (var (minor, name, config, _) in Fixtures)
         {
-            var expected = ModelWeights.Synthetic(Configs[minor], Seed);
-            using var file = WeightFile.FromBytes(File.ReadAllBytes(FixturePath(minor)));
+            var expected = ModelWeights.Synthetic(config, Seed);
+            using var file = WeightFile.FromBytes(File.ReadAllBytes(FixturePath(name)));
             Assert.Equal(minor, file.FormatMinor);
-            Assert.Equal(Configs[minor], file.Weights.Config);
+            Assert.Equal(config, file.Weights.Config);
             Assert.Equal($"synthetic seed={Seed} (untrained)", file.Weights.Provenance);
             Assert.False(file.Weights.Trained);
             foreach (var ((spec, a), (_, b)) in expected.Tensors().Zip(file.Weights.Tensors()))
@@ -485,10 +490,10 @@ public class FormatFixtureTests
     {
         // The writer writes the lowest minor that holds a model, so each fixture's model comes back as its own minor's
         // bytes: a 1.0 model is still written as 1.0, bit for bit.
-        for (int minor = 0; minor <= WeightFileFormat.Minor; minor++)
+        foreach (var (minor, name, config, _) in Fixtures)
         {
-            var bytes = WeightFileWriter.Serialize(ModelWeights.Synthetic(Configs[minor], Seed));
-            Assert.Equal(File.ReadAllBytes(FixturePath(minor)), bytes);
+            var bytes = WeightFileWriter.Serialize(ModelWeights.Synthetic(config, Seed));
+            Assert.Equal(File.ReadAllBytes(FixturePath(name)), bytes);
             Assert.Equal(minor, BinaryPrimitives.ReadUInt16LittleEndian(bytes.AsSpan(OffMinor)));
             Assert.Equal(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffTokenizer)));
             Assert.Equal(2u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(OffMinThought)));

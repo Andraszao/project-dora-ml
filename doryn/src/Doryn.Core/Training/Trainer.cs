@@ -70,6 +70,8 @@ public sealed class Trainer
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Steps, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
         if (step < 0 || step > options.Steps) throw new ArgumentOutOfRangeException(nameof(step));
+        if (train.FirstOrDefault(e => e.View != model.Config.RequestView) is { } other)
+            throw new ArgumentException($"the model reads request view {model.Config.RequestView}, and {other.Id} is in view {other.View} (DataGenerator.InView)", nameof(train));
         Options = options;
         Model = model;
         Step = step;
