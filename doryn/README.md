@@ -85,7 +85,7 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 
 ## What is tested
 
-`./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 2.5 hours on 4
+`./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 3 hours on 4
 cores, 2026-12-13), which plants 265 known bugs, one at a time, each in a scratch copy. Each bug must turn its own
 gate red, and an unmutated control copy must stay green. `./bricks.sh --self-test SHARD` plants one part of them
 (`--shards` lists CI's five parts); each part still runs its own unmutated control first. Gate 0 checks that the
