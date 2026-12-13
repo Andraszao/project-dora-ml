@@ -330,8 +330,9 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 171 bugs; each one must turn its own gate red.
-  CI is `.github/workflows/doryn.yml`. Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 176 bugs; each one must turn its own gate red.
+  CI is `.github/workflows/doryn.yml`; it runs gate 7 as five shards, and one job is green only if all of them are.
+  Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
   gaps B-1 to B-13. All but B-11 (training) are fixed:
   - every file write is flushed to disk before its rename;
@@ -351,7 +352,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   report's §6) read the 17 branches with unmerged commits and added B-14 to B-18 for after T2b: probe tooling for
   A2's thought, a fuzz harness with a replay corpus, a schema-aware plan mask, a first arm64 CI run, and candidates
   for the next training pass. B-17 is done: CI's first arm64 run (2026-12-10) passed gates 0–6 against the hashes
-  pinned on x64. B-19 follows from it: no pinned hash spans a training run, so arm64 doesn't check the trainer yet.
+  pinned on x64. B-19 followed from it and is done: five seeded training steps of each arm are pinned in `Golden.cs`,
+  and CI's arm64 job passed them on 2026-12-13; the same brick split gate 7 into CI shards (26 minutes, from 79).
   B-14's tooling is built (`doryn probe-a2`, validation only, refused until T2b's exam has reported). It ran on
   2026-12-12 (`doryn/results/post-t2b/`): A2's depth reads "not used", patching couldn't run, the norm is "in scale".
   B-16 is built, opt-in (`think --plan --schema-mask`): a mask that knows the ActionPlan schema and the scope-free
@@ -361,5 +363,5 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   B-18 is drafted in `doryn/PATHWAY_NEXT.md`, revised on 2026-12-12 with T2b's results, these measurements and a
   recommended default for each open decision. `eval --plans` found the right actions with a wrong literal in 75.8% of
   failed P plans, so argument registers are in. The owner locked the defaults on 2026-12-12, and they were entered in
-  PATHWAY §12 the same day, so they bind the next pass (Pass 2). Its first brick is B-19.
+  PATHWAY §12 the same day, so they bind the next pass (Pass 2). Its first brick, B-19, is done.
   The others are open.

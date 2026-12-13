@@ -106,13 +106,19 @@ jobs:
           path: doryn/bench-${{ matrix.os }}.json
           retention-days: 14
 
-  self-test:
-    # Gate 7: every planted bug must turn its gate red in a scratch copy, and an unmutated control copy must stay green.
+  selftest:
+    # Gate 7, split into the shards bricks.sh names (SELF_TEST_SHARDS): each job plants its share of the bugs, after an
+    # unmutated control copy of its gates stays green. Gate 0 checks that this list is bricks.sh's and that together the
+    # shards plant every bug exactly once (B-19). The whole self-test took 79 minutes in one job (2026-12-12), 11 short
+    # of the limit below, which is why it is split.
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    name: "Gate 7: planted-bug self-test"
+    name: "Gate 7 shard ${{ matrix.shard }}"
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0-3", "4-5", "6:1/3", "6:2/3", "6:3/3"]
     runs-on: ubuntu-24.04
-    # Gate 7 took 37 minutes on a 4-core x64 container and 33 in CI (2026-12-10).
     timeout-minutes: 90
     defaults:
       run:
@@ -120,13 +126,29 @@ jobs:
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
-      - name: Gate 7
-        run: ./bricks.sh --only 7
+      - name: Gate 7, one shard
+        run: ./bricks.sh --self-test "$SHARD"
+
+  gate7:
+    # Gate 7's one status: green only if every shard passed. A failed, cancelled or skipped shard turns it red.
+    needs: [changes, selftest]
+    if: always() && needs.changes.outputs.code == 'true'
+    name: "Gate 7: planted-bug self-test"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          SHARDS: ${{ needs.selftest.result }}
+        run: |
+          echo "self-test shards: $SHARDS"
+          test "$SHARDS" = success
 
   variants:
     # B-7: gates 1-6's tests under other runtime configurations (tiered compilation off, tiered PGO off, server GC, a

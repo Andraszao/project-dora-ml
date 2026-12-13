@@ -1,4 +1,5 @@
 using Doryn.Model;
+using Doryn.Tensors;
 using Doryn.Training;
 using Doryn.Weights;
 using Xunit;
@@ -122,6 +123,30 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Equal(one, Run(1, 2026));
         Assert.Equal(one, Run(3, 2026));
         Assert.NotEqual(one, Run(1, 2027));
+    }
+
+    /// <summary>
+    /// B-19: a tiny seeded run of each arm keeps pinned bits. The tests around this one compare runs with each other
+    /// on one machine; only a pin compares machines, and gate 6 checks it again without intrinsics, so CI's arm64 job
+    /// checks that arm64 trains to x64's bits. Five steps take A2 through all four stages, so the pin spans latent
+    /// thought's backward pass. A change to the training arithmetic changes these pins on purpose, as with every pin
+    /// in Golden.
+    /// </summary>
+    [Fact]
+    public void ATinySeededRunOfEachArmKeepsItsPinnedBits()
+    {
+        Assert.Equal([0, 0, 1, 2, 3], Enumerable.Range(0, 5).Select(s => TrainingPlan.Stage(Arm.A2, s, 5)));
+        var train = Short(4);
+        string Run(Arm arm)
+        {
+            var t = new Trainer(Tiny, Options(arm: arm, steps: 5), train);
+            while (!t.Finished) t.TrainStep();
+            var hash = new Fnv64();
+            hash.Add(t.Model.Parameters);
+            hash.Add(t.AveragedModel().Parameters);
+            return hash.Value.ToString("x16");
+        }
+        Assert.Equal((Golden.TrainA0, Golden.TrainA1, Golden.TrainA2), (Run(Arm.A0), Run(Arm.A1), Run(Arm.A2)));
     }
 
     [Fact]

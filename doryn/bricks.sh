@@ -6,8 +6,12 @@
 #   ./bricks.sh N            run gates 0..N
 #   ./bricks.sh --only N     run gate N alone
 #   ./bricks.sh --list       list the gates
-#   ./bricks.sh --self-test [N]  plant known bugs (gate N's only, with N) in scratch copies; each must turn its gate red
-#   ./bricks.sh --docs       only the MUTATIONS and docs checks (no .NET needed; CI runs them on docs-only changes)
+#   ./bricks.sh --self-test [SHARD]  plant known bugs in scratch copies; each must turn its gate red. SHARD plants a
+#                            part: N (gate N's bugs), A-B (gates A to B's), and either with :K/M (every M-th of
+#                            those, from the K-th). CI runs SELF_TEST_SHARDS, one job each
+#   ./bricks.sh --shards     list SELF_TEST_SHARDS and how many bugs each plants
+#   ./bricks.sh --docs       only the MUTATIONS, docs and shard checks (no .NET needed; CI runs them on docs-only
+#                            changes)
 #   ./bricks.sh --variants   gates 1-6's tests under each runtime configuration in VARIANTS (B-7)
 #
 # Scratch files (logs, self-test copies) live under one directory that an EXIT trap removes; INT and TERM exit through
@@ -20,13 +24,13 @@ export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPE
 
 NAMES=(scaffold tensor model weights automation cli training self-test)
 CHECKS=(
-  "solution builds with warnings as errors; every file write goes through AtomicFile; every JSON text is parsed by JsonValues.Parse; only probe-a2 passes a latent probe, and it never reads test; every planted bug can be planted; docs match the harness and the code; an interrupted self-test cleans up; one brick trait per test class; the core references nothing outside the runtime"
+  "solution builds with warnings as errors; every file write goes through AtomicFile; every JSON text is parsed by JsonValues.Parse; only probe-a2 passes a latent probe, and it never reads test; every planted bug can be planted; docs match the harness and the code; the self-test's shards plant every bug once, as CI's matrix lists them; an interrupted self-test cleans up; one brick trait per test class; the core references nothing outside the runtime"
   "kernels vs double references; SIMD = lane-order emulation bit for bit; pinned kernel hash, again with DOTNET_EnableHWIntrinsic=0; arena reset, poison, zero allocation"
   "recurrent model vs scalar reference; causality; cache = recompute; halting reasons; trace is a pure observer; a latent probe that only observes changes nothing, and a patch replaces only the state its iteration carries in; stateless requests; zero-allocation step; JSON mask; pinned generation hash, again without intrinsics"
   "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model; AtomicFile flushes to disk before the rename"
   "schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal; output contracts; machine-authored policy; Tier 1 router latency"
   "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained"
-  "B-11 step T1 (PATHWAY.md): the leakage audit folds case and full-width forms, checks every window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam vs a double reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, pinned bits, again without intrinsics"
+  "B-11 step T1 (PATHWAY.md): the leakage audit folds case and full-width forms, checks every window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam vs a double reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, pinned bits; a tiny seeded run of each arm keeps pinned bits (B-19); all again without intrinsics"
   "every planted bug in MUTATIONS (gates 0-6) turns its own gate red; an unmutated control copy stays green"
 )
 LAST=$((${#NAMES[@]} - 1))
@@ -189,6 +193,43 @@ PY
   return $code
 }
 
+# B-19: CI runs gate 7 as SELF_TEST_SHARDS, one job each. Together they must plant every bug in MUTATIONS exactly
+# once, and the workflow's matrix must list exactly these shards, or a bug could go unplanted in CI and the run still
+# be green.
+shards_partition() {
+  local -A times=()
+  local s i members problems=0
+  for s in "$@"; do
+    members="$(shard_members "$s" 2>&1)" || { echo ">> $members"; problems=1; continue; }
+    [[ -n "$members" ]] || { echo ">> self-test shard '$s' plants no bug"; problems=1; }
+    for i in $members; do times[$i]=$((${times[$i]:-0} + 1)); done
+  done
+  for i in $(seq 1 ${#MUTATIONS[@]}); do
+    case "${times[$i]:-0}" in
+      1) ;;
+      0) echo ">> planted bug $i is in no self-test shard"; problems=1 ;;
+      *) echo ">> planted bug $i is in ${times[$i]} self-test shards"; problems=1 ;;
+    esac
+  done
+  return $problems
+}
+
+shards_check() {
+  shards_partition "${SELF_TEST_SHARDS[@]}" || return 1
+  # The check must be able to fail: a shard listed twice and a shard left out are both refused.
+  if shards_partition "${SELF_TEST_SHARDS[@]}" "${SELF_TEST_SHARDS[0]}" >/dev/null; then echo ">> a shard listed twice passed"; return 1; fi
+  if shards_partition "${SELF_TEST_SHARDS[@]:1}" >/dev/null; then echo ">> a missing shard passed"; return 1; fi
+  # A self-test copy holds doryn/ alone, so only a real checkout can compare the workflow's matrix.
+  local workflow=../.github/workflows/doryn.yml listed want note=""
+  if [[ -f "$workflow" ]]; then
+    listed="$(sed -n 's/^ *shard: *\[\(.*\)\] *$/\1/p' "$workflow" | tr -d ' "')"
+    want="$(IFS=,; echo "${SELF_TEST_SHARDS[*]}")"
+    [[ "$listed" == "$want" ]] || { echo ">> the self-test matrix in $workflow lists [$listed]; bricks.sh has [$want]"; return 1; }
+    note=", and the workflow's matrix lists them"
+  fi
+  echo ">> ${#SELF_TEST_SHARDS[@]} self-test shards plant each of the ${#MUTATIONS[@]} planted bugs once$note"
+}
+
 # B-13: an interrupted self-test must not leave its scratch copies behind (hundreds of MB once built). Starts one with
 # a private TMPDIR, sends TERM to its whole process group while a copy is building, waits until every process in the
 # group has exited, and requires that nothing of DORYN's (doryn-*) is left in that TMPDIR. dotnet's own temporary
@@ -216,7 +257,7 @@ cleanup_check() {
 # B-9: SPEC.md's action table is the live registry's, generated by `doryn registry --markdown`.
 registry_check() { dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll registry --check SPEC.md; }
 
-gate_0() { dotnet build Doryn.sln -c Release && single_writer_check && single_parser_check && probe_check && registry_check && mutations_check && docs_check && cleanup_check && test_gate 0-scaffold; }
+gate_0() { dotnet build Doryn.sln -c Release && single_writer_check && single_parser_check && probe_check && registry_check && mutations_check && docs_check && shards_check && cleanup_check && test_gate 0-scaffold; }
 gate_1() { test_gate 1-tensor && no_intrinsics_gate 1-tensor; }
 gate_2() { test_gate 2-model && no_intrinsics_gate 2-model; }
 gate_3() { test_gate 3-weights; }
@@ -273,6 +314,9 @@ MUTATIONS=(
   '0|README.md|Plain `./bricks.sh` adds gate 7|Plain `./bricks.sh` adds gate 6'
   '0|README.md|known bugs, one at a time|known bugs (and 1 planted bugs), one at a time'
   $'0|bricks.sh|\nNAMES=(scaffold tensor model|\nNAMES=(scaffold tensors model'
+  $'0|bricks.sh|% every == 0 )) && echo $((i + 1))\n  done|% every < 1 )) && echo $((i + 1))\n  done'
+  $'0|bricks.sh|is in no self-test shard"; problems=1 ;;\n|is in no self-test shard" ;;\n'
+  $'0|bricks.sh|self-test shards"; problems=1 ;;\n    esac|self-test shards" ;;\n    esac'
   '0|README.md|20 registered primitives|21 registered primitives'
   '0|src/Doryn.Core/Automation/Workflows/Promotion.cs|private static void WriteAtomic(string path, byte[] bytes) => Doryn.IO.AtomicFile.Write(path, bytes);|private static void WriteAtomic(string path, byte[] bytes) => File.WriteAllBytes(path, bytes);'
   '0|src/Doryn.Core/Automation/Workflows/WorkflowExecutor.cs|if (violations.Count > 0) return|if (violations.Count >= 1) return'
@@ -386,6 +430,8 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/Backward.cs|heads[h + 2 * i] = d0 * c + d1 * s;|heads[h + 2 * i] = d0 * c - d1 * s;'
   '6|src/Doryn.Core/Training/Backward.cs|float g = p[j] * (ds[j] - sum) * scale;|float g = p[j] * ds[j] * scale;'
   '6|src/Doryn.Core/Training/Backward.cs|s[j] = Lanes.Dot(q, keys.Slice(j * kvWidth + kvOffset, headDim)) * scale;|s[j] = Lanes.Dot(q, keys.Slice(j * kvWidth + kvOffset, headDim)) * scale * 1.0000002f;'
+  '6|src/Doryn.Core/Training/Backward.cs|float k = inv * inv * inv * dot;|float k = inv * (inv * inv * dot);'
+  '6|src/Doryn.Core/Training/Backward.cs|float g = p[j] * (ds[j] - sum) * scale;|float g = p[j] * ((ds[j] - sum) * scale);'
   '6|src/Doryn.Core/Training/ModelGradient.cs|_dKeys[layer].AsSpan(b * _kvw, _kvw).Clear();|_dKeys[layer].AsSpan(b * _kvw, 0).Clear();'
   '6|src/Doryn.Core/Training/ModelGradient.cs|tape.K.AsSpan(0, _kvw).CopyTo(_keys[layer].AsSpan(b * _kvw, _kvw));|tape.K.AsSpan(0, 0).CopyTo(_keys[layer].AsSpan(b * _kvw, 0));'
   '6|src/Doryn.Core/Training/ModelGradient.cs|Lanes.Add(dh, dE.Slice(b * d, d));|Lanes.Add(dh[..0], dE.Slice(b * d, 0));'
@@ -449,19 +495,60 @@ MUTATIONS=(
   '5|tools/Doryn.Cli/ModelCommands.cs|Schema = args.Has("schema-mask") ? PlanSchema.AdHoc(ActionRegistry.Default()) : null,|Schema = null,'
 )
 
+# B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's
+# bugs) or A-B (gates A to B's), either with :K/M, which keeps every M-th of those bugs from the K-th, so M shards K =
+# 1..M of one gate split it evenly. The self-test and shards_check both use this one function.
+shard_members() {
+  local spec="$1" lo hi k=1 every=1 i g pos=0
+  if [[ ! "$spec" =~ ^([0-9]+)(-([0-9]+))?(:([0-9]+)/([0-9]+))?$ ]]; then
+    echo "self-test shard '$spec': write N, A-B, N:K/M or A-B:K/M" >&2; return 64
+  fi
+  lo=${BASH_REMATCH[1]} hi=${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}
+  [[ -z "${BASH_REMATCH[4]}" ]] || { k=${BASH_REMATCH[5]}; every=${BASH_REMATCH[6]}; }
+  if (( lo > hi || hi >= LAST || k < 1 || k > every )); then
+    echo "self-test shard '$spec': gates must run from low to high within 0-$((LAST - 1)), and K from 1 to M" >&2
+    return 64
+  fi
+  for i in "${!MUTATIONS[@]}"; do
+    g="${MUTATIONS[$i]%%|*}"
+    (( g >= lo && g <= hi )) || continue
+    pos=$((pos + 1))
+    (( (pos - k) % every == 0 )) && echo $((i + 1))
+  done
+  return 0
+}
+
+# CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
+# 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
+# exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/3" "6:2/3" "6:3/3")
+
+shard_list() {
+  local s
+  for s in "${SELF_TEST_SHARDS[@]}"; do printf "  %-7s %3d planted bugs\n" "$s" "$(shard_members "$s" | wc -l)"; done
+}
+
 self_test() {
-  local only="${1:-}" root failures=0 n=0
+  local spec="${1:-}" root failures=0 n=0
   root="$LOG_DIR/self-test"
   mkdir -p "$root"
   copy_tree() { mkdir -p "$1"; tar --exclude=bin --exclude=obj --exclude=./runs --exclude=./data/generated -cf - . | tar -xf - -C "$1"; }
+
+  local picked=() list i
+  if [[ -n "$spec" ]]; then
+    list="$(shard_members "$spec")" || return 64
+    [[ -n "$list" ]] || { echo "self-test shard '$spec' plants no bug"; return 1; }
+    mapfile -t picked <<<"$list"
+  else
+    for i in "${!MUTATIONS[@]}"; do picked+=($((i + 1))); done
+  fi
 
   # Control: an unmutated copy must be green on every gate that has a planted bug, or "caught" proves nothing.
   copy_tree "$root/control"
   local -A seen=()
   local gates=() g
-  for m in "${MUTATIONS[@]}"; do
-    g="${m%%|*}"
-    [[ -n "$only" && "$g" != "$only" ]] && continue
+  for i in "${picked[@]}"; do
+    g="${MUTATIONS[$((i - 1))]%%|*}"
     [[ -n "${seen[$g]:-}" ]] || { seen[$g]=1; gates+=("$g"); }
   done
   for g in "${gates[@]}"; do
@@ -472,9 +559,10 @@ self_test() {
   done
   echo "control (no mutation): gates ${gates[*]} green"
 
-  for m in "${MUTATIONS[@]}"; do
-    [[ -n "$only" && "${m%%|*}" != "$only" ]] && continue
-    n=$((n + 1))
+  local m started
+  for n in "${picked[@]}"; do
+    m="${MUTATIONS[$((n - 1))]}"
+    started=$SECONDS
     local pipes="${m//[^|]/}"
     if [[ ${#pipes} -ne 3 ]]; then
       echo "mutation $n: malformed (needs exactly 3 '|' separators, has ${#pipes}); fix MUTATIONS in bricks.sh"
@@ -501,12 +589,12 @@ PY
       echo "mutation $n (gate $gate, $file): NOT CAUGHT, gate $gate stayed green"
       failures=$((failures + 1))
     else
-      echo "mutation $n (gate $gate, $file): caught"
+      echo "mutation $n (gate $gate, $file): caught ($((SECONDS - started))s)"
     fi
     rm -rf "$copy"
   done
   rm -rf "$root"
-  [[ $failures -eq 0 ]] && echo ">> all $n planted bugs caught"
+  [[ $failures -eq 0 ]] && echo ">> all ${#picked[@]} planted bugs caught${spec:+ (shard $spec)}"
   return $((failures > 0))
 }
 
@@ -517,11 +605,12 @@ FIRST=0; UPTO=$LAST
 case "${1:-}" in
   --list) list; exit 0 ;;
   --self-test) self_test "${2:-}"; exit $? ;;
-  --docs) mutations_check && docs_check; exit $? ;;
+  --shards) shard_list; exit 0 ;;
+  --docs) mutations_check && docs_check && shards_check; exit $? ;;
   --variants) variants; exit $? ;;
   --only) [[ "${2:-}" =~ ^[0-9]+$ && $2 -le $LAST ]] || { echo "usage: $0 --only N (0..$LAST)"; exit 64; }; FIRST=$2; UPTO=$2 ;;
   "") ;;
-  *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test [N] | --docs | --variants]"; exit 64; }; UPTO=$1 ;;
+  *) [[ "$1" =~ ^[0-9]+$ && $1 -le $LAST ]] || { echo "usage: $0 [N | --only N | --list | --self-test [SHARD] | --shards | --docs | --variants]"; exit 64; }; UPTO=$1 ;;
 esac
 
 declare -a SUMMARY=()
