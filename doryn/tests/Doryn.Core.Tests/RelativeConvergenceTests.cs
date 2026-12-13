@@ -47,7 +47,7 @@ public class RelativeConvergenceTests
     }
 
     [Fact]
-    public void TheConfigAllowsOneConvergenceRuleAndOnlyViewZero()
+    public void TheConfigAllowsOneConvergenceRuleAndTheViewsThisBuildImplements()
     {
         var tau = ModelConfig.Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
         Assert.Null(tau.Problem());
@@ -60,7 +60,8 @@ public class RelativeConvergenceTests
             Assert.StartsWith("relative_convergence must be 0 (off) or in (0, 1)", (tau with { RelativeConvergence = bad }).Problem());
         Assert.Contains("only one convergence rule", (tau with { ConvergenceEpsilon = 1e-3f }).Problem());
         Assert.Contains("only one convergence rule", (tau with { ConvergenceEpsilon = float.Epsilon }).Problem());
-        Assert.StartsWith("request_view 1 isn't implemented", (ModelConfig.Tiny with { RequestView = 1 }).Problem());
+        Assert.Null((ModelConfig.Tiny with { RequestView = 1 }).Problem());
+        Assert.StartsWith("request_view 2 isn't implemented: this build reads views 0 (the raw request) to 1", (ModelConfig.Tiny with { RequestView = 2 }).Problem());
         Assert.StartsWith("request_view 4294967295 isn't implemented", (ModelConfig.Tiny with { RequestView = -1 }).Problem());
         Assert.Throws<ArgumentException>(() => ModelWeights.Synthetic(ModelConfig.Tiny with { RelativeConvergence = 0.02f }, 1));
     }

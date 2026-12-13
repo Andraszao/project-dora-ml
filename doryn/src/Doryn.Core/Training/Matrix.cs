@@ -24,8 +24,8 @@ public static class CheckpointSchedule
     /// <summary>The stage an export after <paramref name="step"/> steps is decoded at: the stage of its last step, step − 1.</summary>
     public static int Stage(Arm arm, long step, long n) => TrainingPlan.Stage(arm, Math.Max(0, step - 1), n);
 
-    /// <summary>Whether §7's halting guard applies: A2's last stage, the only decode whose loop can stop before its cap.</summary>
-    public static bool Guarded(Arm arm, long step, long n) => arm == Arm.A2 && Stage(arm, step, n) == 3;
+    /// <summary>Whether §7's halting guard applies: A2's (and A2-O's) last stage, the only decode whose loop can stop before its cap.</summary>
+    public static bool Guarded(Arm arm, long step, long n) => TrainingPlan.Curriculum(arm) && Stage(arm, step, n) == 3;
 
     /// <summary>An export's file stem: <c>step-01339-raw</c>.</summary>
     public static string Name(long step, bool averaged) => $"step-{step:D5}-{(averaged ? "avg" : "raw")}";
@@ -146,9 +146,9 @@ public static class Adoption
     /// </summary>
     public static AdoptionVerdict Decide(IReadOnlyList<SeedResult> results, int b0Correct, int b0Examples)
     {
-        var arms = Enum.GetValues<Arm>();
+        var arms = TrainingPlan.T2bArms;
         var seeds = results.Select(r => r.Seed).Distinct().Order().ToList();
-        if (seeds.Count != 3 || results.Count != arms.Length * 3 || arms.Any(a => seeds.Any(s => results.Count(r => r.Arm == a && r.Seed == s) != 1)))
+        if (seeds.Count != 3 || results.Count != arms.Count * 3 || arms.Any(a => seeds.Any(s => results.Count(r => r.Arm == a && r.Seed == s) != 1)))
             throw new ArgumentException("§9 needs exactly one result per arm and seed, three seeds");
         if (results.Select(r => r.Examples).Distinct().Count() != 1) throw new ArgumentException("results on different examples");
 
@@ -215,7 +215,11 @@ public static class Adoption
 /// </summary>
 public static class ThoughtStats
 {
-    /// <param name="config">The decoding model's config: its τ_p and τ_δ, which the requests didn't override.</param>
+    /// <param name="config">
+    /// The decoding model's config: its τ_p and τ_δ, which the requests didn't override. Each iteration's
+    /// <c>converged</c> counts the steps with δ ≤ τ_δ; for a model with τ_r above 0 it is null, because a trace step
+    /// records δ but not ‖h_t‖₂, so r_t can't be measured from it (the reasons still count every stop).
+    /// </param>
     public static JsonObject Report(IReadOnlyList<GenerationResult> results, ModelConfig config)
     {
         var thoughts = results.SelectMany(r => r.Thoughts.Where(t => t.IsThought)).ToList();
@@ -240,7 +244,7 @@ public static class ThoughtStats
                     ["iteration"] = g.Key,
                     ["n"] = delta.Count,
                     ["delta"] = Quantiles(delta),
-                    ["converged"] = g.Count(s => s.Delta <= config.ConvergenceEpsilon),
+                    ["converged"] = config.RelativeConvergence > 0 ? null : g.Count(s => s.Delta <= config.ConvergenceEpsilon),
                     ["p_halt"] = Quantiles(halt),
                     ["p_halt_at_least_threshold"] = g.Count(s => s.PHalt >= config.HaltThreshold),
                 };

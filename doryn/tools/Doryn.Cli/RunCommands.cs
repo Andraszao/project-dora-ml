@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Doryn.Automation.Actions;
 using Doryn.Automation.Json;
+using Doryn.Automation.Planning;
 using Doryn.IO;
 using Doryn.Model;
 using Doryn.Tensors;
@@ -19,17 +20,30 @@ public static class RunCommands
     /// same command again; a checkpoint of other settings is refused. The raw and averaged weights are exported as Q8_0
     /// <c>.dwt</c> files every N/10 steps, where the F32 validation loss is measured on a fixed sample; the state is saved
     /// every <c>--save-every</c> steps. <c>--minutes</c> and <c>--for</c> stop this invocation early (training time, steps).
+    /// <c>--relative-convergence TAU</c> gives the model format 1.1's τ_r in place of τ_δ (which becomes 0): its thought
+    /// stops at r_t ≤ TAU, and the halting head trains toward the same rule (PATHWAY §12's entry of 2026-12-12: 0.02).
+    /// It is part of the model's config, so a run directory resumes only with the same value. <c>--request-view 1</c>
+    /// gives the model format 1.1's request view 1, the argument registers (PATHWAY_NEXT §2.6): it trains on each request
+    /// as that view reads it, with P's gold in register form (PATHWAY §12, 2026-12-12), and decodes the same way.
     /// </summary>
     public static int Train(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "exports",
-                    "save-every", "for");
+                    "save-every", "for", "relative-convergence", "request-view");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
-        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2"));
+        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2|A2-O"));
         if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
-        var (_, data, manifest) = TrainingCommands.PinnedData(dir);
+        float? tau = null;
+        if (args.Has("relative-convergence"))
+        {
+            tau = args.Float("relative-convergence", 0f, 0f, 1f);
+            if (!(tau > 0f && tau < 1f)) throw new UsageException("--relative-convergence must be above 0 and below 1");
+        }
+        int view = args.Int("request-view", RequestView.Raw, RequestView.Raw, RequestView.Latest);
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir);
+        var generator = new DataGenerator(sources);
         var options = new TrainerOptions
         {
             Arm = arm,
@@ -39,11 +53,15 @@ public static class RunCommands
             Manifest = DataManifest.ShortHash(manifest),
         };
         var config = ModelConfig.Preset(args.Option("config", "small"));
+        if (tau is { } r) config = config with { ConvergenceEpsilon = 0f, RelativeConvergence = r };
+        config = config with { RequestView = view };
+        var train = view == RequestView.Raw ? data.Train : [.. data.Train.Select(e => generator.InView(e, view))];
         TrainingRun run;
-        try { run = TrainingRun.Open(outDir, config, options, data.Train); }
+        try { run = TrainingRun.Open(outDir, config, options, train); }
         catch (InvalidDataException e) { throw new DataException(e.Message); }
         if (run.Trainer.Step > 0) o.WriteLine($"resuming {outDir} at step {run.Trainer.Step} of {options.Steps}");
         var sample = ValidationSample(data.Validation, args.Int("eval-sample", 256, 1, 100_000));
+        if (view != RequestView.Raw) sample = [.. sample.Select(e => generator.InView(e, view))];
         run.Run(sample,
                 exports: args.Int("exports", CheckpointSchedule.Exports, 1, 1000),
                 saveEvery: args.Int("save-every", 10, 1, 1_000_000),
@@ -86,9 +104,9 @@ public static class RunCommands
         if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
-        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2"));
-        int stage = args.Int("stage", arm == Arm.A2 ? 3 : 0, 0, 3);
-        if (arm != Arm.A2 && stage != 0) throw new UsageException("--stage is A2's");
+        var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2|A2-O"));
+        int stage = args.Int("stage", TrainingPlan.Curriculum(arm) ? 3 : 0, 0, 3);
+        if (!TrainingPlan.Curriculum(arm) && stage != 0) throw new UsageException("--stage is A2's and A2-O's");
         bool both = args.Option("decode", "both") switch
         {
             "both" => true,
@@ -116,7 +134,7 @@ public static class RunCommands
         maskedSide["thought"] = ThoughtStats.Report(masked, weights.Config);
         var report = new JsonObject
         {
-            ["arm"] = arm.ToString(),
+            ["arm"] = TrainingPlan.Name(arm),
             ["stage"] = stage,
             ["split"] = SplitNames.Of(split),
             ["halting"] = haltingOff ? "off" : "on",
@@ -200,7 +218,8 @@ public static class RunCommands
         "A0" => Arm.A0,
         "A1" => Arm.A1,
         "A2" => Arm.A2,
-        _ => throw new UsageException($"--arm takes A0, A1 or A2, not '{name}' (B0 is 'doryn baseline')"),
+        "A2-O" => Arm.A2O,
+        _ => throw new UsageException($"--arm takes A0, A1, A2 or A2-O, not '{name}' (B0 is 'doryn baseline')"),
     };
 
     /// <summary>A fixed sample of a split: the first <paramref name="count"/> of a Fisher–Yates shuffle seeded 2026, in split order.</summary>

@@ -76,7 +76,7 @@ public sealed class TrainingRun
     }
 
     private static string Describe(TrainerOptions o) =>
-        $"{o.Arm} seed {o.Seed}, {o.Steps} steps of {o.BatchSize}, λ {o.HaltLambda}, d {o.AverageDecay}, manifest {o.Manifest}";
+        $"{TrainingPlan.Name(o.Arm)} seed {o.Seed}, {o.Steps} steps of {o.BatchSize}, λ {o.HaltLambda}, d {o.AverageDecay}, manifest {o.Manifest}";
 
     /// <summary>
     /// Trains until the run is finished, <paramref name="maxSteps"/> steps are taken in this call, or
@@ -105,13 +105,17 @@ public sealed class TrainingRun
             var r = Trainer.TrainStep();
             taken++;
             seconds += r.Seconds;
-            _steps.Add(new JsonObject
+            var entry = new JsonObject
             {
                 ["step"] = r.Step, ["stage"] = r.Stage, ["lr"] = r.LearningRate, ["token_loss"] = Round(r.Loss.TokenLoss, 5),
                 ["halt_loss"] = Round(r.Loss.HaltLoss, 5), ["halt_positives"] = r.Loss.HaltPositives, ["halt_targets"] = r.Loss.HaltTargets,
                 ["grad_norm"] = Round(r.GradientNorm, 4), ["seconds"] = Round(r.Seconds, 3), ["tokens"] = r.Tokens,
-            });
-            log?.WriteLine($"step {Trainer.Step}/{n}: loss {r.Loss.TokenLoss:F4}, stage {r.Stage}, lr {r.LearningRate:G4}, {r.Seconds:F2} s");
+            };
+            // A2-O's reset is a deliberate shock (PATHWAY §12): the steps that took one say so; no other step has the key.
+            if (r.OptimizerReset) entry["optimizer_reset"] = true;
+            _steps.Add(entry);
+            log?.WriteLine($"step {Trainer.Step}/{n}: loss {r.Loss.TokenLoss:F4}, stage {r.Stage}, lr {r.LearningRate:G4}, {r.Seconds:F2} s"
+                           + (r.OptimizerReset ? ", Adam reset" : ""));
             bool export = Array.IndexOf(at, Trainer.Step) >= 0;
             if (export) Export(log);
             if (export || (evalEvery > 0 && Trainer.Step % evalEvery == 0)) Curve(sample, log);
@@ -141,6 +145,8 @@ public sealed class TrainingRun
         int stage = CheckpointSchedule.Stage(arm, Trainer.Step, Trainer.Options.Steps);
         var batch = new GradientBatch(Trainer.Model, Trainer.Options.Threads, Trainer.Options.HaltLambda);
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        if (sample.FirstOrDefault(e => e.View != Trainer.Model.Config.RequestView) is { } other)
+            throw new ArgumentException($"the model reads request view {Trainer.Model.Config.RequestView}, and {other.Id} is in view {other.View}", nameof(sample));
         var loss = batch.Evaluate([.. sample.Select(e => TrainingPlan.Sequence(arm, stage, e))]);
         var point = new JsonObject
         {
@@ -180,7 +186,7 @@ public sealed class TrainingRun
         long tokens = _steps.Sum(s => (long)s!["tokens"]!.GetValue<int>());
         return new JsonObject
         {
-            ["arm"] = o.Arm.ToString(),
+            ["arm"] = TrainingPlan.Name(o.Arm),
             ["seed"] = o.Seed,
             ["planned_steps"] = o.Steps,
             ["steps_taken"] = Trainer.Step,
@@ -188,6 +194,8 @@ public sealed class TrainingRun
             ["threads"] = o.Threads,
             ["batch"] = o.BatchSize,
             ["data_manifest"] = o.Manifest,
+            ["relative_convergence"] = Trainer.Model.Config.RelativeConvergence,
+            ["request_view"] = Trainer.Model.Config.RequestView,
             ["parameters"] = Trainer.Model.Layout.Count,
             ["weights_sha256"] = Trainer.Hash(Trainer.Model.Parameters),
             ["steps_logged"] = _steps.Count,

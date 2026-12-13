@@ -89,7 +89,7 @@ data/                           T2's sources (lexicon, fragments, values, famili
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tools/t2b.sh                  T2b's driver: the 3 × 3 matrix, selection and the one test read (PATHWAY §12)
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
-    Fixtures/format-1.<m>.dwt   the pinned weight file of every shipped format minor, 1.0 and 1.1 (§3.5)
+    Fixtures/format-1.<m>*.dwt  the pinned weight files of every shipped format minor: 1.0, 1.1, 1.1 with view 1 (§3.5)
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
 ```
 
@@ -128,8 +128,10 @@ token ─► Embed ─► Prelude (P blocks) ─► e
   √`Lanes.Dot(h_t, h_t)` in the same order; r_t = δ_t / ‖h_t‖₂ in IEEE single precision (`Convergence.Ratio`). Zero
   branches: δ_t = 0 gives r_t = 0 (the state didn't move, even at the zero vector); δ_t > 0 with ‖h_t‖₂ = 0 gives
   +∞ (it moved to the zero vector); a NaN gives NaN, which no τ_r accepts. The denominator is h_t's norm, as PATHWAY
-  §12 defines r_t, not h_{t−1}'s. The training target that matches it (PATHWAY_NEXT §7, item 3) isn't built, so the
-  trainer refuses a model with τ_r above 0.
+  §12 defines r_t, not h_{t−1}'s. The halting head trains toward the same rule (PATHWAY_NEXT §7, item 3, 2026-12-13):
+  the training forward pass sets y_t = 1 where `Convergence.Reached` holds at its own h_t, so the target and the stop
+  are one computation; with τ_r = 0 the target stays T2b's δ_t ≤ τ_δ, bit for bit. The targets are constants of the
+  loss, and the head stays detached from the core.
 - **`--trace-latent`:** at every step t, the Logit Lens projects `FinalNorm(h_t)·Embedᵀ` (skipping the coda) and
   records the top-k tokens, p_halt and δ_t. Tracing is a pure observer: outputs are bit-identical with it on or off.
 - **Constrained decoding:** in plan mode the engine forces `<|plan|>`, then masks every token the incremental
@@ -219,7 +221,7 @@ must-be-zero rule, so any single corrupted byte is detected (the gate flips byte
 | 120 | 4 | u32 | tokenizer_kind | 1 = byte-level v1 |
 | 124 | 4 | u32 | min_thought_steps | 1 … max_thought_steps |
 | 128 | 64 | u8[64] | provenance | UTF-8, zero-padded (e.g. `synthetic seed=1`); bytes after the first 0 must be 0 |
-| 192 | 4 | u32 | request_view | 1.1: the version of the request view, covering both the extractor's four span rules and the `$N` / `$$` encoding (PATHWAY_NEXT §2.6); 0 = the raw request, the only view this build implements, so any other is refused (`BadConfig`). 1.0: reserved, 0 |
+| 192 | 4 | u32 | request_view | 1.1: the version of the request view, covering both the extractor's four span rules and the `$N` / `$$` encoding (PATHWAY_NEXT §2.6); 0 = the raw request, 1 = the argument registers (§6.1a); any other is refused (`BadConfig`). 1.0: reserved, 0 |
 | 196 | 4 | f32 | relative_convergence | 1.1: τ_r (§2), 0 (off) or in (0, 1). 1.0: reserved, 0 |
 | 200 | 52 | u8[52] | reserved | must be 0 |
 | 252 | 4 | u32 | header_crc32c | CRC-32C of bytes 0–251 |
@@ -287,10 +289,12 @@ The format changes only by addition, and each change is pinned:
    is never edited or regenerated; a new minor adds a fixture and a hash. The fixture's header values all differ from
    the defaults, and `min_thought_steps` (2) differs from `tokenizer_kind` (1), so a field that moved can't read back
    right. **One exception, recorded with format 1.1's brick:** the 1.1 fixture holds request_view 0, the default,
-   because view 0 is the only one this build runs and a fixture must load; and convergence_epsilon 0, which τ_r
-   requires. Gate 3 instead pins bytes 192 and 196 with values that aren't zero, written and read
-   (`WeightFileTests.TheNewFieldsSitAtBytes192And196`). The registers brick (PATHWAY_NEXT §7, item 5), which
-   implements view 1, adds a second 1.1 fixture with request_view 1, a new file that never replaces this one.
+   because view 0 was then the only one that ran and a fixture must load; and convergence_epsilon 0, which τ_r
+   requires. Gate 3 pins bytes 192 and 196 with values that aren't zero, written and read
+   (`WeightFileTests.TheNewFieldsSitAtBytes192And196`). The registers brick (PATHWAY_NEXT §7, item 5, 2026-12-13),
+   which implements view 1, added a second 1.1 fixture, `format-1.1-view1.dwt`: the same model with request_view 1.
+   It differs from `format-1.1.dwt` only at byte 192 and the header's CRC, and gate 3 pins it the same way. A minor
+   can have more than one fixture; a new one never replaces an old one.
 4. A change that breaks rule 2 is a new major, with its own magic-compatible header and its own fixtures.
 5. **The writer writes the lowest minor that holds a model**, so a model that uses no newer field is written byte
    for byte as before, and older readers still read it. One model has one encoding: a reader refuses a file whose
@@ -520,8 +524,34 @@ scope-free actions (json, math, text, pure schedule). `workflow` is written to `
 a proposal whose `provenance.author` is `human` is refused, since the policy trusts that field.
 Tier 3 (crystallization) can also turn a successful `actions` run into a draft authored by `doryn`: trigger = the
 exact request (also its one example), and one dry-run test recorded from the observed run, marked
-`"origin": "observed"`. Such a draft doesn't verify until someone adds an authored test. Its chain is constant
-(literal parameters, no inputs), so a negative case first needs a literal turned into an input.
+`"origin": "observed"`. Such a draft doesn't verify until someone adds an authored test. A chain from a view-0 plan
+is constant (literal parameters, no inputs), so a negative case first needs a literal turned into an input. A chain
+from a view-1 plan declares its registers as inputs (§6.1a), each with its type and the observed value as its
+default, after the trigger, which stays the exact request; a negative test then needs no hand edit.
+
+### 6.1a Argument registers (request view 1, PATHWAY_NEXT §2.6)
+
+A model whose header records request view 1 reads the request through `Automation/Planning/Registers.cs`
+(`RequestView.Of`), and `Generator` applies it itself, so a caller always passes the raw request.
+
+- **Extraction**, left to right, the first rule that matches at a position taking the span, at most 16 registers:
+  (1) a balanced `{…}` or `[…]` that `JsonValues.Parse` accepts as an object or array; (2) an ASCII `"` to the next
+  `"`, the value exact (an unclosed quote ends the extraction); (3) a canonical number standing alone and outside an
+  arithmetic run; (4) a dotted path, a word between spaces with its trailing `. , ; : ? !` removed.
+- **The view** replaces each span by `$N` and doubles every other `$`. The model never sees a register's value.
+- **A plan reads a register** only as a whole JSON string value, `"{{ inputs.argN }}"`, or `"{{ inputs.argN_text }}"`
+  for a JSON register's exact text. Under `Schema`, the mask offers only registers that exist and whose type the
+  parameter takes (string: string and path registers and JSON texts; number: numbers; integer: integral numbers;
+  object; array; any, array items and object members: every register; boolean: none), and refuses `{{ inputs.`
+  inside a longer string. Without the schema mask these are refused at validation.
+- **The chain** declares one input per register its plan reads (`argN` typed by the register, `argN_text` a
+  string) and runs with their values; Tier 2 refuses a plan that reads a register the request doesn't have.
+  `AdHocChain.CheckRegisters` refuses an input inside a longer string, an input with a path, an input of a type its
+  parameter doesn't take, and a declared input nothing reads. Nothing is converted: the executor's type checks
+  refuse a value the parameter doesn't take, and a substituted value's `{{` is never expanded.
+- **Training data** (`DataGenerator.InView`): each example's view and, for P, its gold in register form, from the
+  generator's own annotations; gate 6 checks the extractor finds exactly the annotated spans on every training and
+  validation example. `PlanScorer` scores each decode in the view it read.
 
 ## 5. Contracts
 
@@ -559,12 +589,12 @@ can still repeat a key: the generator then returns no document and says why (`Ge
 |---|---|---|
 | 0 | scaffold | solution builds with warnings as errors; every file write in `src/` and `tools/` goes through `AtomicFile`; every JSON text they read is parsed by `JsonValues.Parse` (§5); only `probe-a2` passes an `ILatentProbe`, and neither it nor `ThoughtProbe` reads the test split; SPEC's action table (§4.2a) is the live registry's (`doryn registry --check SPEC.md`); every `MUTATIONS` entry is well formed and its text occurs exactly once, so each planted bug can be planted; the planted-bug counts, gate list and ranges in the docs match bricks.sh, and the figures the code defines match the code; `SELF_TEST_SHARDS` plants every bug exactly once and the CI workflow's matrix lists exactly those shards; an interrupted self-test leaves no scratch files; every test class has exactly one brick trait; the core references only the runtime |
 | 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison; B-16's batched MatMul and MatMulQ8 equal the one-row kernels bit for bit; `L2Distance` is the lane-order dot product of the differences, bit for bit |
-| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; trace-plan mode (an empty trace decodes as plan mode) and unmasked decoding (stops at an unexpected special token); B-14's latent probe (an observing probe changes no bit, its states give the trace's lens, p_halt and delta, a patch changes only its iteration and what follows); B-16's schema mask (the allowed bytes and the fewest to complete at pinned points, exactly the scope-free actions, no reference in the first step, at most 16 steps, random walks under tight budgets that end in plans the schema, registry and template grammar accept, a key repeated inside a free value being the one thing the mask lets through) and batched prefill (single steps bit for bit at one and two token steps, no allocation, its refusals; a schema decode the same batched, stepped and with a poisoned arena; without a schema, unchanged); τ_r (format 1.1): r_t's norm and ratio bit for bit with their zero branches, the inclusive test, the config's and the policy's refusals (range, one convergence rule, request views other than 0), and the engine stopping at the first step from `MinSteps` on whose r_t ≤ τ_r, or at the cap; golden generation hash, also without intrinsics |
-| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces each one (§3.5); the lowest-minor writer, 1.1's fields at bytes 192 and 196, each minor's reserved bytes, one encoding per model, τ_r's rules in a header; `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
-| 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
+| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; trace-plan mode (an empty trace decodes as plan mode) and unmasked decoding (stops at an unexpected special token); B-14's latent probe (an observing probe changes no bit, its states give the trace's lens, p_halt and delta, a patch changes only its iteration and what follows); B-16's schema mask (the allowed bytes and the fewest to complete at pinned points, exactly the scope-free actions, no reference in the first step, at most 16 steps, random walks under tight budgets that end in plans the schema, registry and template grammar accept, a key repeated inside a free value being the one thing the mask lets through) and batched prefill (single steps bit for bit at one and two token steps, no allocation, its refusals; a schema decode the same batched, stepped and with a poisoned arena; without a schema, unchanged); argument registers (§6.1a): a register offered only as a whole string value of a type the parameter takes, with B-16's `nodes.` root unchanged, never inside a longer string, every register-form plan within a budget of its own length, and random walks whose registers bind and pass the chain's checks; τ_r (format 1.1): r_t's norm and ratio bit for bit with their zero branches, the inclusive test, the config's and the policy's refusals (range, one convergence rule, request views above 1), and the engine stopping at the first step from `MinSteps` on whose r_t ≤ τ_r, or at the cap; golden generation hash, also without intrinsics |
+| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixtures (1.0, 1.1, 1.1 with request view 1) match their pinned SHA-256 and read back as the models they were written from, and the writer reproduces each one (§3.5); the lowest-minor writer, 1.1's fields at bytes 192 and 196, each minor's reserved bytes, one encoding per model, τ_r's rules in a header; `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
+| 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; argument registers (§6.1a): the four extraction rules left to right, values typed and exact, at most 16, the `$N` view with every other `$` doubled, binding only the registers a plan reads, the chain's register checks with their findings, nothing converted, and a view-1 plan that runs on its registers and crystallizes them as typed inputs; Tier 1 p99 within the pace-scaled budget (§4.5a) |
 | 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; `info` reports the file's own format minor and τ_r; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; `think --schema-mask` only with `--plan`, the empty reply at the shortest plan's length, a shorter budget refused; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request; T2b: the export schedule and each export's stage, a run directory that resumes after a crash to the same bytes and refuses other settings, the halting guard, §7's ranking, §9's bars, winner, median seed and Q-B, the thought report, and the exam's refusals (no sealed or complete selection, a changed file, a second read); B-14: PATHWAY §12's change classes, distances, AUCs, quantiles and readings at their boundaries, (b)'s seeded pairs, controls and parameter attribution, a whole seed on synthetic weights, its export read back independently, and `probe-a2`'s refusals; B-16: every validation gold plan fits the schema mask at its own length, and the bytes it forces are the dated count; `eval --mask schema` reaches only masked decodes, writes the same plans batched and stepped, and refuses `--prefill` without it; `eval --plans` keeps every decoded text in the split's order, with the verdicts the report counts; B-19: five seeded steps of each arm on the tiny preset keep pinned bits (`Golden.TrainA0`–`TrainA2`), with intrinsics on and off; the trainer refuses a τ_r model until its target is built |
-| 7 | self-test | 202 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green. CI runs it as `SELF_TEST_SHARDS`, each shard with its own control, and an aggregate job that is green only if every shard succeeded |
+| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request; T2b: the export schedule and each export's stage, a run directory that resumes after a crash to the same bytes and refuses other settings, the halting guard, §7's ranking, §9's bars, winner, median seed and Q-B, the thought report, and the exam's refusals (no sealed or complete selection, a changed file, a second read); B-14: PATHWAY §12's change classes, distances, AUCs, quantiles and readings at their boundaries, (b)'s seeded pairs, controls and parameter attribution, a whole seed on synthetic weights, its export read back independently, and `probe-a2`'s refusals; B-16: every validation gold plan fits the schema mask at its own length, and the bytes it forces are the dated count; `eval --mask schema` reaches only masked decodes, writes the same plans batched and stepped, and refuses `--prefill` without it; `eval --plans` keeps every decoded text in the split's order, with the verdicts the report counts; B-19: five seeded steps of each arm on the tiny preset keep pinned bits (`Golden.TrainA0`–`TrainA2`), with intrinsics on and off; the relative halting target (PATHWAY_NEXT §7, item 3): y_t = 1 exactly where r_t ≤ τ_r, against r_t recomputed from the engine's own states by the scalar lane-order emulation, at and one ulp below measured r_t, the engine stopping at the first iteration whose target is 1, T2b's δ_t ≤ τ_δ target when τ_r = 0, finite differences with targets of both values, a τ_r run that trains and resumes byte for byte, checkpoint version 2 only for a τ_r config (version 1 otherwise, byte for byte), its refusals (versions 0 and 3, a version 2 file of a version 1 config, τ_r and view out of range), `train --relative-convergence` and its refusals, and a null per-iteration `converged` count for a τ_r model; A2-O's optimizer reset (PATHWAY_NEXT §7, item 4): after `AdamOptimizer.Reset` the optimizer is a fresh one at the current rate, bit for bit, for every later step, and the rate still can't rise; A2-O resets exactly at the first step of stages 1, 2 and 3, never at a run's first step, and no other arm resets; its stages, sequences, decoding requests and halting guard are A2's; its reset step equals a fresh optimizer's first step on the same weights, byte for byte, a run interrupted after each step resumes to the same bytes, and five seeded steps keep pinned bits (`Golden.TrainA2O`), with intrinsics on and off; its history marks exactly the reset steps, also across a resume, and its log, exports and summary name it "A2-O"; `train` and `eval` take `--arm A2-O` and no other spelling, `eval` decodes it at stage 3 by default and refuses `--stage` for A0 and A1, and T2b's matrix tooling keeps T2b's three arms; argument registers (PATHWAY_NEXT §7, item 5): the C# extractor reproduces the prototype's counts on T2b's train and validation splits, and the register form its views, byte and reference counts and plans (but where one value sits in two registers, where the plan names the annotated register); every training and validation example goes into view 1 with its spans checked against the annotations, and every P gold plan reads all its registers and runs on them to its expected output; annotations the extractor disagrees with are refused; the scorer reads each decode in its own view; a view-1 model trains and decodes the same view, and the trainer, a checkpoint and the validation curve refuse examples in another view; `train --request-view 1` and its refusals |
+| 7 | self-test | 265 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green. CI runs it as `SELF_TEST_SHARDS`, each shard with its own control, and an aggregate job that is green only if every shard succeeded |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 
@@ -572,22 +602,28 @@ can still repeat a key: the generator then returns no document and says why (`Ge
 a refused workflow, a failed run, a corrupt file) and 2 (a usage mistake, with the reason on stderr). A misspelt
 command, workflow subcommand or option gets a "did you mean" when one is within max(2, length / 3) edits (B-9).
 
-- **Training (B-11, PATHWAY.md).** `doryn data write|check` regenerates or checks the splits and the manifest;
-  `doryn baseline` scores B0; `doryn train --arm A0|A1|A2 --steps N --out DIR` trains one arm and seed in DIR, resuming
+- **Training (B-11, PATHWAY.md).** `doryn data write|check` regenerates or checks the splits and the manifest; `doryn
+  baseline` scores B0; `doryn train --arm A0|A1|A2|A2-O --steps N --out DIR` trains one arm and seed in DIR, resuming
   from DIR's checkpoint when there is one (bit for bit), exporting the raw and averaged weights in Q8_0 every N/10
-  steps, with the validation loss curve and `summary.json`; `doryn eval --weights F.dwt --arm …` decodes a split masked
-  (and with `--decode both` unmasked), with the thought report, optionally with the halting head off. Every one refuses
-  the test split. T2b: `doryn score --run DIR` scores every export of a run on validation at its stage, `doryn select
-  --runs DIR` applies PATHWAY §7 and seals `selection.json`, and `doryn exam --runs DIR` reads the test split once,
-  only through that sealed selection, and applies §9. T2b ran on 2026-12-10 to 12; no arm qualified, so the
-  shipped weights stay synthetic (RESULTS.md). B-14: `doryn probe-a2 --runs DIR [--threads T] [--limit n]
-  [--out DIR]` runs PATHWAY §12's two analyses of A2's thought and the thought-norm ratio, on validation only and only
-  once `DIR/exam/report.json` exists. It is the only caller of `ILatentProbe`, the latent loop's seam
-  (`Generator.Generate(…, probe)`): before an iteration reads its carried state the probe may replace it, and after
-  the iteration it sees h_t and e. With no probe, or one that only observes, every decode is unchanged bit for bit.
-  It writes `DIR/probe/`: `A2-s<seed>.json`, `report.json` with the four readings, and `A2-s<seed>-states/`
-  (`prelude.f32`, `states.f32`, `lens.f32`, `final_norm.f32`, `embed.f32`, little-endian float32, indexed by
-  `export.json` with each file's SHA-256).
+  steps, with the validation loss curve and `summary.json`. A2-O (Pass 2, PATHWAY §12) is A2 with Adam reset at the
+  first step of each of stages 1, 2 and 3: the moments go to zero and the bias-correction products to 1, the
+  learning-rate schedule is unchanged, and the run's history marks those steps (`"optimizer_reset": true`).
+  `--relative-convergence TAU` gives the model τ_r = TAU in (0, 1) in place of τ_δ (§2; PATHWAY §12 fixes 0.02 for
+  Pass 2), so its exports are format 1.1 and a run directory resumes only under the same value (the checkpoint,
+  version 2, records it). `--request-view 1` gives the model request view 1 (§6.1a) and trains it in register form:
+  each request as the view reads it, P's gold with its registers (PATHWAY §12: Pass 2 trains in register form); the
+  view is part of the config, so a run resumes only under it. `doryn eval --weights F.dwt --arm …` decodes a split
+  masked (and with `--decode both` unmasked), with the thought report, optionally with the halting head off. Every one
+  refuses the test split. T2b: `doryn score --run DIR` scores every export of a run on validation at its stage, `doryn
+  select --runs DIR` applies PATHWAY §7 and seals `selection.json`, and `doryn exam --runs DIR` reads the test split
+  once, only through that sealed selection, and applies §9. T2b ran on 2026-12-10 to 12; no arm qualified, so the
+  shipped weights stay synthetic (RESULTS.md). B-14: `doryn probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]`
+  runs PATHWAY §12's two analyses of A2's thought and the thought-norm ratio, on validation only and only once
+  `DIR/exam/report.json` exists. It is the only caller of `ILatentProbe`, the latent loop's seam (`Generator.Generate(…,
+  probe)`): before an iteration reads its carried state the probe may replace it, and after the iteration it sees h_t
+  and e. With no probe, or one that only observes, every decode is unchanged bit for bit. It writes `DIR/probe/`:
+  `A2-s<seed>.json`, `report.json` with the four readings, and `A2-s<seed>-states/` (`prelude.f32`, `states.f32`,
+  `lens.f32`, `final_norm.f32`, `embed.f32`, little-endian float32, indexed by `export.json` with each file's SHA-256).
 - **Registry.** `doryn registry` prints the action table (§4.2a) as markdown, `--json` as data (`action`, `name`,
   `version`, `scope`, `description`, `params`), and `--check FILE` exits 1 when the table between FILE's markers
   isn't exactly the generated one. Gate 0 runs `--check SPEC.md`.

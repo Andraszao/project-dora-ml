@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using Doryn.Automation.Json;
+using Doryn.Automation.Planning;
 
 namespace Doryn.Model;
 
@@ -34,6 +35,7 @@ public enum StopReason
 /// <summary>Everything one request may set. Unset halting fields fall back to the model's config.</summary>
 public sealed record GenerationRequest
 {
+    /// <summary>The request as written. The model reads it through its own request view (PATHWAY_NEXT §2.6), never another.</summary>
     public required string Prompt { get; init; }
     public GenerationMode Mode { get; init; } = GenerationMode.Chat;
     public int MaxNewTokens { get; init; } = 128;
@@ -89,6 +91,9 @@ public sealed record GenerationResult
     public required IReadOnlyList<ThoughtRecord> Thoughts { get; init; }
     public required StopReason Stop { get; init; }
     public JsonNode? Json { get; init; }
+
+    /// <summary>The view of the prompt the model read (its config's request view): its text and, from view 1, its registers.</summary>
+    public required RequestView View { get; init; }
 
     /// <summary>
     /// Why a finished JSON text was refused (a repeated key, a string that isn't Unicode: <see cref="JsonValues.Parse(string, int)"/>),
@@ -155,7 +160,8 @@ public sealed class Generator(RecurrentModel model)
         if (schema is not null && request.MaxNewTokens < schema.MinPlanBytes)
             throw new ArgumentException($"the schema mask needs at least {schema.MinPlanBytes} new tokens (the shortest plan)");
         var policy = request.Policy(c);
-        var prompt = ByteTokenizer.PromptTemplate(request.Prompt);
+        var view = RequestView.Of(request.Prompt, c.RequestView);          // view 0 is the prompt itself, bit for bit
+        var prompt = ByteTokenizer.PromptTemplate(view.Text);
         int extra = planMode ? 1 : 0;
         if (prompt.Count + 1 + extra > c.MaxSeqLen)
             throw new ArgumentException($"prompt is {prompt.Count} tokens; the model's context is {c.MaxSeqLen}");
@@ -217,7 +223,7 @@ public sealed class Generator(RecurrentModel model)
         {
             // B-16: the schema mask. A forced byte (the only one the mask allows) skips the sampler, and a run of them is
             // fed in one batched pass, or one at a time: the same bytes, the same cache, the same logits after it.
-            var plan = new PlanGrammar(schema);
+            var plan = new PlanGrammar(schema, view.Version == RequestView.Raw ? null : view.Registers);
             Span<byte> run = stackalloc byte[prefillRows];
             var runTokens = new int[prefillRows];
             int made = 0;
@@ -280,7 +286,7 @@ public sealed class Generator(RecurrentModel model)
         var (json, jsonError) = FinishJson(text, stop, planMode, masked);
         return new GenerationResult
         {
-            Text = text, PromptTokens = prompt, OutputTokens = output, Thoughts = thoughts, Stop = stop, Json = json, JsonError = jsonError,
+            Text = text, PromptTokens = prompt, OutputTokens = output, Thoughts = thoughts, Stop = stop, Json = json, JsonError = jsonError, View = view,
             TraceTokens = traceTokens, TraceText = traceTokens is null ? null : ByteTokenizer.Decode(traceTokens),
             Trace = trace?.Steps, Positions = session.Position, ArenaFloats = session.Arena.Capacity,
             ElapsedMs = clock.Elapsed.TotalMilliseconds,

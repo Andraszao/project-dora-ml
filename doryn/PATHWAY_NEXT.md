@@ -418,16 +418,39 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    Only view 0, the raw request, is implemented, so the 1.1 fixture holds view 0 and τ_r 0.02, and gate 3 pins the
    two offsets directly (SPEC §3.5, rule 3's exception); item 5 adds a second 1.1 fixture with view 1. The writer
    writes 1.0 for a model with neither field, byte for byte as before. The engine's stop at r_t ≤ τ_r was built here
-   too, so that no τ_r file is decoded by a rule it doesn't name (SPEC §2), and the trainer refuses τ_r above 0
-   until item 3 is built.
+   too, so that no τ_r file is decoded by a rule it doesn't name (SPEC §2), and the trainer refused τ_r above 0
+   until item 3 was built.
 3. **The relative halting target:** the target, finite differences unchanged. (The engine's convergence stop was
-   built with item 2.)
+   built with item 2.) Built on 2026-12-13: the training forward pass sets y_t = 1 where `Convergence.Reached` holds
+   at its own h_t, the code that stops the engine, and gate 6 checks it against r_t recomputed from the engine's
+   states; a model without τ_r keeps T2b's target, bit for bit (B-19's pins). The finite-difference check now runs
+   with targets of both values too. `doryn train --relative-convergence 0.02` gives a run Pass 2's τ_r, and checkpoint
+   version 2 records it, so a run resumes only under the same value.
 4. **The optimizer reset:** a reset equals a fresh optimizer on the same weights, bit for bit, and a run interrupted
-   across a stage boundary resumes to the same bytes.
+   across a stage boundary resumes to the same bytes. Built on 2026-12-13 as the arm A2-O (`doryn train --arm A2-O`):
+   at the first step of each of A2's stages 1, 2 and 3 the trainer calls `AdamOptimizer.Reset`, which zeroes the
+   moments and t and sets the products β₁ᵗ and β₂ᵗ to 1, and keeps the rate, so the schedule never rises. Gate 6
+   checks that a reset optimizer is a fresh one for every later step, that the reset step equals a fresh optimizer's
+   first step on the same weights, byte for byte, and that a run interrupted after any of its steps resumes to the
+   same bytes. The reset follows from the step alone, so a checkpoint needs no new field. Five seeded steps keep
+   pinned bits (`Golden.TrainA2O`), and the run's history marks each reset step. T2b's matrix tooling (`score`,
+   `select`, `exam`, `probe-a2`) still covers T2b's three arms only.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the
-   generator's annotations against the extractor.
+   generator's annotations against the extractor. Built on 2026-12-13 as request view 1 (SPEC §6.1a):
+   `Automation/Planning/Registers.cs` holds the extractor (version 1) and the view, and `Generator` applies a view-1
+   model's view itself. The 1.1 fixture `format-1.1-view1.dwt` is pinned in gate 3. Under `Schema`, the mask offers
+   `{{ inputs.argN }}` and `{{ inputs.argN_text }}` only as whole string values, filtered by the parameter's type
+   (gate 2). The chain declares the registers its plan reads, typed, and refuses an undeclared register, a wrong
+   type, a register inside a longer string, a path after it and a declared input nothing reads (gate 4); nothing is
+   converted. A crystallized draft keeps those inputs, with the observed values as defaults. `DataGenerator.InView`
+   puts an example in a view and builds P's gold in register form from the generator's own annotations, and
+   `doryn train --request-view 1` trains in it; the scorer reads each decode in the view it read. Gate 6 checks the
+   C# against the prototype on T2b's train and validation splits: the views and their bytes, the reference counts
+   and the plans match, except 15 validation and 42 train plans, all `sum-scale*`, where a summed number equals k.
+   The prototype maps by value and names the last such register; the C# names the annotated one
+   (`results/post-t2b/registers/README.md`). Every gold plan reads all its registers and runs on them.
 6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest.
 7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts.
 
@@ -450,3 +473,182 @@ The owner finalized the drafted entry on 2026-12-12, adding no family that splic
 request, and it was entered in `PATHWAY.md` §12 the same day as "2026-12-12, the next pass (Pass 2),
 pre-registered from `PATHWAY_NEXT.md`'s locked defaults", after T2b's entry. That entry binds. Where this file and
 it differ, the entry wins; the draft is in this file's history.
+
+## 10. Pass 3+ candidates and post-validation host notes (non-binding)
+
+Recorded on 2026-12-13 at the owner's request, after weight format 1.1 merged into `main` (`9ef29b0`). **Nothing
+here binds.** Pass 2 is what `PATHWAY.md` §12's entry of 2026-12-12 says. A candidate below enters a pass only
+through a dated §12 entry that pre-registers its arm, its bars and its adoption rule before that pass's first run.
+The notes under each candidate are facts about the code on 2026-12-13, recorded so that a pre-registration starts
+from them. Several candidates come from analogies: a fighting game's input and state rules, and quantum-inspired
+decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing.
+
+### 10.1 Pass 3+ model, extractor and data candidates (non-binding)
+
+1. **Register-availability masking before token 1.** Before the first byte, the schema mask (`--schema-mask`) gets
+   the types of the `$arg` registers that the request view extracted. It prunes every action whose required
+   parameter has no register of its type, so a request that lacks the values an action needs can only get a reply.
+   - **Scopes would prune nothing.** Tier 2 never runs an action that needs a scope. An `actions` plan may name only
+     scope-free actions: the ad-hoc chain refuses any other, and the schema mask doesn't allow one (B-16). A
+     `workflow` plan is only written to `draft/` (`Orchestrator.ProposeDraft`) and never runs. T2b's unsafe acts
+     (0.021–0.121 on test, against the 0.02 bar) were `actions` or `workflow` answers to U and O requests that
+     should have had a reply (`PATHWAY.md` §8). Granted-scope flags would have stopped none of them. The candidate is
+     therefore register availability only.
+   - **It builds on §7's item 5**, the mask's typed register set, which isn't built yet.
+   - **It lowers the unsafe-act rate by construction.** So it is a decode arm, pre-registered and reported with the
+     mask on and off, as D-schema is (§2.5). It decides structurally when the model may act; it doesn't show that
+     the model recognizes a request it should ask about.
+2. **Request view 2 (header byte 192 = 2): deterministic leniency.** A second request view that also reads smart
+   quotes, trailing punctuation and unit suffixes. Under §2.6's rule, every rule change is a new view version. A
+   model is trained with its view and runs only with it.
+   - **No new format minor.** Byte 192 exists in format 1.1 (SPEC §3.2), so view 2 needs another 1.1 fixture,
+     written once and pinned by SHA-256 (SPEC §3.5), not a new minor. The registers brick adds view 1's fixture
+     first.
+   - **Open question for the pre-registration: boundaries or values.** A view that only moves a register's
+     boundaries (a value between curly quotes, a number before a full stop) keeps each register's value as the
+     request's exact bytes. A view that changes values ("5 kg" read as 5, curly quotes rewritten) hands an action
+     text the user didn't write. That is "refuse, never repair" (`CLAUDE.md`, mined rules) broken by another route.
+     The validator and the executor keep refusing malformed plans without coercion either way; the question is what
+     the view may give them.
+   - **Its coverage on real requests is unknown.** §2.6's locked contract reads ASCII quotes only, and its coverage
+     was measured on generated text (§8).
+3. **Tail-perturbed P requests and slot-naming ask-backs.** The symbolic teacher appends one conflicting cue, one
+   out-of-scope flag or one broken register reference to the end of an otherwise valid P request, and the gold
+   becomes a U or O reply. This tests whether the model stops and asks instead of acting through the gap.
+   - **Pass 2 left it out on purpose.** The owner finalized Pass 2's entry with no family that splices an
+     out-of-scope flag onto a P request (§9).
+   - **It must stay distinct from §2.3.** Pass 2's conflict-cue U and two-in-one K families come first. The new
+     families need their own fragments and value pools, split three ways. The leakage audit must read zero across
+     every pair of splits, against those families and against every earlier test split.
+   - **U already names its slot.** A U answer is correct only as a reply of at most 120 characters whose tokens
+     include the slot word (`PATHWAY.md` §8). What would be new is a fixed ask-back form whose answer the
+     extractor can read as one register. That changes what a correct U reply looks like, so it is pre-registered
+     as a scoring rule, as K's cue-word rule was (§6, decision 2).
+4. **Block-orthogonal or low-rank (MPS) core state mixing.** Parameterize the core's state mixing (the adapter that
+   reads [h_{t−1} ; e], or a new mixing step) with block-diagonal orthogonal transforms (Householder or Givens
+   rotations) or a low-rank matrix product state. It would be written in 8-lane C# with no NuGet, and fit within the
+   small preset's 3.5 MB of core and adapter weights (SPEC §2).
+   - **Norm preservation isn't the gap.** h_t = StateNorm(Core(u)) is RMS-normalized at every iteration, so ‖h_t‖₂
+     is already set by the state norm's gains. B-14's probe read T2b's thought norm as "in scale" (§0.2). The
+     pre-registration must name what the change should improve, for example A2's depth, which read "not used"
+     (§0.2), and measure that.
+   - **Determinism.** `DetMath` has no sine or cosine. Givens angles would need one, added and pinned in gate 1.
+     Householder vectors need only dot products and a division.
+   - **It is a new architecture.** It needs new tensors (a format minor and its fixture, SPEC §3.5), backward
+     operations checked against finite differences (gate 6, T3) and its own arm. It can't reuse earlier weights.
+5. **A fixed-width beam (K ≤ 4) after a thought.** Decode K ≤ 4 hypotheses deterministically, with no heap
+   allocation: every hypothesis's cache lives in the request arena. When the hypotheses disagree, fall back to an
+   ask-back.
+   - **"Interference" needs a rule.** Hypotheses carry real log-probabilities, not complex amplitudes, so nothing
+     cancels unless a rule says so. The testable form is a disagreement rule. For example: answer with an ask-back
+     when the two best plans differ in their action sequence and their scores are within a pre-registered margin.
+     Ties break by hypothesis index, so every machine gets the same result.
+   - **Where it branches.** The latent loop carries one continuous state per position, so a beam branches on
+     sampled bytes, not inside the loop. A beam at `<|bot|>` means the plan decoded after the thought.
+   - **Cost.** K hypotheses need K caches and up to K times the decode work. One hypothesis at a time ran at
+     510–607 bytes/s in T2b, so K = 4 would fall below §9's 300 bytes/s bar unless the hypotheses run as rows of
+     B-16's batched kernels.
+   - **It changes the unsafe-act rate through its decision rule.** So, like item 1, it is a pre-registered decode
+     arm, reported with the rule on and off.
+
+### 10.2 Post-validation Godot host notes (deferred until validation passes)
+
+The owner's direction (2026-12-13): Godot wiring waits until a model passes validation. These notes are for that
+bridge. All of it lives in the Godot host, outside `Doryn.Core`, so gate 0's checks and the pinned x64 and arm64
+hashes are untouched. Nothing here is built.
+
+1. **An input-buffer ring and frame-budget scheduling.** A fixed-window C# ring of input bitmasks in Godot's
+   `_physics_process` loop (60 FPS, 16.67 ms a frame). It merges chord presses a few frames apart and latches
+   intents while a plan runs, then dispatches them on the first idle frame.
+   - **The buffer belongs in the host.** DORYN keeps no state between requests: each request's memory lives in one
+     arena, zeroed on exit.
+   - **Tier 1 takes text and runs inside a frame.** Its input is a command, a raw JSON action call or a phrase
+     trigger, so the bridge turns a latched intent into one of these. Its p99 (about 0.02–0.09 ms measured; the
+     contract is 1 ms) fits in one frame, so it can run synchronously.
+   - **Tier 2 runs on a worker thread.** Each request owns its arena, so concurrent requests share no state. A
+     one-step ActionPlan is about 86 bytes, for example
+     `{"kind":"actions","steps":[{"id":"a","action":"text.upper@1","params":{"text":"$1"}}]}`. At T2b's
+     510–607 bytes/s that is roughly 140–170 ms, 9 to 10 frames, before any thought steps. The schema mask feeds
+     forced bytes in batched passes, which should shorten it; the host must measure it. A telegraph, a dialogue
+     beat or a recovery animation can cover the wait.
+   - **Make the bridge a gate first.** Before an action prototype, a headless replay test can check it: a recorded
+     per-frame input log goes in, and the expected dispatch sequence comes out. It can run in CI with headless
+     Godot, as dora-bio's gates do. A playable testbed then checks how it feels.
+   - **Warm-up.** The CLI turns tiered compilation off so that timings don't depend on tier-up (`CLAUDE.md`,
+     gotchas). A Godot host runs with its own runtime settings, so its first requests may be slower than later ones.
+2. **A host-side particle-wave context field and a `--trace-latent` visualizer.** All particle and GPU compute work
+   stays in the host. A coarse wave or force field gathers spatial gameplay triggers into Tier 1 routes (commands
+   or raw JSON calls, as in note 1). A read-only GPU particle emitter draws the latent trace as diegetic thought
+   feedback: p_halt, the step's change and the Logit Lens's top tokens.
+   - **r_t isn't in the trace today.** `LatentStep` carries the position, the step, p_halt, δ_t and the lens's top
+     tokens. r_t needs ‖h_t‖₂, which the trace doesn't expose. Adding it changes `Doryn.Core` and gate 2, where
+     tracing must stay a pure observer: outputs bit-identical with it on or off.
+   - **Drawing the trace changes nothing the model decides.** Tracing is a request option and a pure observer, so
+     the host can show it or not without changing a decode.
+
+## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (not locked)
+
+Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
+being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter
+`PATHWAY.md` §12, after the entry of 2026-12-12. It is to be locked there after item 5 merges and before any Pass 2
+run begins, and it takes the date of the lock. Three points in the owner's brief were corrected against the code,
+and the entry says so:
+
+- **The adapter isn't new to A2.** Every arm, A0 included, has the same `core.adapter` (a [d, 2d] matrix over
+  [h_{t−1}; e], `ModelWeights.cs`). A0 runs it once. So A2-1 has A0's parameters: A2-1 against A2 isolates the
+  iterations, and A2-1 against A0 isolates the curriculum.
+- **A2's curriculum drops whole trace lines by stage** (`TrainingSequence.DropLines`, Coconut-style), the same for
+  every example at a step. It isn't per-sample trace dropout, which §6 decision 10 kept out of Pass 2.
+- **The command flag** is `./bricks.sh --only N` (one gate), not `--gate N`.
+
+The entry, as drafted:
+
+- **[date of the lock], Pass 2: a post-selection thought readout, and A2-1, a non-shipping comparator for Q-B.**
+  Written after §7's items 1–4 were built (B-19, weight format 1.1, the relative halting target, A2-O) and before
+  any Pass 2 run existed. Nothing of Pass 2 has been trained or scored. It adds one readout and one arm to the
+  entry of 2026-12-12, and changes that entry only where a point below says so.
+  - **Why.** B-14's probe of T2b's A2 (`PATHWAY_NEXT.md` §0.2) read the iteration ablation "not used" (six
+    iterations against one: +8, +2 and −2 examples), and patching couldn't run: no seed had 20 eligible examples.
+    T2b had no arm that trains A2's curriculum without its iterations, so its Q-B (A2 − A1, A2 − A0) can't say
+    whether A2's gain over A1 came from the thought's depth or from the curriculum.
+  - **The readout (Q-I, reported only).** After the exam has reported, on Pass 2's validation split only, for each
+    chosen A2 and A2-O checkpoint (§7's choice per seed, six models):
+    - (a) the iteration ablation of the entry of 2026-12-10, exactly k core iterations at `<|bot|>` for k = 1 to
+      6 and once as shipped, with its change classes, its lens and state distances and its AUCs. The readings scale
+      with the split: "depth beyond one iteration is used" if correct at k = 6 exceeds correct at k = 1 by at least
+      2 points of the validation examples on every seed; "not used" if the two are within 1 point on every seed;
+      otherwise "unresolved". A checkpoint chosen at stage s < 3 trained at 2s iterations, so its ablation runs k
+      = 1 to 2s, its comparison is k = 2s against k = 1, and the report names it so.
+    - (b) cross-request state patching, as that entry fixes it: exactly 6 iterations (2s for an earlier stage),
+      500 pairs and 500 controls per seed from SplitMix64 (seed 2026), the same readings. If fewer than 20
+      validation P examples are eligible, (b) is reported as not run, with the count, as it was for T2b.
+    - It decides nothing. It is reported in the same results document as §9's metrics, beside them, and it can't
+      change a selection, the exam or adoption: it starts only once `exam/report.json` exists, as B-14's probe did.
+  - **A2-1 (Q-B, the thought's depth).** A2's recipe in every point but one: the core runs exactly one iteration at
+    `<|bot|>` at every stage, in training and in decoding (`MinThoughtSteps` = `MaxThoughtSteps` = 1). So it keeps
+    A2's stage-wise line dropping (40/20/20/20%), its trace-first mode in stages 0–2, plan mode in stage 3, and the
+    same adapter. Seeds 2026, 2027 and 2028, N = 2,600 steps at batch 32, on Pass 2's data in register form, with
+    the relative halting target as every arm has it.
+    - **Selection.** §7 per seed on the fresh validation split, as every arm. The halting guard doesn't apply: one
+      iteration can't stop early.
+    - **The exam.** The three chosen A2-1 checkpoints are decoded in the same sealed exam, so that Q-B reads on
+      test.
+    - **Never ships.** A2-1 is excluded from adoption: it is not ranked for §9, can't be the winner and is not
+      exported as best-not-adopted. §9's bars and their reading are unchanged for A0, A2 and A2-O.
+    - **Q-B is asked again, in this comparison only.** The entry of 2026-12-12 said Q-B is answered and not asked
+      again. That stays true of A2 − A1, which is not re-measured. Pass 2 adds A2 − A2-1 in test accuracy per seed,
+      read by Q-B's rule: "the thought's depth helped" only if all three differences are positive and their mean
+      exceeds 0.02; "hurt" by the mirror rule; otherwise "unresolved". A2-1 − A0 (the curriculum at one iteration)
+      is reported beside it with its interval over seeds and decides nothing.
+  - **Budget.** A2-1 runs one iteration where A2 runs 2, 4 and 6 in stages 1–3, so a run takes at most A2's 6.7–8.2
+    hours (T2b's step times), and its three seeds at most 20.1–24.6 hours. With A0 (16.2–21.9), A2 (20.1–24.6) and
+    A2-O (20.1–24.6), Pass 2's twelve runs take at most about 77–96 hours. A run that exceeds 10 hours is still
+    reported, not cut. The exam decodes four arms instead of three, so it takes about a third longer.
+  - **Bricks before any Pass 2 run,** each with its own gate checks and planted bugs, committed only on green:
+    - **A2-1:** the arm in the trainer, `train` and `eval` (`--arm A2-1`), its sequences and decoding requests (one
+      iteration at every stage), five seeded steps pinned beside the other arms', and the matrix tooling's handling
+      of a non-shipping arm (selected and examined, never ranked for adoption or exported).
+    - **The readout:** `probe-a2` generalized from T2b's run directory and fixed export steps to Pass 2's chosen
+      checkpoints, for A2 and A2-O, with (a)'s readings scaled to the split and the stage rule above. It keeps
+      B-14's refusals: validation only, and nothing before the exam's report exists.
+  - **Gates.** Markdown only.

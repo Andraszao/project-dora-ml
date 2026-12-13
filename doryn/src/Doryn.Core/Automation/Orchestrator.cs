@@ -45,7 +45,7 @@ public sealed class Orchestrator(
             RouteKind.None => planner is null ? NoRoute() : Tier2(request),
             RouteKind.Invalid => new OrchestratorReply { Tier = 1, Route = decision.Rule, Ok = false, Error = decision.Problem },
             RouteKind.Help => new OrchestratorReply { Tier = 1, Route = "help", Ok = true, Output = Help() },
-            RouteKind.Action => RunChain(1, decision.Rule, [new PlanStep("a", decision.Target, decision.Arguments)], null),
+            RouteKind.Action => RunChain(1, decision.Rule, [new PlanStep("a", decision.Target, decision.Arguments)], [], null),
             _ => RunWorkflow(decision),
         };
     }
@@ -65,15 +65,20 @@ public sealed class Orchestrator(
         };
     }
 
-    private OrchestratorReply RunChain(int tier, string route, IReadOnlyList<PlanStep> steps, string? planText, string? crystallizeAs = null)
+    /// <summary>
+    /// Runs an ad-hoc chain. <paramref name="inputs"/> are the registers its plan reads (PATHWAY_NEXT §2.6): declared
+    /// with their types and bound to their values, never converted. Tier 1's chains have none.
+    /// </summary>
+    private OrchestratorReply RunChain(int tier, string route, IReadOnlyList<PlanStep> steps,
+                                       IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs, string? planText, string? crystallizeAs = null)
     {
-        var chain = AdHocChain.Build(steps);
+        var chain = AdHocChain.Build(steps, inputs);
         var findings = AdHocChain.Check(validator, chain);
         if (findings.Count > 0)
             return new OrchestratorReply { Tier = tier, Route = route, Ok = false, Error = string.Join("; ", findings), PlanText = planText };
         var now = TruncateToSeconds(live.Clock.Now);
-        var run = executor.Run(chain, new JsonObject(), live with { Clock = new FixedClock(now) });
-        string? draft = run.Ok && crystallize && crystallizeAs is not null && store is not null ? Crystallize(crystallizeAs, steps, run.Output, now) : null;
+        var run = executor.Run(chain, AdHocChain.Values(inputs), live with { Clock = new FixedClock(now) });
+        string? draft = run.Ok && crystallize && crystallizeAs is not null && store is not null ? Crystallize(crystallizeAs, steps, inputs, run.Output, now) : null;
         return new OrchestratorReply
         {
             Tier = tier, Route = route, Ok = run.Ok, Output = run.Output, Error = run.Error, Trace = run.Trace, PlanText = planText, DraftId = draft,
@@ -90,7 +95,10 @@ public sealed class Orchestrator(
             case ReplyPlan reply:
                 return new OrchestratorReply { Tier = 2, Route = "plan:reply", Ok = true, Output = reply.Text, PlanText = result.RawText };
             case ActionsPlan actions:
-                return RunChain(2, "plan:actions", actions.Steps, result.RawText, crystallizeAs: request.Trim());
+                var (inputs, problem) = AdHocChain.Inputs(actions.Steps, result.View);
+                if (inputs is null)
+                    return new OrchestratorReply { Tier = 2, Route = "plan:actions", Ok = false, Error = problem, PlanText = result.RawText };
+                return RunChain(2, "plan:actions", actions.Steps, inputs, result.RawText, crystallizeAs: request.Trim());
             case WorkflowPlan proposal:
                 return ProposeDraft(proposal, result.RawText);
             default:
@@ -119,9 +127,10 @@ public sealed class Orchestrator(
         };
     }
 
-    private string? Crystallize(string request, IReadOnlyList<PlanStep> steps, JsonNode? output, DateTimeOffset now)
+    private string? Crystallize(string request, IReadOnlyList<PlanStep> steps, IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs,
+                                JsonNode? output, DateTimeOffset now)
     {
-        var draft = Crystallizer.Draft(request, steps, output, now);
+        var draft = Crystallizer.Draft(request, steps, inputs, output, now);
         if (!validator.Validate(draft).Ok) return null;
         return new Crystallizer(store!).Write(draft);
     }

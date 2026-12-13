@@ -1,3 +1,4 @@
+using Doryn.Automation.Planning;
 using Doryn.Model;
 
 namespace Doryn.Training;
@@ -21,8 +22,10 @@ public static class PlanEvaluation
     public static GenerationRequest Request(Arm arm, int stage, Example example, bool masked, PlanSchema? schema = null,
                                             bool batchedPrefill = true)
     {
-        bool trace = arm == Arm.A1 || (arm == Arm.A2 && stage < 3);
-        int cap = arm == Arm.A2 ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
+        if (example.View != RequestView.Raw)
+            throw new DataException($"{example.Id}: decode the generated request; the generator applies the model's own view");
+        bool trace = arm == Arm.A1 || (TrainingPlan.Curriculum(arm) && stage < 3);
+        int cap = TrainingPlan.Curriculum(arm) ? (stage == 3 ? 6 : TrainingPlan.ThoughtSteps(stage)) : 1;
         return new GenerationRequest
         {
             Prompt = example.Request,
@@ -33,7 +36,7 @@ public static class PlanEvaluation
             MaxNewTokens = MaxJsonTokens,
             MaxTraceBytes = DataGenerator.MaxTraceBytes,
             MaxThoughtSteps = cap,
-            MinThoughtSteps = arm == Arm.A2 && stage == 3 ? 1 : cap,
+            MinThoughtSteps = TrainingPlan.Curriculum(arm) && stage == 3 ? 1 : cap,
             Temperature = 0,
         };
     }
@@ -59,9 +62,9 @@ public static class PlanEvaluation
         return results;
     }
 
-    /// <summary>Scores decodes in example order.</summary>
+    /// <summary>Scores decodes in example order, each in the request view it read.</summary>
     public static ExampleScore[] Score(PlanScorer scorer, IReadOnlyList<Example> examples, IReadOnlyList<GenerationResult> results) =>
-        [.. examples.Select((e, i) => scorer.Score(e, results[i].Text))];
+        [.. examples.Select((e, i) => scorer.Score(e, results[i].Text, results[i].View))];
 
     /// <summary>Tokens a request generated: the trace's and the JSON's.</summary>
     public static int Tokens(GenerationResult r) => r.OutputTokens.Count + (r.TraceTokens?.Count ?? 0);

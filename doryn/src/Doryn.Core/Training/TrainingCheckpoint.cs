@@ -9,20 +9,26 @@ namespace Doryn.Training;
 /// A trainer's whole state in one file (T4), written through <see cref="IO.AtomicFile"/>, so a resumed run takes the
 /// same steps bit for bit (gate 6). Layout, little-endian:
 /// <code>
-/// "DORYNCKP"  u32 version (1)
-/// u8 arm  u64 seed  i64 steps N  i32 batch  f32 λ  f32 d  string manifest
+/// "DORYNCKP"  u32 version (1 or 2)
+/// u8 arm (0 A0, 1 A1, 2 A2, 3 A2-O)  u64 seed  i64 steps N  i32 batch  f32 λ  f32 d  string manifest
 /// config: i32 × 13 (vocabulary, d_model, heads, KV heads, head dim, FFN, prelude/core/coda layers, context,
-///   max/token/min thought steps), f32 × 4 (RMS ε, RoPE θ, τ_p, τ_δ)  i32 parameter count P
+///   max/token/min thought steps), f32 × 4 (RMS ε, RoPE θ, τ_p, τ_δ), version 2 only: f32 τ_r  u32 request view
+/// i32 parameter count P
 /// i64 step  |  Adam: i64 t  f64 β₁ᵗ  f64 β₂ᵗ  f32 lr  |  average: i64 t  f64 dᵗ
 /// f32[P] parameters  f32[P] m  f32[P] v  f32[P] ema
 /// u32 CRC-32C of every byte before it
 /// </code>
-/// Strings are .NET's length-prefixed UTF-8. The threads are not stored: they change no bit.
+/// Strings are .NET's length-prefixed UTF-8. The threads are not stored: they change no bit. Version 2 adds weight
+/// format 1.1's two fields (SPEC §3); the writer writes version 1 for a config without them, byte for byte as before,
+/// and the reader refuses a version 2 file whose config version 1 holds, so each trainer has one encoding.
 /// </summary>
 public static class TrainingCheckpoint
 {
     private static readonly byte[] Magic = "DORYNCKP"u8.ToArray();
-    private const uint Version = 1;
+    private const uint Version = 2;   // the highest version this build reads
+
+    /// <summary>The lowest version that holds <paramref name="c"/>: 2 when it uses a field of weight format 1.1, else 1.</summary>
+    public static uint VersionFor(ModelConfig c) => WeightFileFormat.MinorFor(c) == 0 ? 1u : 2u;
 
     /// <summary>Writes the trainer's state to <paramref name="path"/> (atomically).</summary>
     public static void Write(Trainer trainer, string path) => IO.AtomicFile.Write(path, Serialize(trainer));
@@ -37,8 +43,9 @@ public static class TrainingCheckpoint
         using var ms = new MemoryStream();
         using (var w = new BinaryWriter(ms, Encoding.UTF8, leaveOpen: true))
         {
+            uint version = VersionFor(trainer.Model.Config);
             w.Write(Magic);
-            w.Write(Version);
+            w.Write(version);
             w.Write((byte)o.Arm);
             w.Write(o.Seed);
             w.Write(o.Steps);
@@ -46,7 +53,7 @@ public static class TrainingCheckpoint
             w.Write(o.HaltLambda);
             w.Write(o.AverageDecay);
             w.Write(o.Manifest);
-            WriteConfig(w, trainer.Model.Config);
+            WriteConfig(w, trainer.Model.Config, version);
             w.Write(p);
             w.Write(trainer.Step);
             w.Write(adam.Step);
@@ -65,7 +72,7 @@ public static class TrainingCheckpoint
 
     /// <summary>Reads a checkpoint back into a trainer that continues the run on <paramref name="train"/>.</summary>
     /// <param name="threads">Threads for the resumed run; they change no bit.</param>
-    /// <exception cref="InvalidDataException">The file is not a version-1 checkpoint, is truncated or fails its CRC.</exception>
+    /// <exception cref="InvalidDataException">The file is not a version 1 or 2 checkpoint, is truncated or fails its CRC.</exception>
     public static Trainer Read(string path, IReadOnlyList<Example> train, int threads) => Deserialize(File.ReadAllBytes(path), train, threads);
 
     /// <summary>The trainer a checkpoint's bytes describe.</summary>
@@ -78,14 +85,18 @@ public static class TrainingCheckpoint
         using var r = new BinaryReader(new MemoryStream(bytes, 0, bytes.Length - 4), Encoding.UTF8);
         r.ReadBytes(Magic.Length);
         uint version = r.ReadUInt32();
-        if (version != Version) throw new InvalidDataException($"checkpoint version {version}; this build reads {Version}");
+        if (version is < 1 or > Version) throw new InvalidDataException($"checkpoint version {version}; this build reads 1 to {Version}");
         var options = new TrainerOptions
         {
             Arm = (Arm)r.ReadByte(), Seed = r.ReadUInt64(), Steps = r.ReadInt64(), BatchSize = r.ReadInt32(),
             HaltLambda = r.ReadSingle(), AverageDecay = r.ReadSingle(), Manifest = r.ReadString(), Threads = threads,
         };
         if (!Enum.IsDefined(options.Arm)) throw new InvalidDataException($"unknown arm {(int)options.Arm}");
-        var config = ReadConfig(r);
+        var config = ReadConfig(r, version);
+        if (VersionFor(config) != version)
+            throw new InvalidDataException($"a version {version} checkpoint of a config that version {VersionFor(config)} holds");
+        if (train.FirstOrDefault(e => e.View != config.RequestView) is { } other)
+            throw new InvalidDataException($"the checkpoint's model reads request view {config.RequestView}, and {other.Id} is in view {other.View}");
         int p = r.ReadInt32();
         long step = r.ReadInt64();
         long adamStep = r.ReadInt64();
@@ -114,23 +125,33 @@ public static class TrainingCheckpoint
         return new Trainer(new TrainableModel(layout, parameters), options, train, optimizer, average, step);
     }
 
-    private static void WriteConfig(BinaryWriter w, ModelConfig c)
+    private static void WriteConfig(BinaryWriter w, ModelConfig c, uint version)
     {
         foreach (int v in new[] { c.VocabSize, c.DModel, c.Heads, c.KvHeads, c.HeadDim, c.FfnDim, c.PreludeLayers, c.CoreLayers, c.CodaLayers,
                                   c.MaxSeqLen, c.MaxThoughtSteps, c.TokenSteps, c.MinThoughtSteps })
             w.Write(v);
         foreach (float v in new[] { c.RmsEps, c.RopeTheta, c.HaltThreshold, c.ConvergenceEpsilon }) w.Write(v);
+        if (version < 2) return;
+        w.Write(c.RelativeConvergence);
+        w.Write((uint)c.RequestView);
     }
 
-    private static ModelConfig ReadConfig(BinaryReader r)
+    private static ModelConfig ReadConfig(BinaryReader r, uint version)
     {
         var i = Enumerable.Range(0, 13).Select(_ => r.ReadInt32()).ToArray();
         var f = Enumerable.Range(0, 4).Select(_ => r.ReadSingle()).ToArray();
-        return new ModelConfig
+        float tau = version >= 2 ? r.ReadSingle() : 0f;
+        uint view = version >= 2 ? r.ReadUInt32() : 0u;   // all 32 bits: the config refuses a view this build lacks
+        try
         {
-            VocabSize = i[0], DModel = i[1], Heads = i[2], KvHeads = i[3], HeadDim = i[4], FfnDim = i[5], PreludeLayers = i[6],
-            CoreLayers = i[7], CodaLayers = i[8], MaxSeqLen = i[9], MaxThoughtSteps = i[10], TokenSteps = i[11], MinThoughtSteps = i[12],
-            RmsEps = f[0], RopeTheta = f[1], HaltThreshold = f[2], ConvergenceEpsilon = f[3], WeightType = WeightDType.F32,
-        }.Validated();
+            return new ModelConfig
+            {
+                VocabSize = i[0], DModel = i[1], Heads = i[2], KvHeads = i[3], HeadDim = i[4], FfnDim = i[5], PreludeLayers = i[6],
+                CoreLayers = i[7], CodaLayers = i[8], MaxSeqLen = i[9], MaxThoughtSteps = i[10], TokenSteps = i[11], MinThoughtSteps = i[12],
+                RmsEps = f[0], RopeTheta = f[1], HaltThreshold = f[2], ConvergenceEpsilon = f[3], RelativeConvergence = tau,
+                RequestView = (int)view, WeightType = WeightDType.F32,
+            }.Validated();
+        }
+        catch (ArgumentException e) { throw new InvalidDataException($"the checkpoint's config: {e.Message}", e); }
     }
 }

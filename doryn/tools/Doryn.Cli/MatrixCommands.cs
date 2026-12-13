@@ -141,7 +141,7 @@ public static class MatrixCommands
         long? planned = null;
         var chosen = new JsonArray();
         var candidates = new JsonObject();
-        foreach (var arm in Enum.GetValues<Arm>())
+        foreach (var arm in TrainingPlan.T2bArms)
             foreach (ulong seed in TrainingPlan.Seeds)
             {
                 string name = RunName(arm, seed);
@@ -248,7 +248,7 @@ public static class MatrixCommands
         var selection = ReadJson(selectionPath);
         if (selection["limit"] is not null) throw new DataException($"{selectionPath}: chosen on a sample of validation (--limit); the exam needs the whole split");
         var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
-        var expected = Enum.GetValues<Arm>().SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
+        var expected = TrainingPlan.T2bArms.SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
         if (!chosen.Select(c => RunName(RunCommands.ParseArm(c["arm"]!.GetValue<string>()), c["seed"]!.GetValue<ulong>())).SequenceEqual(expected))
             throw new DataException($"{selectionPath}: must choose one model per arm and seed, in order");
         foreach (var c in chosen)
@@ -297,7 +297,7 @@ public static class MatrixCommands
         report["pace"] = new JsonObject { ["reference_ms"] = pace.ReferenceMs, ["pace"] = pace.Pace };
 
         // The winner ships (§9); with none, the best arm by §9's ordering is exported too, marked as not adopted.
-        var exportArm = verdict.Winner ?? Adoption.Rank(results, Enum.GetValues<Arm>());
+        var exportArm = verdict.Winner ?? Adoption.Rank(results, TrainingPlan.T2bArms);
         ulong exportSeed = verdict.ShippedSeed ?? Adoption.MedianSeed(results, exportArm);
         var exported = chosen.Single(c => c["arm"]!.GetValue<string>() == exportArm.ToString() && c["seed"]!.GetValue<ulong>() == exportSeed);
         string exportPath = Path.Combine(examDir, verdict.Winner is null ? "best-not-adopted.dwt" : "winner.dwt");
@@ -344,7 +344,7 @@ public static class MatrixCommands
         {
             ["b0"] = PlanScorer.Report(b0Scores),
             ["models"] = models,
-            ["arms"] = new JsonObject([.. Enum.GetValues<Arm>().Select(a => KeyValuePair.Create(a.ToString(), (JsonNode?)ArmSummary(results, a)))]),
+            ["arms"] = new JsonObject([.. TrainingPlan.T2bArms.Select(a => KeyValuePair.Create(a.ToString(), (JsonNode?)ArmSummary(results, a)))]),
             ["adoption"] = new JsonObject
             {
                 ["bars"] = new JsonObject([.. verdict.Bars.OrderBy(b => b.Key.Item1).ThenBy(b => b.Key.Item2)

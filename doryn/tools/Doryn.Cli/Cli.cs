@@ -32,10 +32,13 @@ public static class Cli
         training (PATHWAY.md)
           data write|check [--dir data]  regenerate the T2 splits and data_manifest.json, or check the manifest
           baseline [--split validation|train] [--dir data] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
-          train --arm A0|A1|A2 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
+          train --arm A0|A1|A2|A2-O --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
-                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps
-          eval --weights F.dwt --arm A0|A1|A2 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
+                [--relative-convergence TAU] [--request-view 0|1]
+                                         one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps;
+                                         --relative-convergence: format 1.1's τ_r in place of τ_δ, the stop and the head's target;
+                                         --request-view 1: format 1.1's argument registers, trained in register form
+          eval --weights F.dwt --arm A0|A1|A2|A2-O [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped]
                                          decode through the generator, scored by PATHWAY section 8, with the thought report;
                                          --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time

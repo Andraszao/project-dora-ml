@@ -1,5 +1,6 @@
 using System.Text;
 using Doryn.Automation.Actions;
+using Doryn.Automation.Planning;
 
 namespace Doryn.Model;
 
@@ -32,6 +33,60 @@ public sealed class PlanSchema
     internal static readonly byte[] TemplateRest = Ascii(" nodes.");
     internal static readonly byte[] TemplateCloseWhole = Ascii("}}\"");
     internal static readonly byte[] TemplateClose = Ascii("}}");
+
+    /// <summary>Registers (PATHWAY_NEXT §2.6): a template's opening before its root, whole or after a string's <c>{{</c>.</summary>
+    internal static readonly byte[] TemplateOpenWhole = Ascii("{{ ");
+    internal static readonly byte[] TemplateOpenRest = Ascii(" ");
+
+    internal const int RootNodes = 0, RootInputs = 1;
+
+    /// <summary>A template's root: a node's output, a register, or either.</summary>
+    internal static readonly Choices NodesRoot = new([("nodes.", RootNodes)]);
+    internal static readonly Choices InputsRoot = new([("inputs.", RootInputs)]);
+    internal static readonly Choices EitherRoot = new([("nodes.", RootNodes), ("inputs.", RootInputs)]);
+
+    /// <summary>The input choices' categories, by where a template stands (<see cref="PlanGrammar"/>).</summary>
+    internal const int TakesString = 0, TakesNumber = 1, TakesInteger = 2, TakesObject = 3, TakesArray = 4, TakesAny = 5, Categories = 6;
+
+    /// <summary>The category of a parameter typed <paramref name="type"/>; −1 for one no register fits (boolean).</summary>
+    internal static int Category(ParamType type) => type switch
+    {
+        ParamType.String => TakesString,
+        ParamType.Number => TakesNumber,
+        ParamType.Integer => TakesInteger,
+        ParamType.Object => TakesObject,
+        ParamType.Array => TakesArray,
+        ParamType.Any => TakesAny,
+        _ => -1,
+    };
+
+    /// <summary>
+    /// PATHWAY_NEXT §2.6's type filter: for each category, the register inputs offered, each spelled to the end of its
+    /// template and the string's closing quote (<c>argN }}"</c>, <c>argN_text }}"</c>), since a register is only ever a
+    /// whole string value. Null where none fits.
+    /// </summary>
+    internal static Choices?[] InputChoices(IReadOnlyList<Register> registers)
+    {
+        var lists = new List<(string, int)>[Categories];
+        for (int c = 0; c < Categories; c++) lists[c] = [];
+        foreach (var r in registers)
+        {
+            string value = r.Input + " }}\"", text = r.TextInput + " }}\"";
+            lists[TakesAny].Add((value, r.Index));
+            if (r.IsJson) lists[TakesAny].Add((text, r.Index));
+            switch (r.Type)
+            {
+                case RegisterType.String or RegisterType.Path: lists[TakesString].Add((value, r.Index)); break;
+                case RegisterType.Number:
+                    lists[TakesNumber].Add((value, r.Index));
+                    if (Automation.Json.JsonValues.IsInteger(r.Value)) lists[TakesInteger].Add((value, r.Index));
+                    break;
+                case RegisterType.Object: lists[TakesObject].Add((value, r.Index)); lists[TakesString].Add((text, r.Index)); break;
+                case RegisterType.Array: lists[TakesArray].Add((value, r.Index)); lists[TakesString].Add((text, r.Index)); break;
+            }
+        }
+        return [.. lists.Select(l => l.Count == 0 ? null : new Choices(l))];
+    }
 
     /// <summary>Step i's head: <c>{"id":"&lt;letter i&gt;","action":"</c>.</summary>
     internal static readonly byte[][] StepHeads =
@@ -172,16 +227,24 @@ public sealed class PlanSchema
 /// <remarks>
 /// A value of a parameter typed other than string may be a string only if it is one whole template,
 /// <c>"{{ nodes.&lt;id&gt;.output&lt;path&gt; }}"</c>, naming a step before this one; a string parameter whose text starts with
-/// <c>{{</c> starts with such a reference, and can't in the first step. Ad-hoc plans have no inputs, so <c>inputs.</c> never appears. Strings that
-/// don't start a reference, values nested inside objects and arrays, and a reply's text are free (strict JSON, as
-/// <see cref="JsonGrammar"/>). What the mask can't see is still checked after decoding: an action's own value rules,
-/// and a key repeated inside a free value (a workflow, or an object parameter), which <see cref="JsonGrammar"/> doesn't
-/// track and the engine's parser refuses. So masked schema validity is measured, never assumed to be 1.
+/// <c>{{</c> starts with such a reference, and can't in the first step. For a view-0 model, ad-hoc plans have no inputs,
+/// so <c>inputs.</c> never appears. Strings that don't start a reference, values nested inside objects and arrays, and
+/// a reply's text are free (strict JSON, as <see cref="JsonGrammar"/>). What the mask can't see is still checked after
+/// decoding: an action's own value rules, and a key repeated inside a free value (a workflow, or an object parameter),
+/// which <see cref="JsonGrammar"/> doesn't track and the engine's parser refuses. So masked schema validity is
+/// measured, never assumed to be 1.
+/// <para>
+/// With a view-1 request's registers (PATHWAY_NEXT §2.6), a template's root is <c>nodes.</c> or <c>inputs.</c>, and a
+/// register is offered only as a whole string value, <c>"{{ inputs.argN }}"</c> or <c>"{{ inputs.argN_text }}"</c>, and
+/// only where its type fits: a parameter's declared type by §2.6's table, or any register in a string nested inside a
+/// parameter's object or array (untyped in the registry), where templates are tracked too. Writing <c>{{ inputs.</c>
+/// inside a longer string is refused; spelled with escapes it passes the mask and the chain's checks refuse it.
+/// </para>
 /// </remarks>
 public struct PlanGrammar
 {
     private enum Phase : byte { Pending, Kind, Action, Key, ParamOpen, AfterParam, AfterStep, Value, Done, Failed }
-    private enum Tpl : byte { None, Lit, Id, Path, Start, Open }
+    private enum Tpl : byte { None, Lit, Id, Path, Start, Open, Root, Input }
 
     private readonly PlanSchema _schema;
     private Phase _phase;
@@ -201,10 +264,23 @@ public struct PlanGrammar
     private int _tplAt;
     private bool _tplIdNext;
     private bool _whole;              // the template is the whole string
+    private readonly PlanSchema.Choices?[]? _inputs;   // view 1's register choices by category; null for view 0
+    private bool _tplRootNext;        // the pending template literal is followed by the root's choice
+    private bool _nested;             // the template is in a string nested inside a parameter's object or array
+    private int _tplOuter;            // nested: the value's fewest bytes to complete when the string opened
+    private int _category;            // which register inputs fit here (PlanSchema.Takes*)
+    private byte _free;               // in a free value string: progress through "{{", spaces, "inputs."
 
-    public PlanGrammar(PlanSchema schema)
+    public PlanGrammar(PlanSchema schema) : this(schema, null) { }
+
+    /// <summary>
+    /// A plan's automaton. <paramref name="registers"/> are a view-1 request's (PATHWAY_NEXT §2.6), possibly none; null,
+    /// for a view-0 model, keeps the mask exactly as B-16 built it.
+    /// </summary>
+    public PlanGrammar(PlanSchema schema, IReadOnlyList<Register>? registers)
     {
         _schema = schema ?? throw new ArgumentNullException(nameof(schema));
+        _inputs = registers is null ? null : PlanSchema.InputChoices(registers);
         Push(PlanSchema.Start, Phase.Kind);
     }
 
@@ -331,19 +407,53 @@ public struct PlanGrammar
 
     private readonly int TemplateMin()
     {
+        int outer = _nested ? _tplOuter - 1 : 0;                       // a nested string's container still needs closing
         switch (_tpl)
         {
             case Tpl.Lit:
-                return _tplLit!.Length - _tplAt + (_tplIdNext ? PlanSchema.IdLength + PlanSchema.TemplateTail : _whole ? 0 : 1);
+                return _tplLit!.Length - _tplAt + outer
+                    + (_tplIdNext ? PlanSchema.IdLength + PlanSchema.TemplateTail : _tplRootNext ? RootMin(Roots()) : _whole ? 0 : 1);
             case Tpl.Id:
                 int best = int.MaxValue;
                 for (int i = _lo; i < _hi; i++) best = Math.Min(best, _choices!.Items[i].Length - _typed);
-                return best + PlanSchema.TemplateTail;
+                return best + PlanSchema.TemplateTail + outer;
+            case Tpl.Root:
+                int root = int.MaxValue;
+                for (int i = _lo; i < _hi; i++) root = Math.Min(root, _choices!.Items[i].Length - _typed + AfterRoot(_choices.Tags[i]));
+                return root + outer;
+            case Tpl.Input:
+                int input = int.MaxValue;
+                for (int i = _lo; i < _hi; i++) input = Math.Min(input, _choices!.Items[i].Length - _typed);
+                return input + outer;
             case Tpl.Path:
-                return PlanSchema.TemplateTail;
+                return PlanSchema.TemplateTail + outer;
             default:
                 return _value.MinBytesToComplete();
         }
+    }
+
+    /// <summary>The roots a template here may take, or null when none (view 0 never asks).</summary>
+    private readonly PlanSchema.Choices? Roots()
+    {
+        bool nodes = Earlier > 0, inputs = _category >= 0 && _inputs![_category] is not null;
+        return nodes && inputs ? PlanSchema.EitherRoot : nodes ? PlanSchema.NodesRoot : inputs ? PlanSchema.InputsRoot : null;
+    }
+
+    private readonly int RootMin(PlanSchema.Choices? roots)
+    {
+        int best = int.MaxValue;
+        for (int i = 0; i < roots!.Count; i++) best = Math.Min(best, roots.Items[i].Length + AfterRoot(roots.Tags[i]));
+        return best;
+    }
+
+    /// <summary>The fewest bytes after a root's choice: an id and a template's tail, or the shortest register input.</summary>
+    private readonly int AfterRoot(int tag)
+    {
+        if (tag == PlanSchema.RootNodes) return PlanSchema.IdLength + PlanSchema.TemplateTail;
+        var inputs = _inputs![_category]!;
+        int best = int.MaxValue;
+        for (int i = 0; i < inputs.Count; i++) best = Math.Min(best, inputs.Items[i].Length);
+        return best;
     }
 
     private bool Step(byte b)
@@ -488,13 +598,17 @@ public struct PlanGrammar
         {
             bool native = PlanSchema.Native(_type, b);
             bool whole = b == (byte)'"' && !native;
-            if (!native && !(whole && _templates && Earlier > 0)) return false;
+            _nested = false;
+            _free = 0;
+            _category = _inputs is null ? -1 : PlanSchema.Category(_type);
+            if (!native && !(whole && _templates && (_inputs is null ? Earlier > 0 : Roots() is not null))) return false;
             if (!_value.TryAccept(b)) return false;
             _started = true;
             if (whole)
             {
                 _whole = true;
-                StartTemplateLiteral(PlanSchema.TemplateWhole, idNext: true);
+                if (_inputs is null) StartTemplateLiteral(PlanSchema.TemplateWhole, idNext: true);
+                else StartTemplateLiteral(PlanSchema.TemplateOpenWhole, idNext: false, rootNext: true);
             }
             else if (b == (byte)'"' && _templates)
             {
@@ -515,8 +629,39 @@ public struct PlanGrammar
                         StartMatch(_schema.Ids[Earlier]!, Phase.Value);
                         _tpl = Tpl.Id;
                     }
-                    else _tpl = Tpl.None;
+                    else if (_tplRootNext)
+                    {
+                        StartMatch(Roots()!, Phase.Value);
+                        _tpl = Tpl.Root;
+                    }
+                    else
+                    {
+                        _tpl = Tpl.None;
+                        _free = 0;
+                    }
                 }
+                return true;
+
+            case Tpl.Root:
+                if (!Narrow(b) || !_value.TryAccept(b)) return false;
+                if (_hi - _lo == 1 && _choices!.Items[_lo].Length == _typed)
+                {
+                    if (_choices.Tags[_lo] == PlanSchema.RootNodes)
+                    {
+                        StartMatch(_schema.Ids[Earlier]!, Phase.Value);
+                        _tpl = Tpl.Id;
+                    }
+                    else
+                    {
+                        StartMatch(_inputs![_category]!, Phase.Value);
+                        _tpl = Tpl.Input;
+                    }
+                }
+                return true;
+
+            case Tpl.Input:                                             // a register, to the string's closing quote
+                if (!Narrow(b) || !_value.TryAccept(b)) return false;
+                if (_hi - _lo == 1 && _choices!.Items[_lo].Length == _typed) _tpl = Tpl.None;
                 return true;
 
             case Tpl.Id:
@@ -536,24 +681,47 @@ public struct PlanGrammar
             case Tpl.Start:                                             // a string parameter's first byte
                 if (!_value.TryAccept(b)) return false;
                 _tpl = b == (byte)'{' ? Tpl.Open : Tpl.None;
+                _free = 0;
                 return true;
 
             case Tpl.Open:                                              // after its first '{': a second one opens a reference
                 if (b == (byte)'{')
                 {
-                    if (Earlier == 0 || !_value.TryAccept(b)) return false;    // the first step has nothing to name
-                    StartTemplateLiteral(PlanSchema.TemplateRest, idNext: true);
+                    if (_inputs is null)
+                    {
+                        if (Earlier == 0 || !_value.TryAccept(b)) return false;    // the first step has nothing to name
+                        StartTemplateLiteral(PlanSchema.TemplateRest, idNext: true);
+                        return true;
+                    }
+                    if (Roots() is null || !_value.TryAccept(b)) return false;     // nothing to name here
+                    StartTemplateLiteral(PlanSchema.TemplateOpenRest, idNext: false, rootNext: true);
                     return true;
                 }
                 if (!_value.TryAccept(b)) return false;
                 _tpl = Tpl.None;
+                _free = 0;
                 return true;
         }
 
         bool whitespace = b is (byte)' ' or (byte)'\n' or (byte)'\t' or (byte)'\r';
         if (!(whitespace && !_value.InString) && _value.CanAccept(b))
         {
+            if (_inputs is null || !_templates)
+            {
+                _value.Accept(b);
+                return true;
+            }
+            bool inString = _value.InValueString;
+            if (inString && !Free(b)) return false;                     // "{{ inputs." inside a longer string
             _value.Accept(b);
+            if (!inString && _value.InValueString)                      // a string value opens inside an object or array
+            {
+                _nested = true;
+                _tplOuter = _value.MinBytesToComplete();
+                _category = PlanSchema.TakesAny;
+                _tpl = Tpl.Start;
+                _free = 0;
+            }
             return true;
         }
         if (!_value.IsComplete) return false;
@@ -562,11 +730,42 @@ public struct PlanGrammar
         return Step(b);
     }
 
-    private void StartTemplateLiteral(byte[] literal, bool idNext)
+    private void StartTemplateLiteral(byte[] literal, bool idNext, bool rootNext = false)
     {
         _tpl = Tpl.Lit;
         _tplLit = literal;
         _tplAt = 0;
         _tplIdNext = idNext;
+        _tplRootNext = rootNext;
+    }
+
+    private static readonly byte[] InputsWord = Encoding.ASCII.GetBytes("inputs.");
+
+    /// <summary>
+    /// A free value string's next byte: false when it completes <c>{{</c>, spaces, <c>inputs.</c> (a register inside a
+    /// longer string). Escapes reset the match; an escaped spelling is refused by the chain's checks instead.
+    /// </summary>
+    private bool Free(byte b)
+    {
+        const int Braces = 2;                                           // states: 0 none, 1 '{', 2 "{{" and spaces, 3.. "inputs."
+        if (_free >= Braces + 1 || (_free == Braces && b == InputsWord[0]))
+        {
+            int at = _free - Braces;
+            if (b == InputsWord[at])
+            {
+                if (at + 1 == InputsWord.Length) return false;
+                _free = (byte)(_free + 1);
+                return true;
+            }
+            _free = (byte)(b == (byte)'{' ? 1 : 0);
+            return true;
+        }
+        _free = b switch
+        {
+            (byte)'{' => (byte)(_free >= 1 ? Braces : 1),
+            (byte)' ' when _free == Braces => Braces,
+            _ => 0,
+        };
+        return true;
     }
 }

@@ -34,7 +34,7 @@ public sealed record Decoded(ExampleScore Score, PlanShape Shape)
 {
     public static Decoded Of(PlanScorer scorer, Example example, GenerationResult result)
     {
-        var score = scorer.Score(example, result.Text);
+        var score = scorer.Score(example, result.Text, result.View);
         return new Decoded(score, PlanShape.Of(score, result.Text));
     }
 }

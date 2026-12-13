@@ -146,7 +146,7 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             hash.Add(t.AveragedModel().Parameters);
             return hash.Value.ToString("x16");
         }
-        Assert.Equal((Golden.TrainA0, Golden.TrainA1, Golden.TrainA2), (Run(Arm.A0), Run(Arm.A1), Run(Arm.A2)));
+        Assert.Equal((Golden.TrainA0, Golden.TrainA1, Golden.TrainA2, Golden.TrainA2O), (Run(Arm.A0), Run(Arm.A1), Run(Arm.A2), Run(Arm.A2O)));
     }
 
     [Fact]
@@ -174,14 +174,146 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Throws<InvalidOperationException>(() => whole.TrainStep());
     }
 
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 3): a model with format 1.1's τ_r trains toward its own rule, and its checkpoint
+    /// carries τ_r, so a resumed run is the same run. Without τ_r the checkpoint keeps version 1's bytes.
+    /// </summary>
     [Fact]
-    public void ATauModelWaitsForTheRelativeTarget()
+    public void ATauModelTrainsTowardItsRuleAndItsCheckpointCarriesTau()
     {
-        // τ_r is format 1.1's (PATHWAY §12, Pass 2); its training target is PATHWAY_NEXT §7's item 3, not built yet.
-        var tau = Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
-        var e = Assert.Throws<ArgumentException>(() => new Trainer(tau, Options(steps: 1), Short(1)));
-        Assert.Contains("relative halting target", e.Message);
-        Assert.NotNull(new Trainer(Tiny with { ConvergenceEpsilon = 0f }, Options(steps: 1), Short(1)));
+        var train = Short(4);
+        // τ_r = 0.5 sits above later iterations' r_t on the synthetic weights, so some targets are 1; δ ≤ τ_δ = 0 never holds.
+        var tau = Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.5f };
+        var off = Tiny with { ConvergenceEpsilon = 0f };
+        (Trainer Trainer, int Positives) Run(ModelConfig config, int steps = 5)
+        {
+            var t = new Trainer(config, Options(arm: Arm.A2, steps: 5), train);
+            int positives = 0;
+            for (int k = 0; k < steps; k++) positives += t.TrainStep().Loss.HaltPositives;
+            return (t, positives);
+        }
+        var (withTau, positives) = Run(tau);
+        var (without, none) = Run(off);
+        Assert.True(positives > 0);
+        Assert.Equal(0, none);
+        // The targets reach only the halting head (gate 6's detachment test), and they change it.
+        Assert.NotEqual(Trainer.Hash(without.Model.Parameters), Trainer.Hash(withTau.Model.Parameters));
+
+        // Version 2 with τ_r, version 1 without it; a τ_r run resumes to the same bytes and the same config.
+        var first = Run(tau, steps: 2).Trainer;
+        var bytes = TrainingCheckpoint.Serialize(first);
+        Assert.Equal((2u, 1u), (BitConverter.ToUInt32(bytes, 8), BitConverter.ToUInt32(TrainingCheckpoint.Serialize(Run(off, 2).Trainer), 8)));
+        Assert.Equal((2u, 1u, 1u), (TrainingCheckpoint.VersionFor(tau), TrainingCheckpoint.VersionFor(off), TrainingCheckpoint.VersionFor(Tiny)));
+        var resumed = TrainingCheckpoint.Deserialize(bytes, train, threads: 2);
+        Assert.Equal(tau, resumed.Model.Config);
+        while (!resumed.Finished) resumed.TrainStep();
+        Assert.Equal(TrainingCheckpoint.Serialize(withTau), TrainingCheckpoint.Serialize(resumed));
+
+        // τ_r and the request view follow the config's four floats: 8 + 4 + 1 + 8 + 8 + 4 + 4 + 4 + (1 + 16) + 13·4 + 4·4.
+        const int At = 126;
+        Assert.Equal((0.5f, 0u), (BitConverter.ToSingle(bytes, At), BitConverter.ToUInt32(bytes, At + 4)));
+        byte[] Patched(int offset, byte[] value)
+        {
+            var b = (byte[])bytes.Clone();
+            value.CopyTo(b, offset);
+            BitConverter.GetBytes(Crc32C.Compute(b.AsSpan(0, b.Length - 4))).CopyTo(b, b.Length - 4);
+            return b;
+        }
+        string Refused(byte[] b) => Assert.Throws<InvalidDataException>(() => TrainingCheckpoint.Deserialize(b, train, 1)).Message;
+        Assert.Equal("checkpoint version 3; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(3u))));
+        Assert.Equal("checkpoint version 0; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(0u))));
+        Assert.Contains("version 1 holds", Refused(Patched(At, BitConverter.GetBytes(0f))));
+        Assert.Contains("relative_convergence", Refused(Patched(At, BitConverter.GetBytes(1f))));
+        Assert.Contains("request_view 2 ", Refused(Patched(At + 4, BitConverter.GetBytes(2u))));
+        Assert.Contains("request_view 4294967295 ", Refused(Patched(At + 4, BitConverter.GetBytes(uint.MaxValue))));
+        Assert.Equal(0.25f, TrainingCheckpoint.Deserialize(Patched(At, BitConverter.GetBytes(0.25f)), train, 1).Model.Config.RelativeConvergence);
+        var view1 = Patched(At + 4, BitConverter.GetBytes(1u));
+        Assert.Contains("reads request view 1, and ", Refused(view1));
+        Assert.Equal(1, TrainingCheckpoint.Deserialize(view1, [.. train.Select(e => f.Generator.InView(e, 1))], 1).Model.Config.RequestView);
+    }
+
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 4): A2-O is A2 with Adam reset at the first step of each of stages 1, 2 and 3, and
+    /// nothing else. Its stages, sequences, decoding and export schedule are A2's; no other arm resets, and no run
+    /// resets at its first step. T2b's matrix tooling keeps T2b's three arms.
+    /// </summary>
+    [Fact]
+    public void A2OIsA2WithAdamResetAtTheFirstStepOfStagesOneTwoAndThree()
+    {
+        const long n = 100;
+        var steps = Enumerable.Range(0, (int)n).Select(s => (long)s).ToList();
+        Assert.Equal([40L, 60L, 80L], steps.Where(s => TrainingPlan.ResetsOptimizer(Arm.A2O, s, n)));
+        foreach (var arm in TrainingPlan.T2bArms) Assert.DoesNotContain(steps, s => TrainingPlan.ResetsOptimizer(arm, s, n));
+        Assert.Equal([2L, 3L, 4L], steps.Take(5).Where(s => TrainingPlan.ResetsOptimizer(Arm.A2O, s, 5)));
+        Assert.False(TrainingPlan.ResetsOptimizer(Arm.A2O, 0, 1));
+        Assert.Equal(steps.Select(s => TrainingPlan.Stage(Arm.A2, s, n)), steps.Select(s => TrainingPlan.Stage(Arm.A2O, s, n)));
+        Assert.Equal(steps.Select(s => CheckpointSchedule.Guarded(Arm.A2, s, n)), steps.Select(s => CheckpointSchedule.Guarded(Arm.A2O, s, n)));
+
+        var e = f.Data.Train.First(x => x.Category == Category.P && x.Trace.Split('\n').Length == 3);
+        for (int stage = 0; stage < 4; stage++)
+        {
+            var (a2, a2o) = (TrainingPlan.Sequence(Arm.A2, stage, e), TrainingPlan.Sequence(Arm.A2O, stage, e));
+            Assert.Equal(a2.Tokens, a2o.Tokens);
+            Assert.Equal(a2.ThoughtSteps, a2o.ThoughtSteps);
+            Assert.Equal(PlanEvaluation.Request(Arm.A2, stage, e, masked: true), PlanEvaluation.Request(Arm.A2O, stage, e, masked: true));
+        }
+        Assert.Equal(["A0", "A1", "A2", "A2-O"], Enum.GetValues<Arm>().Select(TrainingPlan.Name));
+        Assert.Equal([false, false, true, true], Enum.GetValues<Arm>().Select(TrainingPlan.Curriculum));
+        Assert.Equal([Arm.A0, Arm.A1, Arm.A2], TrainingPlan.T2bArms);
+    }
+
+    /// <summary>
+    /// Pass 2 (PATHWAY_NEXT §7, item 4): A2-O's reset step is a fresh optimizer's first step on the same weights, bit for
+    /// bit, and a run interrupted before, at or between its stage boundaries resumes to the same bytes. Before its first
+    /// reset an A2-O run is an A2 run.
+    /// </summary>
+    [Fact]
+    public void A2OsResetIsAFreshOptimizerAndARunResumesAcrossIt()
+    {
+        var train = Short(4);
+        var whole = new Trainer(Tiny, Options(arm: Arm.A2O, steps: 5), train);
+        var resets = new List<bool>();
+        while (!whole.Finished) resets.Add(whole.TrainStep().OptimizerReset);
+        Assert.Equal([false, false, true, true, true], resets);
+        Assert.Equal(1, whole.Optimizer.Step);
+        var end = TrainingCheckpoint.Serialize(whole);
+
+        for (int k = 1; k < 5; k++)
+        {
+            var first = new Trainer(Tiny, Options(arm: Arm.A2O, steps: 5), train);
+            for (int s = 0; s < k; s++) first.TrainStep();
+            var resumed = TrainingCheckpoint.Deserialize(TrainingCheckpoint.Serialize(first), train, threads: 2);
+            Assert.Equal((Arm.A2O, (long)k), (resumed.Options.Arm, resumed.Step));
+            while (!resumed.Finished) resumed.TrainStep();
+            Assert.Equal(end, TrainingCheckpoint.Serialize(resumed));
+        }
+
+        // The arm is byte 12 (after the magic and the version); retagged, two checkpoints compare as states.
+        static byte[] As(Arm arm, byte[] bytes)
+        {
+            var b = (byte[])bytes.Clone();
+            b[12] = (byte)arm;
+            BitConverter.GetBytes(Crc32C.Compute(b.AsSpan(0, b.Length - 4))).CopyTo(b, b.Length - 4);
+            return b;
+        }
+        var a2o = new Trainer(Tiny, Options(arm: Arm.A2O, steps: 5), train);
+        var a2 = new Trainer(Tiny, Options(arm: Arm.A2, steps: 5), train);
+        for (int s = 0; s < 2; s++) Assert.Equal(a2.TrainStep().Loss, a2o.TrainStep().Loss);
+        var before = TrainingCheckpoint.Serialize(a2o);
+        Assert.Equal(before, As(Arm.A2O, TrainingCheckpoint.Serialize(a2)));
+        Assert.Equal((byte)Arm.A2O, before[12]);
+
+        // Step 2 by hand: A2 continues from A2-O's state with a new optimizer at step 2's rate and takes the same step.
+        var state = TrainingCheckpoint.Deserialize(As(Arm.A2, before), train, threads: 1);
+        var options = state.Options;
+        var fresh = new Trainer(state.Model, options, train,
+                                new AdamOptimizer(state.Model.Layout.Count, TrainingPlan.LearningRate(2, options.Steps)) { ClipNorm = TrainingPlan.ClipNorm },
+                                state.Average, 2);
+        var reset = a2o.TrainStep();
+        var plain = fresh.TrainStep();
+        Assert.Equal((true, false, 1L), (reset.OptimizerReset, plain.OptimizerReset, a2o.Optimizer.Step));
+        Assert.Equal((plain.Loss, plain.GradientNorm, plain.LearningRate), (reset.Loss, reset.GradientNorm, reset.LearningRate));
+        Assert.Equal(TrainingCheckpoint.Serialize(a2o), As(Arm.A2O, TrainingCheckpoint.Serialize(fresh)));
     }
 
     [Fact]

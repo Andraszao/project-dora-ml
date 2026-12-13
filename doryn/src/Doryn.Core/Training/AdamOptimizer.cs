@@ -111,6 +111,21 @@ public sealed class AdamOptimizer
         return norm;
     }
 
+    /// <summary>
+    /// Zeroes the moments, t and the running products β₁ᵗ and β₂ᵗ, and keeps the settings and the rate, so that from here
+    /// on the optimizer is a fresh one at the current rate, bit for bit (A2-O, PATHWAY §12). The first update after a
+    /// reset moves every parameter with a nonzero gradient by about the rate, whatever the gradient's size: a deliberate
+    /// shock, which the run's log reports.
+    /// </summary>
+    public void Reset()
+    {
+        Array.Clear(_m);
+        Array.Clear(_v);
+        Step = 0;
+        _beta1Power = 1;
+        _beta2Power = 1;
+    }
+
     /// <summary>The moments, t, the running products β₁ᵗ and β₂ᵗ and the rate, for a checkpoint (<see cref="TrainingCheckpoint"/>).</summary>
     internal (float[] M, float[] V, long Step, double Beta1Power, double Beta2Power, float LearningRate) State =>
         (_m, _v, Step, _beta1Power, _beta2Power, _learningRate);

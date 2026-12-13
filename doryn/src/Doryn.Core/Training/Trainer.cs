@@ -13,7 +13,9 @@ namespace Doryn.Training;
 /// <param name="GradientNorm">The gradient's L2 norm before clipping.</param>
 /// <param name="Seconds">Wall time of the step: the gradient, the update and the average.</param>
 /// <param name="Tokens">Positions run forward and backward (every token of every sequence, thought iterations counted once).</param>
-public readonly record struct StepReport(long Step, int Stage, float LearningRate, BatchLoss Loss, double GradientNorm, double Seconds, int Tokens);
+/// <param name="OptimizerReset">Whether the step began by resetting Adam (A2-O, <see cref="TrainingPlan.ResetsOptimizer"/>).</param>
+public readonly record struct StepReport(long Step, int Stage, float LearningRate, BatchLoss Loss, double GradientNorm, double Seconds, int Tokens,
+                                         bool OptimizerReset);
 
 /// <summary>The settings of one training run (PATHWAY.md §5, §6). Everything but the threads is part of the run's identity.</summary>
 public sealed record TrainerOptions
@@ -68,10 +70,8 @@ public sealed class Trainer
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Steps, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
         if (step < 0 || step > options.Steps) throw new ArgumentOutOfRangeException(nameof(step));
-        // The halting head's target is still T2b's absolute one (ModelGradient). The relative target that matches τ_r is
-        // PATHWAY_NEXT §7's item 3; until it is built, a model that decodes with τ_r can't be trained to it.
-        if (model.Config.RelativeConvergence != 0)
-            throw new ArgumentException("relative_convergence above 0 needs the relative halting target (PATHWAY_NEXT §7, item 3), which isn't built");
+        if (train.FirstOrDefault(e => e.View != model.Config.RequestView) is { } other)
+            throw new ArgumentException($"the model reads request view {model.Config.RequestView}, and {other.Id} is in view {other.View} (DataGenerator.InView)", nameof(train));
         Options = options;
         Model = model;
         Step = step;
@@ -119,12 +119,14 @@ public sealed class Trainer
         var clock = Stopwatch.StartNew();
         var (_, sequences, stage) = NextBatch();
         var loss = _batch.Compute(sequences, _gradient);
+        bool reset = TrainingPlan.ResetsOptimizer(Options.Arm, Step, Options.Steps);
+        if (reset) Optimizer.Reset();
         float lr = TrainingPlan.LearningRate(Step, Options.Steps);
         Optimizer.LearningRate = lr;
         double norm = Optimizer.Apply(Model.Parameters, _gradient);
         Average.Update(Model.Parameters);
         long step = Step++;
-        return new StepReport(step, stage, lr, loss, norm, clock.Elapsed.TotalSeconds, sequences.Sum(s => s.Length));
+        return new StepReport(step, stage, lr, loss, norm, clock.Elapsed.TotalSeconds, sequences.Sum(s => s.Length), reset);
     }
 
     /// <summary>The averaged parameters as a model of the same layout.</summary>
@@ -137,7 +139,7 @@ public sealed class Trainer
 
     /// <summary>The provenance string of an export (§5): arm, seed, step, manifest, and which weights; at most 64 bytes.</summary>
     public string Provenance(bool averaged) =>
-        $"{Options.Arm} s{Options.Seed} t{Step}/{Options.Steps} m{Options.Manifest} {(averaged ? "avg" : "raw")}";
+        $"{TrainingPlan.Name(Options.Arm)} s{Options.Seed} t{Step}/{Options.Steps} m{Options.Manifest} {(averaged ? "avg" : "raw")}";
 
     /// <summary>SHA-256 of the raw parameter bits (little-endian floats), the run's fingerprint.</summary>
     public static string Hash(ReadOnlySpan<float> parameters) => Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(parameters))).ToLowerInvariant();

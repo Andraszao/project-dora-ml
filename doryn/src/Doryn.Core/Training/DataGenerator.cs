@@ -42,6 +42,12 @@ public sealed record Example
     public required IReadOnlyList<SlotValue> Values { get; init; }
     public required IReadOnlyList<StepCue> Cues { get; init; }
 
+    /// <summary>
+    /// The request view this example is written in (PATHWAY_NEXT §2.6): 0, the generated example, or the view a model
+    /// trains on, from <see cref="DataGenerator.InView"/>. Never serialized: the data files hold view 0 only.
+    /// </summary>
+    public int View { get; init; }
+
     /// <summary>Slots named in the closed lexicon (separators): spelled in words, not values (PATHWAY §12).</summary>
     public static bool IsClosed(string slot) => slot is "sep" or "sep2";
 
@@ -302,9 +308,11 @@ public sealed class DataGenerator
         for (int i = 0; i < picked.Count; i++)
         {
             var ctx = new BuildContext(slots, picked[i].Cue.Sets, i == 0 ? null : StepId(i - 1), used);
+            var built = (JsonObject)Build(family.Steps[i].Params, ctx)!;
+            slots.EndStep(built);
             steps.Add(new JsonObject
             {
-                ["id"] = StepId(i), ["action"] = picked[i].Role.Action, ["params"] = Build(family.Steps[i].Params, ctx),
+                ["id"] = StepId(i), ["action"] = picked[i].Role.Action, ["params"] = built,
             });
         }
         return JsonValues.ToCompact(new JsonObject { ["kind"] = "actions", ["steps"] = steps });
@@ -412,18 +420,132 @@ public sealed class DataGenerator
         return e with { ExpectedOutput = output };
     }
 
-    /// <summary>Validates an actions plan as Tier 2 would (schema, registry, ad-hoc rules) and dry-runs it.</summary>
-    public static (bool Ok, string? Problem, JsonNode? Output) RunPlan(string planText, WorkflowValidator validator, WorkflowExecutor executor)
+    /// <summary>
+    /// Validates an actions plan as Tier 2 would (schema, registry, ad-hoc rules) and dry-runs it. Under a view above 0,
+    /// the chain declares the registers the plan reads and runs with their values (PATHWAY_NEXT §2.6).
+    /// </summary>
+    public static (bool Ok, string? Problem, JsonNode? Output) RunPlan(string planText, WorkflowValidator validator, WorkflowExecutor executor,
+                                                                      RequestView? view = null)
     {
         JsonNode? json;
         try { json = JsonValues.Parse(planText); }
         catch (System.Text.Json.JsonException ex) { return (false, ex.Message, null); }
         if (ActionPlan.Parse(json, out var problems) is not ActionsPlan plan) return (false, string.Join("; ", problems.DefaultIfEmpty("not an actions plan")), null);
-        var chain = AdHocChain.Build(plan.Steps);
+        var (inputs, problem) = AdHocChain.Inputs(plan.Steps, view);
+        if (inputs is null) return (false, problem, null);
+        var chain = AdHocChain.Build(plan.Steps, inputs);
         var findings = AdHocChain.Check(validator, chain);
         if (findings.Count > 0) return (false, string.Join("; ", findings), null);
-        var run = executor.Run(chain, new JsonObject(), ActionEnvironment.DryRun());
+        var run = executor.Run(chain, AdHocChain.Values(inputs), ActionEnvironment.DryRun());
         return run.Ok ? (true, null, run.Output) : (false, run.Error, null);
+    }
+
+    // ---- registers (PATHWAY_NEXT §2.6) --------------------------------------------------------------------------------
+
+    /// <summary>How a slot's value reaches a plan written against request view 1.</summary>
+    public enum SlotForm
+    {
+        /// <summary>Spelled in the plan: a separator's name, an arithmetic expression, an object no plan reads.</summary>
+        Literal,
+        /// <summary>One register whose span is the slot's.</summary>
+        Register,
+        /// <summary>One register per item, in order (a list the request spells "a, b and c").</summary>
+        List,
+    }
+
+    public static SlotForm FormOf(string slot) => slot switch
+    {
+        "parts" or "numbers" => SlotForm.List,
+        "text" or "content" or "prefix" or "padded" or "rtext" or "rpadded" or "find" or "find2" or "with" or "with2" or "splittext"
+            or "cron" or "k" or "object" or "b" or "body" or "jsontext" or "path" => SlotForm.Register,
+        _ => SlotForm.Literal,
+    };
+
+    /// <summary>
+    /// The example as a model that reads request view <paramref name="view"/> trains on it (PATHWAY §12, 2026-12-12: all
+    /// training in register form). View 0 is the example itself. View 1's request is the view's text, and a P example's
+    /// gold is <see cref="RegisterForm"/>'s; U and O replies don't change. Every view's spans are checked against the
+    /// annotations, whatever the category.
+    /// </summary>
+    public Example InView(Example e, int view)
+    {
+        if (e.View != RequestView.Raw) throw new DataException($"{e.Id}: already in request view {e.View}");
+        if (view == RequestView.Raw) return e;
+        var v = RequestView.Of(e.Request, view);
+        string output = e.Output;
+        if (e.Category == Category.P) output = RegisterForm(e, v);
+        else Templates(e, v);                                           // checks the spans; a reply reads no register
+        return e with { Request = v.Text, Output = output, View = view };
+    }
+
+    /// <summary>
+    /// A P example's gold plan in register form (PATHWAY_NEXT §2.6), built from the generator's own annotations: a
+    /// register slot's value becomes <c>"{{ inputs.argN }}"</c> (<c>argN_text</c> where the plan reads a JSON value's
+    /// text), a list becomes an array of item registers, and a register interpolated into an expression is passed
+    /// through <c>variables</c> under the slot's name. Separator names and expressions stay literal. Throws when the
+    /// view's registers aren't exactly the annotated spans, or a register's value isn't the slot's.
+    /// </summary>
+    public string RegisterForm(Example e, RequestView view)
+    {
+        if (e.Category != Category.P) throw new DataException($"{e.Id}: only a P example has a plan");
+        if (view.Request != e.Request) throw new DataException($"{e.Id}: the view is of another request");
+        var templates = Templates(e, view);
+        var literals = new Dictionary<string, (string, JsonNode?)>(StringComparer.Ordinal);
+        foreach (var v in e.Values.Where(v => FormOf(v.Slot) == SlotForm.Literal))
+            literals[v.Slot] = ParseSlot(v.Slot, v.Text, _src.Separators) ?? throw new DataException($"{e.Id}: slot '{v.Slot}' doesn't parse");
+        var family = _src.Families.FirstOrDefault(f => f.Id == e.Family) ?? throw new DataException($"no family '{e.Family}'");
+        if (e.Cues.Count != family.Steps.Count) throw new DataException($"{e.Id}: {e.Cues.Count} cues for {family.Steps.Count} steps");
+        var picked = family.Steps.Select((s, i) =>
+        {
+            var role = _src.Roles[s.Role];
+            return (role, role.Cues[e.Cues[i].Cue]);
+        }).ToList();
+        try { return BuildPlan(family, picked, new RegisterSlots(templates, literals), new HashSet<string>(StringComparer.Ordinal)); }
+        catch (MissingSlotException ex) { throw new DataException($"{e.Id}: {ex.Message}"); }
+    }
+
+    /// <summary>
+    /// Each register slot's template under <paramref name="view"/>, after checking the extractor against the annotations
+    /// (gate 6): every register lies in one annotated span; a register slot holds one register with its exact span and
+    /// value; a list slot holds one register per item, each with the item's value; a literal slot holds none.
+    /// </summary>
+    private Dictionary<string, JsonNode> Templates(Example e, RequestView view)
+    {
+        foreach (var r in view.Registers)
+            if (!e.Values.Any(v => v.Start <= r.Start && r.Start + r.Length <= v.Start + v.Length))
+                throw new DataException($"{e.Id}: register ${r.Index} ({r.Text}) isn't an annotated value");
+        var templates = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
+        foreach (var v in e.Values)
+        {
+            var inside = view.Registers.Where(r => v.Start <= r.Start && r.Start + r.Length <= v.Start + v.Length).ToList();
+            var form = FormOf(v.Slot);
+            if (form == SlotForm.Literal)
+            {
+                if (inside.Count > 0) throw new DataException($"{e.Id}: slot '{v.Slot}' is spelled in words, and the view has a register in it");
+                continue;
+            }
+            var (_, json) = ParseSlot(v.Slot, v.Text, _src.Separators) ?? throw new DataException($"{e.Id}: slot '{v.Slot}' doesn't parse");
+            if (form == SlotForm.Register)
+            {
+                if (inside is not [var r] || r.Start != v.Start || r.Length != v.Length)
+                    throw new DataException($"{e.Id}: slot '{v.Slot}' ({v.Text}) isn't one register");
+                templates[v.Slot] = Template(e, v.Slot, r, json);
+                continue;
+            }
+            var items = (JsonArray)json!;
+            if (inside.Count != items.Count) throw new DataException($"{e.Id}: slot '{v.Slot}' has {items.Count} items and {inside.Count} registers");
+            templates[v.Slot] = new JsonArray([.. inside.Select((r, i) => Template(e, v.Slot, r, items[i]))]);
+        }
+        return templates;
+    }
+
+    /// <summary>The template that reads <paramref name="r"/> where a plan uses <paramref name="value"/>: its value, or a JSON register's text.</summary>
+    private static JsonNode Template(Example e, string slot, Register r, JsonNode? value)
+    {
+        bool text = r.IsJson && value is JsonValue v && JsonValues.TypeOf(v) == "string";
+        if (text ? r.Text != value!.GetValue<string>() : !JsonValues.DeepEquals(r.Value, value))
+            throw new DataException($"{e.Id}: register ${r.Index} ({r.Text}) isn't slot '{slot}''s value");
+        return JsonValue.Create($"{{{{ inputs.{(text ? r.TextInput : r.Input)} }}}}")!;
     }
 
     /// <summary>The shipped plan mode's grammar accepts the whole output and is complete at its end.</summary>
@@ -494,6 +616,9 @@ public sealed class DataGenerator
     {
         string Text(string slot);
         JsonNode? Json(string slot);
+
+        /// <summary>Called with each step's built parameters.</summary>
+        void EndStep(JsonObject stepParams) { }
     }
 
     private sealed class MissingSlotException(string slot) : Exception($"no slot '{slot}'");
@@ -502,6 +627,39 @@ public sealed class DataGenerator
     {
         public string Text(string slot) => slots.TryGetValue(slot, out var v) ? v.Text : throw new MissingSlotException(slot);
         public JsonNode? Json(string slot) => slots.TryGetValue(slot, out var v) ? v.Json?.DeepClone() : throw new MissingSlotException(slot);
+    }
+
+    /// <summary>
+    /// View 1's slots (PATHWAY_NEXT §2.6): a register slot gives its template; interpolated into a string, it gives its
+    /// name and joins the step's <c>variables</c> (after the template's own), so no number is turned into text.
+    /// </summary>
+    private sealed class RegisterSlots(IReadOnlyDictionary<string, JsonNode> templates, IReadOnlyDictionary<string, (string Text, JsonNode? Json)> literals)
+        : ISlotSource
+    {
+        private readonly List<string> _variables = [];
+
+        public string Text(string slot)
+        {
+            if (!templates.ContainsKey(slot)) return literals.TryGetValue(slot, out var v) ? v.Text : throw new MissingSlotException(slot);
+            if (!_variables.Contains(slot)) _variables.Add(slot);
+            return slot;
+        }
+
+        public JsonNode? Json(string slot) =>
+            templates.TryGetValue(slot, out var t) ? t.DeepClone()
+            : literals.TryGetValue(slot, out var v) ? v.Json?.DeepClone() : throw new MissingSlotException(slot);
+
+        public void EndStep(JsonObject stepParams)
+        {
+            if (_variables.Count == 0) return;
+            if (stepParams["variables"] is not JsonObject vars) stepParams["variables"] = vars = new JsonObject();
+            foreach (string slot in _variables)
+            {
+                if (vars.ContainsKey(slot)) throw new DataException($"variables already has '{slot}'");
+                vars[slot] = templates[slot].DeepClone();
+            }
+            _variables.Clear();
+        }
     }
 
     private static readonly JsonNode Omit = JsonValue.Create("\u0000omit")!;

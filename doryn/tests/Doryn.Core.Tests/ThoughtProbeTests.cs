@@ -36,7 +36,7 @@ public class ThoughtProbeTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     private static GenerationResult Result() => new()
     {
         Text = "", PromptTokens = [], OutputTokens = [], Thoughts = [], Stop = StopReason.JsonComplete, Positions = 0, ArenaFloats = 0,
-        ElapsedMs = 0,
+        ElapsedMs = 0, View = Doryn.Automation.Planning.RequestView.Of("", 0),
     };
 
     [Fact]
@@ -356,7 +356,7 @@ public class ThoughtProbeTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             string manifest = DataManifest.ShortHash(f.CommittedManifest);
             int validation = f.Data.Validation.Count;
             string onReport = "";
-            foreach (var arm in Enum.GetValues<Arm>())
+            foreach (var arm in TrainingPlan.T2bArms)
                 foreach (ulong seed in TrainingPlan.Seeds)
                 {
                     string run = Path.Combine(runs, MatrixCommands.RunName(arm, seed));

@@ -15,8 +15,10 @@ public readonly record struct SampleLoss(double TokenLoss, int ScoredTokens, int
 /// of the core caches, as the engine does), and the later positions attend to b's last iteration.
 /// </summary>
 /// <remarks>
-/// <para>The loss is the mean cross-entropy over the scored tokens plus λ/T·Σₜ BCE(p_halt,t, yₜ), with
-/// yₜ = 1 when ‖hₜ − hₜ₋₁‖₂ ≤ τ_δ. The halting head's gradient stops at h (§5): it reaches halt.w and halt.b only.</para>
+/// <para>The loss is the mean cross-entropy over the scored tokens plus λ/T·Σₜ BCE(p_halt,t, yₜ), with yₜ = 1 where
+/// the model's convergence rule holds at hₜ (<see cref="HaltTarget"/>): rₜ = ‖hₜ − hₜ₋₁‖₂ / ‖hₜ‖₂ ≤ τ_r when τ_r is
+/// above 0, else ‖hₜ − hₜ₋₁‖₂ ≤ τ_δ. The targets come from this forward pass and are constants of the loss, and the
+/// halting head's gradient stops at h (§5): it reaches halt.w and halt.b only.</para>
 /// <para>Single-threaded and allocation-light: one instance per thread, its buffers grown and reused. Gradients are
 /// added (+=) into the caller's buffer in one fixed order, so the same sequence and parameters give the same bits.</para>
 /// </remarks>
@@ -49,7 +51,7 @@ public sealed class ModelGradient
     private float[] _concatB = [], _outB = [], _hb = [], _normed = [], _logits = [];
     private float[] _dX = [], _dE = [], _dConcat = [], _dNormed = [], _dLogits = [], _dCore = [], _dConcatRows = [];
     private float[] _dAct = [], _dGate = [], _dUp = [], _dN = [], _dAttn = [], _dQ = [], _work = [];
-    private float[] _pHalt = [], _delta = [];
+    private float[] _pHalt = [], _delta = [], _target = [];
     private int[] _scoredRows = [];
 
     public ModelGradient(TrainableModel model, float haltLambda)
@@ -75,6 +77,18 @@ public sealed class ModelGradient
     /// <summary>p_halt and ‖hₜ − hₜ₋₁‖₂ at each iteration of the last sequence's thought (t = 1..T).</summary>
     public ReadOnlySpan<float> LastPHalt => _pHalt;
     public ReadOnlySpan<float> LastDelta => _delta;
+
+    /// <summary>The halting targets yₜ (1 or 0) of the last sequence's thought (t = 1..T).</summary>
+    public ReadOnlySpan<float> LastTarget => _target;
+
+    /// <summary>
+    /// yₜ, the halting head's target at iteration t: whether the model's convergence rule holds at hₜ, whose distance
+    /// from hₜ₋₁ is δₜ. With τ_r above 0 (format 1.1) it is the engine's relative stop, rₜ ≤ τ_r, computed by the same
+    /// code (<see cref="Convergence.Reached"/>), as PATHWAY §12's entry of 2026-12-12 fixes for Pass 2; otherwise it is
+    /// T2b's δₜ ≤ τ_δ. The config allows only one rule: τ_r above 0 needs τ_δ = 0.
+    /// </summary>
+    public static bool HaltTarget(float delta, ReadOnlySpan<float> h, ModelConfig c) =>
+        c.RelativeConvergence > 0f ? Convergence.Reached(delta, h, c.RelativeConvergence) : delta <= c.ConvergenceEpsilon;
 
     /// <summary>Logits of the last sequence's scored positions, in position order ([scored, vocab]).</summary>
     public ReadOnlySpan<float> LastLogits => _logits.AsSpan(0, _scoredRows.Length * _vocab);
@@ -135,6 +149,7 @@ public sealed class ModelGradient
             Kernels.RmsNorm(xb, P(L.StateNorm, d), c.RmsEps, ht);
             _pHalt[t - 1] = DetMath.Sigmoid(Lanes.Dot(P(L.HaltW, d), ht) + _model.Parameters[L.HaltB]);
             _delta[t - 1] = Kernels.L2Distance(ht, hb.Slice((t - 1) * d, d));
+            _target[t - 1] = HaltTarget(_delta[t - 1], ht, c) ? 1f : 0f;
         }
         hb.Slice(steps * d, d).CopyTo(h.Slice(b * d, d));
 
@@ -179,7 +194,7 @@ public sealed class ModelGradient
         int positives = 0;
         for (int t = 1; t <= steps; t++)
         {
-            bool y = _delta[t - 1] <= c.ConvergenceEpsilon;
+            bool y = _target[t - 1] != 0f;
             if (y) positives++;
             double z = Lanes.Dot(P(L.HaltW, d), hb.Slice(t * d, d)) + (double)_model.Parameters[L.HaltB];
             double softplus = Math.Max(z, 0) + DetMath.LogD(1 + DetMath.ExpD(-Math.Abs(z)));
@@ -196,7 +211,7 @@ public sealed class ModelGradient
         float haltScale = _haltLambda / steps;
         for (int t = 1; t <= steps; t++)
         {
-            float dz = (_pHalt[t - 1] - (_delta[t - 1] <= c.ConvergenceEpsilon ? 1f : 0f)) * haltScale;
+            float dz = (_pHalt[t - 1] - _target[t - 1]) * haltScale;
             Lanes.Axpy(dz, hb.Slice(t * d, d), G.Slice(L.HaltW, d));
             G[L.HaltB] += dz;
         }
@@ -343,6 +358,7 @@ public sealed class ModelGradient
         Grow(ref _dAttn, n * _aw); Grow(ref _dQ, n * _aw); Grow(ref _work, n);
         _pHalt = new float[steps];
         _delta = new float[steps];
+        _target = new float[steps];
         while (_coreB.Count < steps) _coreB.Add(Enumerable.Range(0, c.CoreLayers).Select(_ => new BlockTape()).ToArray());
         foreach (var t in _prelude.Concat(_coda)) t.Ensure(n, d, _aw, _kvw, _f, ProbsFloats(c.Heads, 0, n));
         foreach (var t in _coreA.Concat(_coreC)) t.Ensure(n, d, _aw, _kvw, _f, ProbsFloats(c.Heads, 0, n));
