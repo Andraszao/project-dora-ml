@@ -62,7 +62,7 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 ## Rules
 
 - **Brick discipline.** `./bricks.sh` runs every gate, 0–7, in order and stops at the first red. `./bricks.sh N` stops
-  after gate N; `./bricks.sh --self-test [N]`
+  after gate N; `./bricks.sh --self-test [SHARD]`
   plants each bug in `MUTATIONS` in a scratch copy and requires that exactly its gate turns red (after an unmutated
   control copy passes). Commit only on green. A new behaviour gets a test in the brick that owns it, and a gate that
   can't fail gets a planted bug. Mutation entries are `gate|file|old|new`: exactly 3 pipes, no `|` or backslash inside
@@ -190,8 +190,9 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 171 planted bugs (about 45 minutes)
-./bricks.sh --self-test 4   # only gate 4's planted bugs
+./bricks.sh                 # gates 0-7: adds the self-test, 176 planted bugs (about 75 minutes)
+./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
+./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
@@ -199,7 +200,8 @@ dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 
 The .NET 8 SDK comes from `apt install dotnet-sdk-8.0` in the cloud container. CI (`.github/workflows/doryn.yml`)
 runs gates 0–6 on x64 and arm64, the self-test and the runtime variants, on PRs into main, pushes to main and manual
-runs.
+runs. The self-test runs as `SELF_TEST_SHARDS` (B-19), one job each, and the job named "Gate 7" is green only if
+every shard succeeded. Change the shards and the workflow's `shard:` matrix together; gate 0 refuses them apart.
 
 ## Gotchas
 

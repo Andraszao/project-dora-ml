@@ -410,7 +410,7 @@ finalizes. Both happened on 2026-12-12 (§9).
 Each is a brick with its own gate checks and planted bugs, committed only on green:
 
 1. **B-19:** a pinned weights hash of a tiny seeded training run, checked on x64 and arm64. The trainer changes below
-   need it first.
+   need it first. Built on 2026-12-12 (`Golden.TrainA0`–`TrainA2`, gate 6).
 2. **The weight header's new fields** (§2.6, §2.7): the extractor's version and τ_r, one format minor with its
    fixture; every older file reads as before, bit for bit.
 3. **The relative halting target:** the target, the engine's convergence stop, finite differences unchanged.

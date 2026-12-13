@@ -12,4 +12,10 @@ public static class Golden
     public const string TinySampled = "720cdeaa67262aaf";
     public const string TinyDwt = "3b3757bb84b6a238";
     public const string Adam = "687bda448c50d5ef";
+
+    // B-19: five steps of each arm on the tiny preset (TrainerTests), the final and the averaged parameters. The other
+    // pins don't span a training run, so without these arm64 checked the trainer only against itself.
+    public const string TrainA0 = "c598604407d1c435";
+    public const string TrainA1 = "a45a412b094988f9";
+    public const string TrainA2 = "cea4b73290669f2d";
 }
