@@ -68,6 +68,10 @@ public sealed class Trainer
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Steps, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
         if (step < 0 || step > options.Steps) throw new ArgumentOutOfRangeException(nameof(step));
+        // The halting head's target is still T2b's absolute one (ModelGradient). The relative target that matches τ_r is
+        // PATHWAY_NEXT §7's item 3; until it is built, a model that decodes with τ_r can't be trained to it.
+        if (model.Config.RelativeConvergence != 0)
+            throw new ArgumentException("relative_convergence above 0 needs the relative halting target (PATHWAY_NEXT §7, item 3), which isn't built");
         Options = options;
         Model = model;
         Step = step;

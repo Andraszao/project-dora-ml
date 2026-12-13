@@ -6,11 +6,12 @@ DORYN ("son of DORA") is a **separate project** in this repo: a stateless, offli
 
 1. **A latent-reasoning language model.** A weight-tied recurrent-depth transformer (Huginn-style prelude → core
    iterated T times → coda) with continuous thought: at `<|bot|>` the core's hidden state is fed back without passing
-   through the vocabulary, until a halting head (p_halt = σ(w·h + b)), convergence (‖h_t − h_{t−1}‖₂) or the step cap
-   stops it. `--trace-latent` shows the Logit Lens and p_halt per step. **The shipped weights are synthetic and
-   untrained**: B-11 (training) is pre-registered in `PATHWAY.md`; steps T1, T2a's data and baseline, T3's gradients,
-   T4's trainer and T2b's matrix tooling exist. T2b's first pass was examined on 2026-12-12 and no arm met §9's bars
-   (`RESULTS.md`), so nothing ships. The mechanics are real and gated; the text is noise.
+   through the vocabulary, until a halting head (p_halt = σ(w·h + b)), convergence (‖h_t − h_{t−1}‖₂, or since format
+   1.1 the relative r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r, SPEC §2) or the step cap stops it. `--trace-latent` shows the
+   Logit Lens and p_halt per step. **The shipped weights are synthetic and untrained**: B-11 (training) is
+   pre-registered in `PATHWAY.md`; steps T1, T2a's data and baseline, T3's gradients, T4's trainer and T2b's matrix
+   tooling exist. T2b's first pass was examined on 2026-12-12 and no arm met §9's bars (`RESULTS.md`), so nothing ships.
+   The mechanics are real and gated; the text is noise.
 2. **Neuro-symbolic automation.** Tier 1: a deterministic router (commands, raw JSON calls, phrase triggers of active
    workflows, exact decimal arithmetic), p99 well under 1 ms. Tier 2: the model in plan mode emits a grammar-masked
    JSON ActionPlan. Tier 3: a successful ad-hoc chain becomes a draft workflow. Workflows are JSON DAGs of 20
@@ -32,8 +33,9 @@ schemas/                 workflow.schema.json, action-plan.schema.json (embedded
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
   Tensors/   Brick 1: ScratchArena, TensorSpan, Lanes (fixed 8-lane SIMD), DetMath, Q8_0, Kernels.*, Reference, KernelProbe
   Model/     Brick 2: ModelConfig, ModelWeights, WeightMatrix, TransformerBlock, RecurrentModel (+InferenceSession),
-             LatentLoop (HaltingPolicy, traces), LatentProbe (B-14's seam: ILatentProbe, LatentStateRecorder),
-             ByteTokenizer, JsonGrammar, PlanGrammar (B-16: PlanSchema, the opt-in schema mask), Sampler, Generator
+             LatentLoop (HaltingPolicy, Convergence: τ_r's r_t, traces), LatentProbe (B-14's seam: ILatentProbe,
+             LatentStateRecorder), ByteTokenizer, JsonGrammar, PlanGrammar (B-16: PlanSchema, the opt-in schema mask),
+             Sampler, Generator
   Weights/   Brick 3: Crc32C, WeightFileFormat, WeightFileWriter, WeightFileReader (mapped, zero-copy)
   IO/        Brick 3: AtomicFile, the only code that writes files (temp, flush to disk, rename; gate 0 enforces it)
   Automation/ Brick 4: Json/ (MiniJsonSchema, JsonValues), Actions/ (context, guards, Cron, 20 primitives, registry
@@ -151,7 +153,8 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
   pinned by hash. Learned in dora-bio formats 2→8, gaonet's pipelines, Pocket-Sim's saves and n8n's `typeVersion`.
   **Met (B-4, B-5):** actions carry `@version` and lookups are exact; the activation record stores `execution_order`
   and the resolved `name@version` list; SPEC §3.5 states the weight format's evolution rules, and gate 3 pins
-  `Fixtures/format-1.0.dwt` by SHA-256. A new minor adds a fixture and a hash; it never edits an old one.
+  `Fixtures/format-1.0.dwt` and `format-1.1.dwt` by SHA-256. A new minor adds a fixture and a hash; it never edits an
+  old one. The writer writes the lowest minor that holds a model, so a model with no newer field keeps its old bytes.
 - **Docs are code.** Numbers in README.md and SPEC.md must be recomputed by a gate. Every audited repository's docs
   drifted. **Met (B-8)** for the planted-bug counts, the gate list and ranges, and the figures the code defines
   (`mutations_check` and `docs_check` in bricks.sh, `ScaffoldTests.DocumentedFiguresMatchTheCode`). A new number in a
@@ -190,7 +193,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 176 planted bugs (about 75 minutes)
+./bricks.sh                 # gates 0-7: adds the self-test, 202 planted bugs (about 75 minutes)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

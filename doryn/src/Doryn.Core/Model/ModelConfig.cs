@@ -39,6 +39,21 @@ public sealed record ModelConfig
     /// <summary>τ_δ: halt when ‖h_t − h_{t−1}‖₂ ≤ this.</summary>
     public float ConvergenceEpsilon { get; init; } = 1e-3f;
 
+    /// <summary>
+    /// τ_r (PATHWAY §12, Pass 2): halt when r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ this (<see cref="Convergence"/>). 0, the
+    /// default and the value of every format-1.0 file, turns the rule off. Above 0 it must be below 1, and
+    /// <see cref="ConvergenceEpsilon"/> must be 0, so that one convergence rule applies. Format 1.1 records it.
+    /// </summary>
+    public float RelativeConvergence { get; init; }
+
+    /// <summary>
+    /// The request view the model reads (PATHWAY_NEXT §2.6): the extractor's span rules and the $N / $$ encoding,
+    /// versioned together, since a change to either changes the bytes the model reads. 0, the default and the value of
+    /// every format-1.0 file, is the raw request. This build implements view 0 only, so a model that names another is
+    /// refused rather than run on the raw request. Format 1.1 records it.
+    /// </summary>
+    public int RequestView { get; init; }
+
     public WeightDType WeightType { get; init; } = WeightDType.Q8_0;
 
     public int KvWidth => KvHeads * HeadDim;
@@ -85,6 +100,11 @@ public sealed record ModelConfig
         if (!(RopeTheta > 1) || !float.IsFinite(RopeTheta)) return "rope_theta must exceed 1";
         if (!(HaltThreshold > 0 && HaltThreshold <= 1)) return "halt_threshold must be in (0, 1]";
         if (!(ConvergenceEpsilon >= 0) || !float.IsFinite(ConvergenceEpsilon)) return "convergence_epsilon must be ≥ 0";
+        if (!(BitConverter.SingleToInt32Bits(RelativeConvergence) == 0 || (RelativeConvergence > 0 && RelativeConvergence < 1)))
+            return "relative_convergence must be 0 (off) or in (0, 1)";
+        if (RelativeConvergence > 0 && ConvergenceEpsilon != 0)
+            return "relative_convergence above 0 needs convergence_epsilon 0: only one convergence rule may apply";
+        if (RequestView != 0) return $"request_view {(uint)RequestView} isn't implemented: this build reads the raw request (view 0) only";
         if (!Enum.IsDefined(WeightType)) return "unknown weight dtype";
         return null;
     }

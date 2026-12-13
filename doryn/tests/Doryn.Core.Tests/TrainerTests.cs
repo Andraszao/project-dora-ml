@@ -175,6 +175,16 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     }
 
     [Fact]
+    public void ATauModelWaitsForTheRelativeTarget()
+    {
+        // τ_r is format 1.1's (PATHWAY §12, Pass 2); its training target is PATHWAY_NEXT §7's item 3, not built yet.
+        var tau = Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f };
+        var e = Assert.Throws<ArgumentException>(() => new Trainer(tau, Options(steps: 1), Short(1)));
+        Assert.Contains("relative halting target", e.Message);
+        Assert.NotNull(new Trainer(Tiny with { ConvergenceEpsilon = 0f }, Options(steps: 1), Short(1)));
+    }
+
+    [Fact]
     public void TheAverageFollowsTheLiveWeights()
     {
         // d = 0 averages to the last step's weights exactly.

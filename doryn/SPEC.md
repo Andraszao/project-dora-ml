@@ -49,7 +49,7 @@ doryn/
       TransformerBlock.cs       pre-norm block: RMSNorm → RoPE causal attention → + ; RMSNorm → SwiGLU → +
       KvCache.cs                per-request, inside the arena; core layers keep ONE slot per position
       RecurrentModel.cs         prelude → latent loop → coda for one position
-      LatentLoop.cs             adapter, state norm, halting head, convergence delta, HaltReason
+      LatentLoop.cs             HaltReason, HaltingPolicy, Convergence (τ_r's r_t, §2), ThoughtRecord, trace records
       LatentTrace.cs            --trace-latent: Logit Lens top-k, p_halt, delta per step
       ByteTokenizer.cs          256 byte ids + 8 special ids
       JsonGrammar.cs            incremental JSON pushdown automaton → per-token masks
@@ -89,7 +89,7 @@ data/                           T2's sources (lexicon, fragments, values, famili
   tools/Doryn.Cli/              Brick 5: the `doryn` CLI (Args, Runtime, *Commands) and the loopback Daemon
   tools/t2b.sh                  T2b's driver: the 3 × 3 matrix, selection and the one test read (PATHWAY §12)
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
-    Fixtures/format-1.0.dwt     the pinned weight file of every shipped format minor (§3.5)
+    Fixtures/format-1.<m>.dwt   the pinned weight file of every shipped format minor, 1.0 and 1.1 (§3.5)
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
 ```
 
@@ -107,7 +107,8 @@ token ─► Embed ─► Prelude (P blocks) ─► e
              h_t = StateNorm(Core(u))              Core = C weight-tied blocks, the SAME weights every t
              p_halt = σ(w_h · h_t + b_h)           halting head
              δ_t = ‖h_t − h_{t-1}‖₂                convergence delta
-             halt if t ≥ MinSteps and (p_halt ≥ τ_p or δ_t ≤ τ_δ), or t = T_max
+             r_t = δ_t / ‖h_t‖₂                    relative change (format 1.1's τ_r; off at τ_r = 0)
+             halt if t ≥ MinSteps and (p_halt ≥ τ_p or δ_t ≤ τ_δ or r_t ≤ τ_r), or t = T_max
          ─► Coda (K blocks) ─► FinalNorm ─► Embedᵀ (tied head) ─► logits
 ```
 
@@ -117,7 +118,18 @@ token ─► Embed ─► Prelude (P blocks) ─► e
 - **No KV growth with depth.** Core layers keep one K/V slot per position. Each iteration at position p overwrites
   slot p; earlier positions are seen at their final iteration. The cache is O(positions × layers), never
   O(positions × layers × T).
-- **Halting reasons:** `HaltHead` (p_halt ≥ τ_p), `Converged` (δ_t ≤ τ_δ), `MaxSteps`, `TokenSteps` (not a thought position).
+- **Halting reasons:** `HaltHead` (p_halt ≥ τ_p), `Converged` (δ_t ≤ τ_δ or r_t ≤ τ_r), `MaxSteps`, `TokenSteps` (not a
+  thought position). The tests run in that order at each step from `MinSteps` on.
+- **Relative convergence τ_r (PATHWAY §12, Pass 2; format 1.1).** τ_r = 0, the default and the value of every 1.0
+  file, turns the rule off. Above 0, τ_r must be below 1 and τ_δ must be 0, so that one convergence rule applies; the
+  config, the header and the request policy refuse anything else, and τ_r has no per-request override. The bits are
+  fixed: δ_t is `Kernels.L2Distance(h_t, h_{t−1})`, the square root of the 8-lane sum of the squared differences
+  (lanes folded ((l0+l4)+(l2+l6))+((l1+l5)+(l3+l7)), then the tail added; products unfused); ‖h_t‖₂ is
+  √`Lanes.Dot(h_t, h_t)` in the same order; r_t = δ_t / ‖h_t‖₂ in IEEE single precision (`Convergence.Ratio`). Zero
+  branches: δ_t = 0 gives r_t = 0 (the state didn't move, even at the zero vector); δ_t > 0 with ‖h_t‖₂ = 0 gives
+  +∞ (it moved to the zero vector); a NaN gives NaN, which no τ_r accepts. The denominator is h_t's norm, as PATHWAY
+  §12 defines r_t, not h_{t−1}'s. The training target that matches it (PATHWAY_NEXT §7, item 3) isn't built, so the
+  trainer refuses a model with τ_r above 0.
 - **`--trace-latent`:** at every step t, the Logit Lens projects `FinalNorm(h_t)·Embedᵀ` (skipping the coda) and
   records the top-k tokens, p_halt and δ_t. Tracing is a pure observer: outputs are bit-identical with it on or off.
 - **Constrained decoding:** in plan mode the engine forces `<|plan|>`, then masks every token the incremental
@@ -161,7 +173,7 @@ set grows to 0.43 MB and 12.3 MB.)
 
 Embedding, norms and the halting head stay F32. Every other matrix is F32 or Q8_0 (one dtype per file).
 
-## 3. Binary weight format `.dwt` (format 1.0)
+## 3. Binary weight format `.dwt` (formats 1.0 and 1.1)
 
 Little-endian throughout. Big-endian hosts are refused. Every byte of a valid file is covered by a checksum or a
 must-be-zero rule, so any single corrupted byte is detected (the gate flips bytes to prove it).
@@ -179,7 +191,7 @@ must-be-zero rule, so any single corrupted byte is detected (the gate flips byte
 |---|---|---|---|---|
 | 0 | 8 | u8[8] | magic | `44 4F 52 59 4E 57 54 00` ("DORYNWT\0") |
 | 8 | 2 | u16 | format_major | must equal 1 |
-| 10 | 2 | u16 | format_minor | must be ≤ 0 (the reader's minor) |
+| 10 | 2 | u16 | format_minor | must be ≤ 1 (the reader's newest minor), and must be the lowest minor that holds the model: 1 when request_view or relative_convergence is non-zero, else 0 (§3.5) |
 | 12 | 4 | u32 | header_size | must equal 256 |
 | 16 | 8 | u64 | file_size | must equal the file's length |
 | 24 | 4 | u32 | flags | bit 0 `trained` (0 = synthetic init); other bits must be 0 |
@@ -203,11 +215,13 @@ must-be-zero rule, so any single corrupted byte is detected (the gate flips byte
 | 104 | 4 | f32 | rms_eps | > 0 |
 | 108 | 4 | f32 | rope_theta | > 1 |
 | 112 | 4 | f32 | halt_threshold | (0, 1] |
-| 116 | 4 | f32 | convergence_epsilon | ≥ 0 |
+| 116 | 4 | f32 | convergence_epsilon | ≥ 0; 0 when relative_convergence is above 0 |
 | 120 | 4 | u32 | tokenizer_kind | 1 = byte-level v1 |
 | 124 | 4 | u32 | min_thought_steps | 1 … max_thought_steps |
 | 128 | 64 | u8[64] | provenance | UTF-8, zero-padded (e.g. `synthetic seed=1`); bytes after the first 0 must be 0 |
-| 192 | 60 | u8[60] | reserved | must be 0 |
+| 192 | 4 | u32 | request_view | 1.1: the version of the request view, covering both the extractor's four span rules and the `$N` / `$$` encoding (PATHWAY_NEXT §2.6); 0 = the raw request, the only view this build implements, so any other is refused (`BadConfig`). 1.0: reserved, 0 |
+| 196 | 4 | f32 | relative_convergence | 1.1: τ_r (§2), 0 (off) or in (0, 1). 1.0: reserved, 0 |
+| 200 | 52 | u8[52] | reserved | must be 0 |
 | 252 | 4 | u32 | header_crc32c | CRC-32C of bytes 0–251 |
 
 ### 3.3 Tensor table entry (64 bytes)
@@ -269,13 +283,22 @@ The format changes only by addition, and each change is pinned:
    `1.(m+1)` and any other major (`UnsupportedVersion`), because it can't know what a newer field means.
 3. **Every shipped minor has a committed fixture**, `tests/Doryn.Core.Tests/Fixtures/format-1.<m>.dwt`, written once
    from a fixed small config and seed. Gate 3 pins its SHA-256 and checks that the current reader loads it into
-   exactly `Synthetic(config, seed)`. For the current minor, it also checks that the writer reproduces it byte for
-   byte. A fixture is never edited or regenerated; a new minor adds a fixture and a hash. The fixture's header
-   values all differ from the defaults, and `min_thought_steps` (2) differs from `tokenizer_kind` (1), so a field
-   that moved can't read back right.
+   exactly `Synthetic(config, seed)`, and that the writer reproduces every fixture byte for byte (rule 5). A fixture
+   is never edited or regenerated; a new minor adds a fixture and a hash. The fixture's header values all differ from
+   the defaults, and `min_thought_steps` (2) differs from `tokenizer_kind` (1), so a field that moved can't read back
+   right. **One exception, recorded with format 1.1's brick:** the 1.1 fixture holds request_view 0, the default,
+   because view 0 is the only one this build runs and a fixture must load; and convergence_epsilon 0, which τ_r
+   requires. Gate 3 instead pins bytes 192 and 196 with values that aren't zero, written and read
+   (`WeightFileTests.TheNewFieldsSitAtBytes192And196`). The registers brick (PATHWAY_NEXT §7, item 5), which
+   implements view 1, adds a second 1.1 fixture with request_view 1, a new file that never replaces this one.
 4. A change that breaks rule 2 is a new major, with its own magic-compatible header and its own fixtures.
+5. **The writer writes the lowest minor that holds a model**, so a model that uses no newer field is written byte
+   for byte as before, and older readers still read it. One model has one encoding: a reader refuses a file whose
+   minor is higher than its model needs (`HeaderField`), and in a lower minor a newer field's bytes are that minor's
+   reserved zeros (`NonZeroPadding`).
 
-Format 1.0 is the only minor shipped today.
+Formats 1.0 and 1.1 are shipped. 1.1 adds request_view and relative_convergence (bytes 192–199) for Pass 2
+(PATHWAY §12, the entry of 2026-12-12). A 1.0 file keeps all of bytes 192–251 zero and reads as view 0 and τ_r 0.
 
 ## 4. Declarative workflows (`schemas/workflow.schema.json`)
 
@@ -535,13 +558,13 @@ can still repeat a key: the generator then returns no document and says why (`Ge
 | # | brick | gate |
 |---|---|---|
 | 0 | scaffold | solution builds with warnings as errors; every file write in `src/` and `tools/` goes through `AtomicFile`; every JSON text they read is parsed by `JsonValues.Parse` (§5); only `probe-a2` passes an `ILatentProbe`, and neither it nor `ThoughtProbe` reads the test split; SPEC's action table (§4.2a) is the live registry's (`doryn registry --check SPEC.md`); every `MUTATIONS` entry is well formed and its text occurs exactly once, so each planted bug can be planted; the planted-bug counts, gate list and ranges in the docs match bricks.sh, and the figures the code defines match the code; `SELF_TEST_SHARDS` plants every bug exactly once and the CI workflow's matrix lists exactly those shards; an interrupted self-test leaves no scratch files; every test class has exactly one brick trait; the core references only the runtime |
-| 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison; B-16's batched MatMul and MatMulQ8 equal the one-row kernels bit for bit |
-| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; trace-plan mode (an empty trace decodes as plan mode) and unmasked decoding (stops at an unexpected special token); B-14's latent probe (an observing probe changes no bit, its states give the trace's lens, p_halt and delta, a patch changes only its iteration and what follows); B-16's schema mask (the allowed bytes and the fewest to complete at pinned points, exactly the scope-free actions, no reference in the first step, at most 16 steps, random walks under tight budgets that end in plans the schema, registry and template grammar accept, a key repeated inside a free value being the one thing the mask lets through) and batched prefill (single steps bit for bit at one and two token steps, no allocation, its refusals; a schema decode the same batched, stepped and with a poisoned arena; without a schema, unchanged); golden generation hash, also without intrinsics |
-| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces the current one (§3.5); `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
+| 1 | tensor | `Brick=1-tensor`: kernels vs double references within tolerance; SIMD = lane-order emulation bit for bit; golden hashes, also with `DOTNET_EnableHWIntrinsic=0`; zero allocation; arena reset and poison; B-16's batched MatMul and MatMulQ8 equal the one-row kernels bit for bit; `L2Distance` is the lane-order dot product of the differences, bit for bit |
+| 2 | model | `Brick=2-model`: model vs scalar reference; causality; cache = recompute; halting reasons; trace changes nothing; stateless; zero-allocation step; JSON mask; trace-plan mode (an empty trace decodes as plan mode) and unmasked decoding (stops at an unexpected special token); B-14's latent probe (an observing probe changes no bit, its states give the trace's lens, p_halt and delta, a patch changes only its iteration and what follows); B-16's schema mask (the allowed bytes and the fewest to complete at pinned points, exactly the scope-free actions, no reference in the first step, at most 16 steps, random walks under tight budgets that end in plans the schema, registry and template grammar accept, a key repeated inside a free value being the one thing the mask lets through) and batched prefill (single steps bit for bit at one and two token steps, no allocation, its refusals; a schema decode the same batched, stepped and with a poisoned arena; without a schema, unchanged); τ_r (format 1.1): r_t's norm and ratio bit for bit with their zero branches, the inclusive test, the config's and the policy's refusals (range, one convergence rule, request views other than 0), and the engine stopping at the first step from `MinSteps` on whose r_t ≤ τ_r, or at the cap; golden generation hash, also without intrinsics |
+| 3 | weights | `Brick=3-weights`: round trip bit for bit; every corrupted byte refused; version, size, shape and name rules; mapped model = in-memory model; every shipped minor's fixture matches its pinned SHA-256 and reads back as the model it was written from, and the writer reproduces each one (§3.5); the lowest-minor writer, 1.1's fields at bytes 192 and 196, each minor's reserved bytes, one encoding per model, τ_r's rules in a header; `AtomicFile` flushes to disk before the rename and cleans up after a failed write |
 | 4 | automation | `Brick=4-automation`: schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal at activation and load; output contracts; the policy for workflows not authored by `human`; exact action versions and execution order 1, recorded at activation; dead outputs warned at verify, refused at activate and load; repeat nodes unrolled into acyclic graphs, with their caps and the run's output cap; "did you mean" by edit distance; Tier 1 p99 within the pace-scaled budget (§4.5a) |
-| 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; `think --schema-mask` only with `--plan`, the empty reply at the shortest plan's length, a shorter budget refused; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
-| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request; T2b: the export schedule and each export's stage, a run directory that resumes after a crash to the same bytes and refuses other settings, the halting guard, §7's ranking, §9's bars, winner, median seed and Q-B, the thought report, and the exam's refusals (no sealed or complete selection, a changed file, a second read); B-14: PATHWAY §12's change classes, distances, AUCs, quantiles and readings at their boundaries, (b)'s seeded pairs, controls and parameter attribution, a whole seed on synthetic weights, its export read back independently, and `probe-a2`'s refusals; B-16: every validation gold plan fits the schema mask at its own length, and the bytes it forces are the dated count; `eval --mask schema` reaches only masked decodes, writes the same plans batched and stepped, and refuses `--prefill` without it; `eval --plans` keeps every decoded text in the split's order, with the verdicts the report counts; B-19: five seeded steps of each arm on the tiny preset keep pinned bits (`Golden.TrainA0`–`TrainA2`), with intrinsics on and off |
-| 7 | self-test | 176 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green. CI runs it as `SELF_TEST_SHARDS`, each shard with its own control, and an aggregate job that is green only if every shard succeeded |
+| 5 | cli | `Brick=5-cli`: usage errors exit 2; init-weights → info → verify, corrupted file refused; `info` reports the file's own format minor and τ_r; think --trace-latent (one lens row per latent step, deterministic); selfcheck; workflow validate/verify/activate/run and a tampered active copy refused; offline by default; bench JSON (null accuracy with its reason; p99 against both the 1 ms contract and the budget); "did you mean" for commands, subcommands and options; `registry --json`, `--markdown` and `--check`; `think --schema-mask` only with `--plan`, the empty reply at the shortest plan's length, a shorter budget refused; daemon guards (Host, Origin, content type, size), reload (which refuses overlapping triggers), schedules, a real loopback round trip and a real process whose stderr is drained (a child that floods it still finishes) |
+| 6 | training | `Brick=6-training`, B-11's steps T1 to T4 (PATHWAY.md §2–§8, §12). T1: the leakage audit's normalisation (full-width forms folded, invariant lower case, runs of letters, digits and marks), every 4-token window, short texts compared whole, token boundaries kept, all three split pairs; Adam vs a double-precision reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, a pinned hash, also without intrinsics; T2a: the manifest regenerates byte for byte, licences and hashes, a zero audit, pool partitions, quotas and limits, every gold plan runs to its expected output and rebuilds from its annotations, the sources' refusals, B0's tie rule and runs, and the scorer's canonical form, F1 and unsafe-act rate; T3: finite differences in double for every backward operation and the whole model (thought iterations, the KV slot each iteration overwrites), the training forward pass equal to `InferenceSession` bit for bit, the halting head detached from the core, the same bits on 1, 2 and 4 threads; T4: the learning-rate schedule, A2's stages, seeded 70:20:10 batches, the bias-corrected weight average, one hash per seed on any thread count, resume equal to an uninterrupted run byte for byte, the Q8_0 export within quantization, each arm's decoding request; T2b: the export schedule and each export's stage, a run directory that resumes after a crash to the same bytes and refuses other settings, the halting guard, §7's ranking, §9's bars, winner, median seed and Q-B, the thought report, and the exam's refusals (no sealed or complete selection, a changed file, a second read); B-14: PATHWAY §12's change classes, distances, AUCs, quantiles and readings at their boundaries, (b)'s seeded pairs, controls and parameter attribution, a whole seed on synthetic weights, its export read back independently, and `probe-a2`'s refusals; B-16: every validation gold plan fits the schema mask at its own length, and the bytes it forces are the dated count; `eval --mask schema` reaches only masked decodes, writes the same plans batched and stepped, and refuses `--prefill` without it; `eval --plans` keeps every decoded text in the split's order, with the verdicts the report counts; B-19: five seeded steps of each arm on the tiny preset keep pinned bits (`Golden.TrainA0`–`TrainA2`), with intrinsics on and off; the trainer refuses a τ_r model until its target is built |
+| 7 | self-test | 202 planted bugs over gates 0–6, each in its own scratch copy, must each turn their own gate red; a control copy must stay green. CI runs it as `SELF_TEST_SHARDS`, each shard with its own control, and an aggregate job that is green only if every shard succeeded |
 
 ## 7. CLI, daemon and benchmarks (brick 5)
 

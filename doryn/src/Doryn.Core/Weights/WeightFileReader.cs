@@ -29,6 +29,9 @@ public sealed unsafe class WeightFile : IDisposable
     public ModelWeights Weights { get; private set; } = null!;
     public IReadOnlyList<TensorEntry> Entries { get; private set; } = [];
     public long FileSize { get; private set; }
+
+    /// <summary>The file's own minor version (the header's format_minor), not the reader's newest.</summary>
+    public int FormatMinor { get; private set; }
     public bool IsMapped => _map is not null;
     public bool IsDisposed { get; private set; }
 
@@ -99,7 +102,8 @@ public sealed unsafe class WeightFile : IDisposable
     {
         if (length > int.MaxValue) throw new WeightFileException(WeightFileError.HeaderField, "files over 2 GiB need a later format");
         var bytes = new ReadOnlySpan<byte>(_base, (int)length);
-        var (config, provenance, trained) = ReadHeader(bytes);
+        var (config, provenance, trained, minor) = ReadHeader(bytes);
+        FormatMinor = minor;
         var specs = ModelWeights.Specs(config);
         Entries = ReadTable(bytes, config, specs);
         FileSize = length;
@@ -117,7 +121,7 @@ public sealed unsafe class WeightFile : IDisposable
         }, provenance, trained);
     }
 
-    private static (ModelConfig Config, string Provenance, bool Trained) ReadHeader(ReadOnlySpan<byte> f)
+    private static (ModelConfig Config, string Provenance, bool Trained, int Minor) ReadHeader(ReadOnlySpan<byte> f)
     {
         if (f.Length < HeaderSize) throw new WeightFileException(WeightFileError.Truncated, $"{f.Length} bytes; the header alone is {HeaderSize}");
         var h = f[..HeaderSize];
@@ -135,8 +139,10 @@ public sealed unsafe class WeightFile : IDisposable
         uint flags = U32(h, OffFlags);
         if ((flags & ~FlagTrained) != 0) throw new WeightFileException(WeightFileError.HeaderField, $"unknown flag bits 0x{flags:X}");
         if (U32(h, OffTokenizer) != ByteTokenizer.Kind) throw new WeightFileException(WeightFileError.BadConfig, $"tokenizer kind {U32(h, OffTokenizer)}; this reader knows 1");
-        if (h.Slice(OffReserved, OffHeaderCrc - OffReserved).IndexOfAnyExcept((byte)0) >= 0)
-            throw new WeightFileException(WeightFileError.NonZeroPadding, "reserved header bytes must be zero");
+        // Format 1.0 has no 1.1 field: all of 192–251 is reserved there, so a 1.0 header can't carry a 1.1 value.
+        int reservedFrom = minor == 0 ? OffRequestView : OffReserved;
+        if (h[reservedFrom..OffHeaderCrc].IndexOfAnyExcept((byte)0) >= 0)
+            throw new WeightFileException(WeightFileError.NonZeroPadding, $"format 1.{minor}'s reserved header bytes ({reservedFrom}–{OffHeaderCrc - 1}) must be zero");
         string provenance = ReadProvenance(h.Slice(OffProvenance, ProvenanceBytes));
 
         uint dtype = U32(h, OffWeightDType);
@@ -148,9 +154,13 @@ public sealed unsafe class WeightFile : IDisposable
             CoreLayers = I32(h, OffCore), CodaLayers = I32(h, OffCoda), MaxSeqLen = I32(h, OffMaxSeq),
             MaxThoughtSteps = I32(h, OffMaxThought), TokenSteps = I32(h, OffTokenSteps), MinThoughtSteps = I32(h, OffMinThought),
             RmsEps = F32(h, OffRmsEps), RopeTheta = F32(h, OffRopeTheta), HaltThreshold = F32(h, OffHaltThreshold),
-            ConvergenceEpsilon = F32(h, OffConvergence),
+            ConvergenceEpsilon = F32(h, OffConvergence), RequestView = (int)U32(h, OffRequestView),   // all 32 bits, unclamped
+            RelativeConvergence = F32(h, OffRelativeConvergence),
         };
         if (config.Problem() is { } problem) throw new WeightFileException(WeightFileError.BadConfig, problem);
+        // One model, one encoding: the writer writes the lowest minor that holds the model, and a reader accepts only that.
+        if (minor != MinorFor(config))
+            throw new WeightFileException(WeightFileError.HeaderField, $"format 1.{minor} for a model that format 1.{MinorFor(config)} holds");
 
         int count = ModelWeights.Specs(config).Count;
         if (U32(h, OffTensorCount) != (uint)count)
@@ -163,7 +173,7 @@ public sealed unsafe class WeightFile : IDisposable
             throw new WeightFileException(WeightFileError.TableChecksum, "the tensor table's CRC-32C doesn't match");
         if (f[(int)tableEnd..(int)DataOffset(count)].IndexOfAnyExcept((byte)0) >= 0)
             throw new WeightFileException(WeightFileError.NonZeroPadding, "padding after the tensor table must be zero");
-        return (config, provenance, (flags & FlagTrained) != 0);
+        return (config, provenance, (flags & FlagTrained) != 0, minor);
     }
 
     private static string ReadProvenance(ReadOnlySpan<byte> field)

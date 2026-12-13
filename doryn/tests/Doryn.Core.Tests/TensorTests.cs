@@ -71,6 +71,27 @@ public class LaneOrderTests
     }
 
     [Fact]
+    public void L2DistanceIsTheLaneOrderDotOfTheDifferences()
+    {
+        // δ and τ_r's r_t (SPEC.md §2) rest on this: √ of the lane-order sum of the squared differences, products unfused.
+        var rng = new SplitMix64(2);
+        for (int n = 0; n <= 133; n++)
+        {
+            var a = new float[n];
+            var b = new float[n];
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                a[i] = rng.NextSigned() * MathF.Pow(10f, rng.NextInt(7) - 3);
+                b[i] = rng.NextSigned();
+                d[i] = a[i] - b[i];
+            }
+            Assert.Equal(BitConverter.SingleToInt32Bits(MathF.Sqrt(Reference.LaneDot(d, d))),
+                         BitConverter.SingleToInt32Bits(Kernels.L2Distance(a, b)));
+        }
+    }
+
+    [Fact]
     public void HorizontalSumFoldsInTheDocumentedOrder()
     {
         // ((l0+l4)+(l2+l6)) + ((l1+l5)+(l3+l7)) = ((1e8 + -1e8) + (1 + 1)) + ((1 + 1) + (1 + 1)) = 6.

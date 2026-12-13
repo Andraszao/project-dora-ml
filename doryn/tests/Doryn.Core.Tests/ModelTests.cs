@@ -142,10 +142,10 @@ public class LatentLoopTests
     [Fact]
     public void HaltHeadStopsAtTheMinimum()
     {
-        var r = ThinkOnce(Models.Tiny(), new HaltingPolicy(24, 3, 1e-9f, float.NegativeInfinity));
+        var r = ThinkOnce(Models.Tiny(), new HaltingPolicy(24, 3, 1e-9f, float.NegativeInfinity, 0f));
         Assert.Equal(HaltReason.HaltHead, r.Reason);
         Assert.Equal(3, r.Steps);
-        r = ThinkOnce(Models.Tiny(), new HaltingPolicy(24, 1, 1e-9f, float.NegativeInfinity));
+        r = ThinkOnce(Models.Tiny(), new HaltingPolicy(24, 1, 1e-9f, float.NegativeInfinity, 0f));
         Assert.Equal(1, r.Steps);
     }
 
@@ -168,7 +168,7 @@ public class LatentLoopTests
             if (name != "core.adapter") return;
             for (int r = 0; r < d; r++) v.AsSpan(r * 2 * d, d).Clear();
         });
-        var r = ThinkOnce(model, new HaltingPolicy(24, 1, float.PositiveInfinity, 0f));
+        var r = ThinkOnce(model, new HaltingPolicy(24, 1, float.PositiveInfinity, 0f, 0f));
         Assert.Equal(HaltReason.Converged, r.Reason);
         Assert.Equal(2, r.Steps);
         Assert.Equal(0f, r.Delta);

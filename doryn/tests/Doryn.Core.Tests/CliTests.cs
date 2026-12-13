@@ -114,6 +114,18 @@ public class CliTests
         Assert.Equal("synthetic seed=5 (untrained)", info["provenance"]!.GetValue<string>());
         Assert.True(info["footprint"]!["per_latent_step_bytes"]!.GetValue<long>() > 0);
         Assert.True(s.Json("verify", path)["ok"]!.GetValue<bool>());
+        // `info` reports the file's own minor: a model that uses no 1.1 field is still written, and read, as 1.0.
+        Assert.Equal("1.0", info["format"]!.GetValue<string>());
+        Assert.Equal(0, info["config"]!["request_view"]!.GetValue<int>());
+        Assert.Equal(0f, info["config"]!["relative_convergence"]!.GetValue<float>());
+        string tau = s.File("tau.dwt");
+        Doryn.Weights.WeightFileWriter.Write(Doryn.Model.ModelWeights.Synthetic(
+            Doryn.Model.ModelConfig.Tiny with { ConvergenceEpsilon = 0f, RelativeConvergence = 0.02f }, 5), tau);
+        var tauInfo = s.Json("info", tau);
+        Assert.Equal("1.1", tauInfo["format"]!.GetValue<string>());
+        Assert.Equal(0.02f, tauInfo["config"]!["relative_convergence"]!.GetValue<float>());
+        Assert.Equal(0f, tauInfo["config"]!["convergence_epsilon"]!.GetValue<float>());
+        Assert.True(s.Json("verify", tau)["ok"]!.GetValue<bool>());
 
         var bytes = System.IO.File.ReadAllBytes(path);
         bytes[bytes.Length / 2] ^= 0x40;

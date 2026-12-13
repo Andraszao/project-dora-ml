@@ -12,7 +12,7 @@ namespace Doryn.Tests;
 [Trait(Bricks.Trait, Bricks.Model)]
 public class PrefillTests
 {
-    private static readonly HaltingPolicy Policy = new HaltingPolicy(4, 1, 0.5f, 1e-3f).Validated();
+    private static readonly HaltingPolicy Policy = new HaltingPolicy(4, 1, 0.5f, 1e-3f, 0f).Validated();
 
     private static void AssertSame(InferenceSession want, InferenceSession got, string where)
     {
