@@ -475,14 +475,15 @@ request, and it was entered in `PATHWAY.md` §12 the same day as "2026-12-12, th
 pre-registered from `PATHWAY_NEXT.md`'s locked defaults", after T2b's entry. That entry binds. Where this file and
 it differ, the entry wins; the draft is in this file's history.
 
-## 10. Pass 3+ candidates and post-validation host notes (non-binding)
+## 10. Pass 3+ candidates, outside findings and post-validation host notes (non-binding)
 
 Recorded on 2026-12-13 at the owner's request, after weight format 1.1 merged into `main` (`9ef29b0`). **Nothing
 here binds.** Pass 2 is what `PATHWAY.md` §12's entry of 2026-12-12 says. A candidate below enters a pass only
 through a dated §12 entry that pre-registers its arm, its bars and its adoption rule before that pass's first run.
 The notes under each candidate are facts about the code on 2026-12-13, recorded so that a pre-registration starts
 from them. Several candidates come from analogies: a fighting game's input and state rules, and quantum-inspired
-decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing.
+decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing. §10.3, added
+later the same day, records outside repositories' findings and what T2b's data says about each.
 
 ### 10.1 Pass 3+ model, extractor and data candidates (non-binding)
 
@@ -551,6 +552,11 @@ decoding. As §8 says of the neuralese study, an analogy motivates a candidate; 
      B-16's batched kernels.
    - **It changes the unsafe-act rate through its decision rule.** So, like item 1, it is a pre-registered decode
      arm, reported with the rule on and off.
+   - **A disagreement reading with no calibrated threshold (owner, 2026-12-13).** Put every hypothesis through the
+     validator and the scope-free actions it names, on the request's registers. Two valid hypotheses whose outputs
+     differ are a reason to ask, not a score to tune. The pre-registered validation reading: does that disagreement
+     separate U and K requests from P requests? A threshold calibrated on validation wouldn't carry its promise to
+     test, because the splits are built to differ (§10.3, item 7).
 
 ### 10.2 Post-validation Godot host notes (deferred until validation passes)
 
@@ -586,6 +592,111 @@ hashes are untouched. Nothing here is built.
      tracing must stay a pure observer: outputs bit-identical with it on or off.
    - **Drawing the trace changes nothing the model decides.** Tracing is a request option and a pure observer, so
      the host can show it or not without changing a decode.
+
+### 10.3 Outside findings, checked against T2b's data (recorded 2026-12-13, non-binding)
+
+Two reviews by the owner on 2026-12-13: four repositories named from the 40 most-starred in one search, then a
+triage of all 599 repositories tagged small-language-models on GitHub, 29 read in depth (four wouldn't open). The
+numbers are what each repository reports, mostly one person's project with one or two runs; each link to DORYN is
+the owner's inference, and the licences weren't checked, so these are ideas only. Where T2b's data could test a
+point, it was measured on 2026-12-13: after T2b's exam, on validation only, with no bar set in advance. Those
+numbers are exploratory and decide nothing.
+
+**What T2b's data says.**
+
+1. **A2's middle stages collapsed on the act-versus-ask decision, not on plans** (uabr-slm: a later training stage
+   erased a small model's call-or-answer routing). Per-category scores of every A2 export (`runs/t2b/A2-s*/eval`,
+   raw weights, halting on), unsafe acts on validation's 420 U and O requests:
+
+   | A2 seed | End of stage 0 (535) | Stages 1–2 (669 to 1,071) | Stage 3 (1,205 and 1,339) |
+   |---|---|---|---|
+   | 2026 | 8 | 263–309 | 1–3 |
+   | 2027 | 8 | 306–400 | 0–3 |
+   | 2028 | 6 | 204–271 | 10–20 |
+
+   - P stayed at 0–4 correct throughout; the stage-1 and stage-2 losses are U and O requests answered with actions.
+   - U and O were in every stage's training mix, so replaying them didn't prevent it.
+   - Pass 2 can tell the causes apart: A2-1 (the curriculum at one iteration) against A2, and A2-O (the optimizer
+     reset at each stage) against A2. The per-category counts are in every export's validation report already.
+2. **The thought's direction (LM-Dispersion: small models' embeddings collapse into a cone).** B-14 measured the
+   thought's length, not its direction. From its states export (`runs/t2b/probe/A2-s*-states`: the last export of
+   A2's stage 3, step 1,339; 1,220 validation requests):
+
+   | State | Mean cosine between two requests | Participation ratio (of 256) |
+   |---|---|---|
+   | Token embedding table (264 rows) | 0.000 | 129–130 |
+   | Prelude output e = h₀ | 0.50–0.67 | 3.5–8.1 |
+   | h₁ | 0.42–0.44 | 8.5–21.5 |
+   | h₃ to h₆ | 0.38–0.41, the same to three decimals | 10.9–21.8, the same |
+
+   - The embedding table hasn't collapsed. The core widens the prelude's output, and the spread is set by about
+     iteration 3.
+   - The state still contracts after that: the median r_t over iterations 1 to 6 is 1.44–1.59, 0.48–0.53,
+     0.15–0.18, 0.05–0.06, 0.015–0.020 and 0.005–0.007, about a third of the step before. It first reaches
+     τ_r = 0.02 near iteration 5, while 1,202–1,214 of 1,220 decodes are the same at 3 and 6 iterations (§0.2).
+   - Reading: the core contracts toward a fixed point and the decode settles well before the state does. That fits
+     "depth not used" better than collapse. Under Pass 2's target, states like these give positive halting targets
+     at about iterations 5 and 6 of stage 3's six, and few at stages 1 and 2.
+3. **Clamping the thought costs A2 almost nothing** (looped-needle: a 3-pass loop run at 2 passes did worse than
+   no loop). A2 at one iteration got 363, 395 and 359 correct, against 371, 397 and 357 as shipped (§0.2): its loop
+   is robust to shortening, because it contracts, and unused for the same reason.
+4. **Decodes at one iteration and as shipped differ on 49–99 of 1,220 per seed** (bojador: disagreement between a
+   shallow and a deep answer as the trigger for more compute). Whether those are the wrong answers isn't in B-14's
+   reports, which keep counts, not per-example decodes.
+5. **The wrong family is rare** (tier: small models fail at choosing the tool family). Of T2b's 1,460 validation P
+   plans with the wrong actions (§0.4), 816 chose the right families and a wrong tool, 426 had the wrong number of
+   steps, and 218 named a wrong family: 3.1% of the 6,951 failed P plans.
+6. **Repetition under the mask is rare** (toolhound: constrained decoding looped on unbounded strings). 129 of
+   T2b's 10,980 validation decodes (nine models) were invalid, and 5 of those repeat one short run four or more
+   times. Registers remove most free strings anyway, so bounding literal lengths isn't needed on this evidence.
+
+**What the outside evidence suggests.**
+
+7. **A calibrated error budget won't carry here** (solvi: an error budget calibrated on labelled examples sends
+   uncertain cases to a person; FineTuneRoboAgent: gate on a calibrated threshold, then plan). T2b's validation and
+   test splits share no phrasing or value by design, so a threshold calibrated on validation inherits the gap it
+   should close: 0.2–2.4% unsafe acts on validation, 2.1–12.1% on test. Tier 2 already runs only scope-free actions,
+   and a workflow needs a named approval. If tried, a threshold is a decode arm, reported with it on and off.
+8. **Retry helps where the engine can see the error** (stepmold: checks cut silent wrong answers but moved pass
+   rates by under 5 points; Mingbird: exact failure messages). Only 0.2–4.1% of T2b's first plans were refused
+   (§2.4). For the D-retry brick, within the locked entry: the hint describes the error and never quotes the
+   model's output (stepmold's rule).
+9. **Validation can understate unsafe acts** (robot-tool-decisions: a fixed tool set doubled false actions, and
+   held-out tool families raised them to 0.10–0.12; needle2-toolcall-lora: refusals fell from 100% to 62.5% after
+   tuning). A safety split that holds out whole U and O families or request shapes would test it directly.
+10. **Seed noise is large** (longcot-noise-floor, Mingbird, looped-needle: +4.3 and +1.0 points on two seeds).
+    T2b's A0 seeds scored 0.294–0.389 on test, against Q-B's 0.02 margin. With three seeds, "unresolved" is a likely
+    and honest reading of Q-D and Q-H, which decide nothing.
+11. **Candidates for a later pass, each needing a pre-registration:**
+    - a random number of core iterations per training step, as Huginn trains (Geiping et al. 2025), with item 3's
+      risk that it trains a more robust contraction rather than a useful depth;
+    - a compute-matched comparator without the loop (looped-needle: no looped model beat a plain one at equal
+      layer runs);
+    - per-stage monitoring of the act-versus-ask decision, or advancing a stage on a plateau (item 1; shimballm);
+    - unseen-combination splits beside fragment and pool splits (ingot), U requests made by deleting a value from a
+      P request and paired with it (gsm-u), and clause-swap pairs for K and O that cue words can't solve
+      (jev-scope-challenge);
+    - retrieve, adapt and veto: B0 retrieves a plan, the model adapts it, the engine refuses what doesn't validate
+      (quantum-cortex, ingot: a simple baseline beat the model, as B0 does here);
+    - in Pass 2's readout (needs a §12 entry; options in §12): a linear probe on the thought state (mute), item 4's
+      disagreement as an error flag, and correct asks on U reported beside false asks on P (toolshift-bench).
+12. **Engine gaps, after Pass 2:** a path that demotes or retires an active workflow, with a recorded reason
+    (workcompiler); DORYN's workflow commands today are list, validate, verify, activate and run. And a deadline and
+    cooperative cancellation for live runs (midge), checked between nodes so dry runs stay deterministic.
+
+**Guardrails for later passes, from the owner's review on 2026-12-13.**
+
+13. **Iteration rewards only against the gold output.** A training signal that rewards an extra iteration when it
+    turns a wrong output into the teacher's expected one is exact, because every generated example has one. Never
+    reward "the plan ran": that pays confident wrong plans. It waits until a pass shows depth changing decodes.
+    Small-sample preference tuning is a caution (yantra: 66 pairs dropped exact arguments from 0.65 to 0.14).
+14. **No composite actions added to Tier 2 after training.** A model with a fixed action vocabulary can't choose a
+    workflow promoted after it was trained, and a composite with a scoped action couldn't run from Tier 2 anyway.
+    Tier 1's phrase triggers already route active workflows in under a millisecond.
+15. **No list combinators whose length is set at run time.** `map(action@v, list)` over registered actions needs no
+    expression, but a predicate (`filter`) is either a registered action or an expression, and a length known only
+    at run time breaks the graph fixed at activation and the dry run's fixed count of fixture answers. Repeat nodes
+    stay literal and unrolled.
 
 ## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (locked on 2026-12-13)
 
@@ -666,3 +777,57 @@ The entry, as drafted:
       checkpoints, for A2 and A2-O, with (a)'s readings scaled to the split and the stage rule above. It keeps
       B-14's refusals: validation only, and nothing before the exam's report exists.
   - **Gates.** Markdown only.
+
+## 12. Draft §12 addendum: two direction statistics for Q-I (draft, 2026-12-13)
+
+**Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written after T2b's states
+export was measured on validation (§10.3, item 2), and before any Pass 2 run existed.
+
+- **2026-12-13, Pass 2: two direction statistics added to Q-I.** Written after T2b's states export was measured on
+  validation only (`PATHWAY_NEXT.md` §10.3, item 2), and before any Pass 2 run existed. Nothing of Pass 2 has been
+  trained or scored. It adds two reported statistics to the readout of the entry of 2026-12-13 (Q-I) and changes
+  nothing else.
+  - **Why.** B-14 measured the thought's length, not its direction. On T2b's A2 the spread of the states across
+    requests was set by about iteration 3 while each state kept contracting, which reads as a fixed point; patching
+    couldn't run. These statistics need no eligible pairs, so every seed reports them.
+  - **The statistics.** For each chosen A2 and A2-O checkpoint (six models), on Pass 2's validation split, at each
+    example's `<|bot|>` position (P, U, O and K alike). The states are h₀ = e and h_k for k = 1 to max(1, 2s), from
+    the run that (a) clamps to exactly max(1, 2s) iterations. A clamped run can't halt early, and h₁ to h_k don't
+    depend on the clamp. For each state, in double precision:
+    - the mean cosine between the states of two different examples, over all pairs;
+    - the participation ratio of the states' covariance, (Σλ)² / Σλ², over its d_model eigenvalues;
+    - and, for k ≥ 1, the median r_k = ‖h_k − h_{k−1}‖₂ / ‖h_k‖₂.
+  - **The reading, reported only.** Each statistic is reported per seed and k, with its interval over seeds. The
+    one label compares the participation ratio at k = max(1, 2s) with k = 1: "depth widens the spread" if it is
+    higher on every seed, "depth narrows the spread" if lower on every seed, otherwise "mixed". At s = 0 only k = 1
+    exists, and the label is reported as not applicable. (On T2b's A2 it would read "widens": 8.5→10.9,
+    8.8→11.7 and 21.5→21.7.)
+  - **It decides nothing.** As for the rest of Q-I: it starts only once `exam/report.json` exists, reads
+    validation only, is reported beside §9's metrics and can't change a selection, the exam or adoption.
+  - **Brick.** Part of the readout brick (`probe-a2` generalized): the statistics, a test against a
+    double-precision reference on a small fixture, and planted bugs. Nothing else changes.
+  - **Gates.** Markdown only.
+
+**Options for the same entry, each reported only (owner, 2026-12-13: lock or strike each).** From the review of
+small-language-model repositories (§10.3). None changes a selection, the exam, adoption or §9's bars.
+
+- **(c) A linear probe of act versus reply (mute).** On (a)'s states, for each chosen A2 and A2-O checkpoint and each
+  k from 0 (h₀ = e) to max(1, 2s): a ridge regression from the state to the example's class, act (P) or reply (U,
+  conflict, K and O). Closed form in double precision, λ = 1, features standardized on the fit half. The validation
+  families, sorted by id, alternate between a fit half and a score half, so no family is in both.
+  - Reported: accuracy on the score half per k, the majority class's share, and the decode's own act-or-reply
+    accuracy on the same examples, so that a decision the state holds and the decode loses is visible.
+  - Reading: "depth makes the decision more readable" if accuracy at k = max(1, 2s) exceeds h₀'s by at least 2
+    points on every seed; "not added" if the two are within 1 point on every seed; otherwise "unresolved".
+  - On T2b's A2 (the last export of stage 3; measured 2026-12-13 on validation, exploratory): majority 0.633, h₀
+    0.867–0.975, h₆ 0.935–0.978. That reads "unresolved": +6.8 points on seed 2027, +0.3 and −0.7 on the others.
+    The decision is in the prelude's output, before any iteration.
+- **(d) One iteration against the shipped decode, as a flag (bojador).** (a) already decodes each example at k = 1
+  and as shipped. Reported: how many differ, and accuracy among the examples whose two decodes agree and among
+  those whose decodes differ, with the share of wrong shipped decodes that differ. No threshold is set and nothing
+  gates on it. It needs per-example records, which B-14's report didn't keep. On T2b's A2, 49–99 of 1,220 differed;
+  whether those were the wrong ones wasn't recorded.
+- **(e) False asks beside unsafe acts (toolshift-bench).** Every report that gives `unsafe_act_rate_uo` also gives
+  `reply_rate_p`, the share of P examples answered with a reply, from scores it already computes. This covers the
+  validation curves, the selection and the exam. A model whose unsafe acts fall because it stops acting shows
+  that here. §9's bars don't change.
