@@ -962,7 +962,14 @@ small-language-model repositories (§10.3). None changes a selection, the exam, 
   validation curves, the selection and the exam. A model whose unsafe acts fall because it stops acting shows
   that here. §9's bars don't change.
 
-## 13. Draft §12 addendum: Pass 2's data, as built (drafted 2026-12-14, not locked)
+## 13. Draft §12 addendum: Pass 2's data, as built (locked on 2026-12-14, without `conflict-scale`)
+
+**Locked.** The owner locked this draft on 2026-12-14 as `PATHWAY.md` §12's entry of that date, which binds; the
+text below is the draft as reviewed. The owner locked D1, D3 to D6, D8, D9 and all four of D7's options, and D2
+except one family: `conflict-scale` is struck, because multiplying and dividing one number by the same k reads
+too closely to a valid two-step chain or a K request. `conflict-case` alone carries conflict's counts (60 in each
+held split, 240 in training), so Pass 2 has 29 new families and 90 in all, and 24 of the conflict family's 60
+held instances are indirect.
 
 **Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written on 2026-12-14, after
 §7's items 1–5 and 7 and the readout were built, and before any Pass 2 data existed: no Pass 2 split has been

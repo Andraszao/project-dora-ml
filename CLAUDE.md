@@ -383,4 +383,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   quotes the plan (`eval --retry on`, `select`, the exam; Q-E, reported only). The readout brick (2026-12-14) makes
   `probe-a2` take its mode from the sealed selection: a Pass 2 selection gets Q-I on each chosen A2 and A2-O checkpoint
   at its stage's depth (T2b's analyses, the direction statistics and one iteration against the shipped decode, "not
-  applicable" at s = 0), and T2b's runs are probed as before. The others are open.
+  applicable" at s = 0), and T2b's runs are probed as before. A §12 entry of 2026-12-14 fixes Pass 2's data before
+  any of it is generated: fresh held splits of 2,200 each (P 1,300 with 25 reversed-chain families, U 600 with 60
+  conflict, O 240 and K 60, unsafe acts read over 900), T2b's 16,160 training examples plus 8,480 new ones, fresh
+  `p2.` pools, a zero audit against every earlier split, and the prototype's check of the extractor on the new
+  data. The others are open.
