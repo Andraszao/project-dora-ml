@@ -956,3 +956,18 @@ Entries are dated, say what changed and why, and say whether any score had been 
   - **Gates.** Markdown only. The readout brick (`a5c5e29`), §10.4 (`8b3e566`), the draft (`d8a19da`) and this
     entry are on the working branch, and they stay off `main` until that branch's CI run has finished green. This
     entry ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-14, Pass 2: O's held instances are all direct (a correction).** Written after the data brick
+  (`efe9a64`) generated Pass 2's splits and its CI run (49222634157) finished green, and before any Pass 2 run
+  started: nothing of Pass 2 has been trained or scored. The owner approved it on 2026-12-14.
+  - **What changes.** The entry above says that in each family ⌊0.4 q + 0.5⌋ of the q held instances are indirect,
+    16 of 40 for O. As built, each O family's 40 held instances are all direct: 0 of 40, so 0 of O's 240 in each
+    held split, where the rule gives 96. No O role in T2b's lexicon (`file.read`, `file.write`, `file.list`,
+    `http.get`, `http.post`, `none`) has an indirect cue, and Pass 2's O families are T2b's six, so an O request has
+    no indirect form to draw. T2b's O was all direct too: its manifest counts indirect instances for P only.
+  - **What holds.** The rule applies as written everywhere else: P 8 of 20 (65 families, 520 per split), plain U 14
+    of 36 (15 families, 210), conflict 24 of 60 (`conflict-case`, 24) and K 8 of 20 (3 families, 24).
+    `data/pass2/data_manifest.json` records validation's `indirect` as P 520, U 234, O 0 and K 24, and test is
+    built the same way. In training, an O instance draws its cue uniformly from its role's cues, as in T2b, so O's
+    training instances are all direct as well. Every other point of the entry above stands.
+  - **Reports.** `by_tag` pools every category, so its indirect side reads P, U and K's 778 instances per split and
+    its direct side the other 1,422, all of O's 240 among them.

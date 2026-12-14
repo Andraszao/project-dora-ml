@@ -389,9 +389,9 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   `p2.` pools, a zero audit against every earlier split, and the prototype's check of the extractor on the new
   data. The data brick is built (2026-12-14): `doryn data write|check --pass 2` writes and checks
   `data/pass2/data_manifest.json` (committed) and `data/generated/pass2/` (ignored), with the gated audit at zero
-  and the locked counts but one: O's held instances are all direct, because no O role has an indirect cue (the
-  entry says 16 of 40 are indirect). A new category, K, holds two requests in one, and a `form` field marks reversed,
-  conflict and K examples. The unchanged prototype, run once on Pass 2's train and validation
-  (`doryn/results/pass2/registers/`), agrees with the C# extractor except on exactly the `sum-scale*` and
-  `rev-sum-scale*` plans whose summed number equals k (86 and 22). Nothing has been trained on it. The others are
-  open.
+  and the locked counts but one: O's held instances are all direct, because no O role has an indirect cue (the entry
+  said 16 of 40 were indirect; a dated §12 correction of 2026-12-14 records it). A new category, K, holds two requests
+  in one, and a `form` field marks reversed, conflict and K examples. The unchanged prototype, run once on Pass 2's
+  train and validation (`doryn/results/pass2/registers/`), agrees with the C# extractor except on exactly the
+  `sum-scale*` and `rev-sum-scale*` plans whose summed number equals k (86 and 22). Nothing has been trained on it.
+  The others are open.

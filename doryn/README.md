@@ -117,7 +117,10 @@ seven shards of 25 or 26 took 53.8 to 67.2 minutes (a5c5e29, 2026-12-14), the sl
 about 1.5 a planted bug. Pass 2's data brings gate 6 to 209 and adds about 14% to a planted bug's run (82.5 to 93.8
 seconds for gate 6's tests, the mean of two runs) but nothing measurable to the control (1,413 and 1,408 seconds, both
 in this container, 2026-12-14). Seven shards of 30 would then take about 81 minutes, so by PATHWAY §12's rule
-(2026-12-14) gate 6 runs as eight shards of 26 or 27 since, projected at about 76.
+(2026-12-14) gate 6 runs as eight shards of 26 or 27 since, projected at about 76. Their first run (49222634157,
+`efe9a64`, 2026-12-14) planted all 370 bugs in ten shards: gate 6's eight, of nearly equal size, took 45.6 to 76.0
+minutes, because CI's runners differ, and the whole run took 76. The next brick to give gate 6 more tests moves it
+to nine shards.
 
 ## Benchmark (`doryn bench --preset small`)
 
