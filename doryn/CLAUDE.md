@@ -53,7 +53,8 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a run
              directory that resumes), Matrix (export schedule, HaltingGuard, Selection, MatrixPlan: T2b's and Pass 2's
              arms and comparisons, Adoption, ThoughtStats) (T2b);
-             ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export)
+             ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export);
+             RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
@@ -201,7 +202,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 286 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 321 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

@@ -74,12 +74,65 @@ public sealed record GenerationRequest
     /// </summary>
     public bool BatchedPrefill { get; init; } = true;
 
+    /// <summary>
+    /// D-retry (PATHWAY §12, 2026-12-12; Q-E): the turn after a refused first plan. Null, the default, is a first attempt,
+    /// unchanged by one bit. Plan modes under the JSON mask only; the model reads its first turn again, the hint, and
+    /// answers in the same mode with the same budget and thought, the budget cut to the room the context has left.
+    /// </summary>
+    public RetryTurn? Retry { get; init; }
+
     public HaltingPolicy Policy(ModelConfig c) => new HaltingPolicy(
         MaxThoughtSteps ?? c.MaxThoughtSteps,
         MinThoughtSteps ?? Math.Min(c.MinThoughtSteps, MaxThoughtSteps ?? c.MaxThoughtSteps),
         HaltThreshold ?? c.HaltThreshold,
         ConvergenceEpsilon ?? c.ConvergenceEpsilon,
         c.RelativeConvergence).Validated();
+}
+
+/// <summary>
+/// D-retry's second turn (PATHWAY §12, 2026-12-12): the first turn as the model read and wrote it, then
+/// <c>&lt;|eos|&gt;&lt;|user|&gt;</c>, the hint's bytes, <c>&lt;|assistant|&gt;&lt;|bot|&gt;</c>. The hint is one line of at most
+/// <see cref="MaxHintBytes"/> UTF-8 bytes, fed as written (never through the request view). Nothing in the first plan is
+/// repaired: the model writes its answer again.
+/// </summary>
+public sealed record RetryTurn
+{
+    public const int MaxHintBytes = 120;
+
+    public RetryTurn(IReadOnlyList<int> firstTurn, string hint)
+    {
+        ArgumentNullException.ThrowIfNull(firstTurn);
+        ArgumentNullException.ThrowIfNull(hint);
+        int bytes = Encoding.UTF8.GetByteCount(hint);
+        if (bytes is 0 or > MaxHintBytes) throw new ArgumentException($"a retry hint has 1 to {MaxHintBytes} bytes, not {bytes}");
+        if (hint.Any(char.IsControl)) throw new ArgumentException("a retry hint is one line, without control characters");
+        FirstTurn = [.. firstTurn];
+        Hint = hint;
+    }
+
+    public IReadOnlyList<int> FirstTurn { get; }
+    public string Hint { get; }
+
+    /// <summary>The turn after <paramref name="first"/>, a plan the JSON mask completed.</summary>
+    public static RetryTurn After(GenerationResult first, string hint)
+    {
+        if (first.Stop != StopReason.JsonComplete) throw new ArgumentException($"only a completed plan is retried, not one that stopped at {first.Stop}");
+        var turn = new List<int>(first.PromptTokens) { SpecialTokens.Eot };
+        if (first.TraceTokens is not null) turn.AddRange(first.TraceTokens);
+        turn.Add(SpecialTokens.Plan);
+        turn.AddRange(first.OutputTokens);
+        return new RetryTurn(turn, hint);
+    }
+
+    /// <summary>Every token the retry reads before its own &lt;|eot|&gt;: the first turn, then the hint's turn.</summary>
+    public List<int> Tokens()
+    {
+        var ids = new List<int>(FirstTurn) { SpecialTokens.Eos, SpecialTokens.User };
+        ids.AddRange(ByteTokenizer.Encode(Hint));
+        ids.Add(SpecialTokens.Assistant);
+        ids.Add(SpecialTokens.Bot);
+        return ids;
+    }
 }
 
 /// <summary>What one request produced. <see cref="ElapsedMs"/> is the only field that varies between identical requests.</summary>
@@ -147,6 +200,10 @@ public sealed class Generator(RecurrentModel model)
     public int PositionsFor(int promptTokens, int maxNewTokens) =>
         (int)Math.Min(Model.Config.MaxSeqLen, promptTokens + 2L + 2L * maxNewTokens);
 
+    /// <summary>Whether a retry in <paramref name="mode"/> fits the context: its turns, the forced tokens and the shortest plan, <c>{}</c>.</summary>
+    public bool RetryFits(RetryTurn retry, GenerationMode mode) =>
+        retry.Tokens().Count + 1 + (mode == GenerationMode.Plan ? 1 : 0) + 2 <= Model.Config.MaxSeqLen;
+
     /// <param name="probe">B-14's seam (<see cref="ILatentProbe"/>): only <c>doryn probe-a2</c> passes one.</param>
     public GenerationResult Generate(GenerationRequest request, bool poisonArena = false, ArrayPool<float>? pool = null, ILatentProbe? probe = null)
     {
@@ -165,6 +222,15 @@ public sealed class Generator(RecurrentModel model)
         int extra = planMode ? 1 : 0;
         if (prompt.Count + 1 + extra > c.MaxSeqLen)
             throw new ArgumentException($"prompt is {prompt.Count} tokens; the model's context is {c.MaxSeqLen}");
+        var retry = request.Retry;
+        if (retry is not null)
+        {
+            if (!planMode || !request.MaskJson || schema is not null) throw new ArgumentException("a retry decodes a plan under the JSON mask");
+            if (retry.FirstTurn.Count < prompt.Count || !retry.FirstTurn.Take(prompt.Count).SequenceEqual(prompt))
+                throw new ArgumentException("the retry's first turn doesn't start with this request's prompt");
+            if (!RetryFits(retry, request.Mode)) throw new ArgumentException($"the retry doesn't fit the model's context of {c.MaxSeqLen}");
+            prompt = retry.Tokens();                                    // the first turn and the hint's turn, then as a first attempt
+        }
 
         var clock = Stopwatch.StartNew();
         var trace = request.TraceLatent ? new LatentTraceRecorder(request.TraceTopK) : null;
@@ -260,9 +326,16 @@ public sealed class Generator(RecurrentModel model)
             }
             ended = true;                                               // the v1 loop below doesn't run
         }
-        for (int produced = 0; !ended && produced < request.MaxNewTokens; produced++)
+        // A retry's budget is cut to the room left, so the mask still closes the plan within the context.
+        int budget = request.MaxNewTokens;
+        if (retry is not null && !ended)
         {
-            int remaining = request.MaxNewTokens - produced;
+            budget = Math.Min(budget, session.MaxPositions - session.Position + 1);
+            if (budget < 2) { stop = StopReason.ContextFull; ended = true; }
+        }
+        for (int produced = 0; !ended && produced < budget; produced++)
+        {
+            int remaining = budget - produced;
             bool plan = planMode && masked;
             if (plan) FillJsonMask(grammar, remaining, mask);
             else if (planMode) mask.AsSpan().Fill(true);

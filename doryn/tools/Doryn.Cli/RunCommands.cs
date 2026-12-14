@@ -84,11 +84,13 @@ public static class RunCommands
     /// only the time differs. The report gives each request's plan throughput (§8's definition) over the masked side:
     /// with <c>--threads 1</c> that is how §8 times it. <c>--plans FILE</c> also writes every request's decoded texts, in
     /// the split's order (the report keeps 8), with the masked text's verdict (valid, correct, execution match), for
-    /// analyses of validation's failures.
+    /// analyses of validation's failures. <c>--retry on</c> adds D-retry's readout (Q-E, <see cref="PlanEvaluation.Retry"/>):
+    /// each refused masked plan decoded once more after its hint; JSON mask only, and it changes no other number.
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans");
+        args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans",
+                    "retry");
         var schema = args.Option("mask", "json") switch
         {
             "json" => null,
@@ -102,6 +104,8 @@ public static class RunCommands
             var p => throw new UsageException($"--prefill takes batched or stepped, not '{p}'"),
         };
         if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
+        bool retry = ParseRetry(args.Option("retry", "off"));
+        if (retry && schema is not null) throw new UsageException("--retry on runs under the JSON mask; drop --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2|A2-O|A2-1"));
@@ -132,6 +136,7 @@ public static class RunCommands
         var maskedScores = PlanEvaluation.Score(scorer, examples, masked);
         var maskedSide = Side(maskedScores, masked);
         maskedSide["thought"] = ThoughtStats.Report(masked, weights.Config);
+        var retries = retry ? PlanEvaluation.Retry(model, arm, stage, examples, masked, maskedScores, scorer, threads) : null;
         var report = new JsonObject
         {
             ["arm"] = TrainingPlan.Name(arm),
@@ -161,6 +166,7 @@ public static class RunCommands
                 ["id"] = e.Id, ["trace"] = masked[i].TraceText ?? "", ["masked"] = masked[i].Text, ["unmasked"] = unmasked?[i].Text,
             })]),
         };
+        if (retries is not null) report["retry"] = RetryReadout(examples, maskedScores, masked, retries);
         if (args.Option("out") is { } outPath) WriteJson(outPath, report);
         if (args.Option("plans") is { } plansPath)
             WriteJson(plansPath, new JsonObject
@@ -192,6 +198,27 @@ public static class RunCommands
             .Select(g => KeyValuePair.Create(g.Key.ToString(), (JsonNode?)g.Count()))]);
         return side;
     }
+
+    /// <summary>Q-E's readout (<see cref="PlanEvaluation.RetryReport"/>) and, for validation's reports, the first 8 retries' hints and texts.</summary>
+    internal static JsonObject RetryReadout(IReadOnlyList<Example> examples, IReadOnlyList<ExampleScore> scores, IReadOnlyList<GenerationResult> firsts,
+                                            IReadOnlyList<RetryOutcome> retries, bool samples = true)
+    {
+        var readout = PlanEvaluation.RetryReport(scores, firsts, retries);
+        if (samples)
+            readout["samples"] = new JsonArray([.. retries.Take(8).Select(r => (JsonNode)new JsonObject
+            {
+                ["id"] = examples[r.Index].Id, ["category"] = r.Hint?.Category, ["hint"] = r.Hint?.Text, ["skipped"] = r.Skipped,
+                ["first"] = firsts[r.Index].Text, ["retry"] = r.Result?.Text, ["valid"] = r.Score?.Valid, ["correct"] = r.Score?.Correct,
+            })]);
+        return readout;
+    }
+
+    internal static bool ParseRetry(string value) => value switch
+    {
+        "on" => true,
+        "off" => false,
+        _ => throw new UsageException($"--retry takes on or off, not '{value}'"),
+    };
 
     internal static bool ParseHalting(string value) => value switch
     {

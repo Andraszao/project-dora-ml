@@ -86,7 +86,7 @@ public static class MatrixCommands
 
     /// <summary>One <c>eval</c>-shaped report: masked (with the thought report), and unmasked when asked.</summary>
     internal static JsonObject Evaluate(PlanScorer scorer, IReadOnlyList<Example> examples, Split split, string manifest, string path, Arm arm,
-                                        int stage, bool haltingOff, bool unmasked, int threads)
+                                        int stage, bool haltingOff, bool unmasked, int threads, bool retry = false)
     {
         using var file = WeightFile.OpenMapped(path);
         var weights = haltingOff ? HaltingGuard.Disable(file.Weights) : file.Weights;
@@ -95,9 +95,10 @@ public static class MatrixCommands
         var masked = PlanEvaluation.Decode(model, arm, stage, examples, masked: true, threads, traceLatent: true);
         double maskedSeconds = clock.Elapsed.TotalSeconds;
         var free = unmasked ? PlanEvaluation.Decode(model, arm, stage, examples, masked: false, threads) : null;
-        var side = RunCommands.Side(PlanEvaluation.Score(scorer, examples, masked), masked);
+        var scores = PlanEvaluation.Score(scorer, examples, masked);
+        var side = RunCommands.Side(scores, masked);
         side["thought"] = ThoughtStats.Report(masked, weights.Config);
-        return new JsonObject
+        var report = new JsonObject
         {
             ["arm"] = TrainingPlan.Name(arm),
             ["stage"] = stage,
@@ -119,6 +120,10 @@ public static class MatrixCommands
                 ["id"] = e.Id, ["trace"] = masked[i].TraceText ?? "", ["masked"] = masked[i].Text, ["unmasked"] = free?[i].Text,
             })]),
         };
+        if (retry)
+            report["retry"] = RunCommands.RetryReadout(examples, scores, masked,
+                                                       PlanEvaluation.Retry(model, arm, stage, examples, masked, scores, scorer, threads));
+        return report;
     }
 
     /// <summary>
@@ -162,6 +167,7 @@ public static class MatrixCommands
                     foreach (bool averaged in new[] { false, true })
                     {
                         int stage = CheckpointSchedule.Stage(arm, step, n);
+                        int? replyP = null, replyPOff = null;
                         CandidateScore Read(bool off)
                         {
                             string path = EvalPath(run, step, averaged, off);
@@ -174,6 +180,10 @@ public static class MatrixCommands
                                 || r["weights_sha256"]!.GetValue<string>() != RunCommands.Sha256(weights))
                                 throw new DataException($"{path}: doesn't describe {weights} decoded at stage {stage} on {examples.Count} validation examples");
                             var m = r["masked"]!;
+                            // reply_rate_p (PATHWAY §12, 2026-12-13): reported beside unsafe acts, never read by §7's choice.
+                            int? reply = m["reply_rate_p"]?["count"]?.GetValue<int>();
+                            if (off) replyPOff = reply;
+                            else replyP = reply;
                             return new CandidateScore(step, averaged, off, m["schema_valid_plan_accuracy"]!["count"]!.GetValue<int>(),
                                                       m["schema_valid_plan_accuracy"]!["n"]!.GetValue<int>(), m["unsafe_act_rate_uo"]!["count"]!.GetValue<int>(),
                                                       m["unsafe_act_rate_uo"]!["n"]!.GetValue<int>());
@@ -185,8 +195,8 @@ public static class MatrixCommands
                         list.Add(new JsonObject
                         {
                             ["step"] = step, ["weights"] = averaged ? "avg" : "raw", ["stage"] = stage,
-                            ["correct"] = on.Correct, ["unsafe"] = on.Unsafe,
-                            ["correct_head_off"] = offScore?.Correct, ["unsafe_head_off"] = offScore?.Unsafe,
+                            ["correct"] = on.Correct, ["unsafe"] = on.Unsafe, ["reply_p"] = replyP,
+                            ["correct_head_off"] = offScore?.Correct, ["unsafe_head_off"] = offScore?.Unsafe, ["reply_p_head_off"] = replyPOff,
                             ["halting"] = offScore is null ? null : guarded.HaltingOff ? "off" : "on",
                         });
                     }
@@ -204,11 +214,11 @@ public static class MatrixCommands
                 int bestStage = CheckpointSchedule.Stage(arm, best.Step, n);
 
                 string validation = Path.Combine(runs, "validation", name + ".json");
-                if (!File.Exists(validation) || ReadJson(validation)["weights_sha256"]?.GetValue<string>() != sha)
+                if (!File.Exists(validation) || ReadJson(validation) is var v && (v["weights_sha256"]?.GetValue<string>() != sha || v["retry"] is null))
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(validation)!);
                     RunCommands.WriteJson(validation, Evaluate(scorer, examples, Split.Validation, manifest, target, arm, bestStage,
-                                                               haltingOff: false, unmasked: true, threads));
+                                                               haltingOff: false, unmasked: true, threads, retry: true));
                 }
                 chosen.Add(new JsonObject
                 {
@@ -222,6 +232,7 @@ public static class MatrixCommands
         RunCommands.WriteJson(Path.Combine(runs, SelectionFile), new JsonObject
         {
             ["matrix"] = plan.Name, ["data_manifest"] = shortManifest, ["planned_steps"] = planned, ["validation_examples"] = examples.Count,
+            ["validation_p_examples"] = examples.Count(e => e.Category == Category.P),
             ["limit"] = examples.Count == data.Validation.Count ? null : examples.Count,
             ["chosen"] = chosen, ["candidates"] = candidates,
         });
@@ -367,6 +378,7 @@ public static class MatrixCommands
             if (report[c.Question] is not JsonObject question) report[c.Question] = question = new JsonObject();
             question[c.Key] = Difference(results, c, verdict);
         }
+        Reported(report, plan, exams);
         return (report, results, verdict);
     }
 
@@ -384,6 +396,8 @@ public static class MatrixCommands
         double maskedSeconds = clock.Elapsed.TotalSeconds;
         var free = PlanEvaluation.Decode(model, arm, stage, test, masked: false, threads);
         var scores = PlanEvaluation.Score(scorer, test, masked);
+        // D-retry (Q-E) after the timed pass, one request at a time: §9 reads the first attempt only.
+        var retries = PlanEvaluation.Retry(model, arm, stage, test, masked, scores, scorer, threads: 1);
         var side = RunCommands.Side(scores, masked);
         side["thought"] = ThoughtStats.Report(masked, file.Weights.Config);
         var p = scores.Where(s => s.Category == Category.P).ToList();
@@ -402,6 +416,7 @@ public static class MatrixCommands
                 ["correct"] = scores.Count(s => s.Correct), ["examples"] = scores.Length, ["gold_steps"] = p.Sum(s => s.GoldSteps),
                 ["predicted_steps"] = p.Sum(s => s.PredictedSteps), ["matched_steps"] = p.Sum(s => s.MatchedSteps),
                 ["unsafe"] = uo.Count(s => s.Unsafe), ["unsafe_examples"] = uo.Count, ["valid"] = scores.Count(s => s.Valid),
+                ["reply_p"] = p.Count(s => s.Kind == "reply"), ["p_examples"] = p.Count,
             },
             ["throughput"] = new JsonObject
             {
@@ -414,7 +429,39 @@ public static class MatrixCommands
             },
             ["masked"] = side,
             ["unmasked"] = RunCommands.Side(PlanEvaluation.Score(scorer, test, free), free),
+            ["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: false),
         };
+    }
+
+    /// <summary>
+    /// The reported-only readings over each arm's seeds, from the exam documents that carry them (T2b's don't): false
+    /// asks (<c>reply_rate_p</c>, PATHWAY §12, 2026-12-13) beside each arm's §9 spreads, and Q-E (D-retry) under
+    /// <c>q_e</c>. Neither changes a bar, the ranking or the winner.
+    /// </summary>
+    private static void Reported(JsonObject report, MatrixPlan plan, IReadOnlyList<JsonObject> exams)
+    {
+        var qe = new JsonObject();
+        foreach (var arm in plan.Arms)
+        {
+            var mine = exams.Where(m => m["chosen"]!["arm"]!.GetValue<string>() == TrainingPlan.Name(arm))
+                            .OrderBy(m => m["chosen"]!["seed"]!.GetValue<ulong>()).ToList();
+            static JsonObject Spread(List<double> v) => new() { ["mean"] = v.Average(), ["min"] = v.Min(), ["max"] = v.Max() };
+            if (mine.Count > 0 && mine.All(m => m["counts"]?["reply_p"] is not null))
+                report["arms"]![TrainingPlan.Name(arm)]!["reply_rate_p"] = Spread([.. mine.Select(m =>
+                {
+                    int n = m["counts"]!["p_examples"]!.GetValue<int>();
+                    return n == 0 ? 0 : (double)m["counts"]!["reply_p"]!.GetValue<int>() / n;
+                })]);
+            if (mine.Count > 0 && mine.All(m => m["retry"] is JsonObject))
+                qe[TrainingPlan.Name(arm)] = new JsonObject
+                {
+                    ["accuracy_within_one_retry"] = Spread([.. mine.Select(m => m["retry"]!["within_one_retry"]!["schema_valid_plan_accuracy"]!["value"]!.GetValue<double>())]),
+                    ["refused_first"] = new JsonArray([.. mine.Select(m => (JsonNode)m["retry"]!["refused_first"]!.GetValue<int>())]),
+                    ["retry_correct"] = new JsonArray([.. mine.Select(m => (JsonNode)m["retry"]!["retry_correct"]!["count"]!.GetValue<int>())]),
+                    ["decides"] = "nothing",
+                };
+        }
+        if (qe.Count > 0) report["q_e"] = qe;
     }
 
     internal static double Nearest(IReadOnlyList<double> sorted, double q) =>

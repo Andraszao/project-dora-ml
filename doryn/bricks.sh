@@ -604,6 +604,41 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/Matrix.cs|"pass2" => Pass2,|"pass2" => T2b,'
   '6|src/Doryn.Core/Training/Matrix.cs|new("q_d", "a2_o_minus_a2", Arm.A2O, Arm.A2, true)|new("q_d", "a2_o_minus_a2", Arm.A2, Arm.A2O, true)'
   '6|src/Doryn.Core/Training/Matrix.cs|new("q_d", "a2_o_minus_a2", Arm.A2O, Arm.A2, true)|new("q_b", "a2_o_minus_a2", Arm.A2O, Arm.A2, true)'
+  '2|src/Doryn.Core/Model/Generator.cs|var ids = new List<int>(FirstTurn) { SpecialTokens.Eos, SpecialTokens.User };|var ids = new List<int>(FirstTurn) { SpecialTokens.User };'
+  '2|src/Doryn.Core/Model/Generator.cs|        turn.Add(SpecialTokens.Plan);|        turn.Add(SpecialTokens.Eot);'
+  '2|src/Doryn.Core/Model/Generator.cs|if (bytes is 0 or > MaxHintBytes)|if (bytes is 0 or > MaxHintBytes + 1)'
+  '2|src/Doryn.Core/Model/Generator.cs|int bytes = Encoding.UTF8.GetByteCount(hint);|int bytes = hint.Length;'
+  '2|src/Doryn.Core/Model/Generator.cs|if (hint.Any(char.IsControl))|if (hint.Any(char.IsSurrogate))'
+  '2|src/Doryn.Core/Model/Generator.cs|throw new ArgumentException("a retry decodes a plan under the JSON mask");|{ }'
+  '2|src/Doryn.Core/Model/Generator.cs|!retry.FirstTurn.Take(prompt.Count).SequenceEqual(prompt)|!retry.FirstTurn.Take(prompt.Count).Any()'
+  '2|src/Doryn.Core/Model/Generator.cs|(mode == GenerationMode.Plan ? 1 : 0) + 2 <= Model.Config.MaxSeqLen;|(mode == GenerationMode.Plan ? 1 : 0) + 0 <= Model.Config.MaxSeqLen;'
+  '2|src/Doryn.Core/Model/Generator.cs|budget = Math.Min(budget, session.MaxPositions - session.Position + 1);|budget = Math.Min(budget, session.MaxPositions - session.Position + 4);'
+  '2|src/Doryn.Core/Model/Generator.cs|            prompt = retry.Tokens();|            prompt = retry.FirstTurn.ToList();'
+  '6|src/Doryn.Core/Training/RetryHint.cs|return (plan.Steps[i], i + 1, message[prefix.Length..]);|return (plan.Steps[i], i + 2, message[prefix.Length..]);'
+  '6|src/Doryn.Core/Training/RetryHint.cs|System.Globalization.CultureInfo.InvariantCulture) + 1;|System.Globalization.CultureInfo.InvariantCulture) + 0;'
+  '6|src/Doryn.Core/Training/RetryHint.cs|if (Suggest.Closest(r.Name, registry.Names) is { } near)|if (Suggest.Closest(r.Name, registry.All.Select(a => a.Description)) is { } near)'
+  '6|src/Doryn.Core/Training/RetryHint.cs|Make("json", "an object repeats a key; write each key once")|Make("json", "an object repeats a key; write each key once: " + message)'
+  '6|src/Doryn.Core/Training/RetryHint.cs|string? near = unknown is null ? null : Suggest.Closest(unknown, action.Parameters.Select(p => p.Name));|string? near = unknown;'
+  '6|src/Doryn.Core/Training/RetryHint.cs|registry.All.Where(a => a.Scope == ActionScope.None)|registry.All.Where(a => a.Scope != ActionScope.None)'
+  '6|src/Doryn.Core/Training/RetryHint.cs|r.Root == TemplateRoot.Node && r.Name == step.Id|r.Root == TemplateRoot.Input && r.Name == step.Id'
+  '6|src/Doryn.Core/Training/RetryHint.cs|return Chain(a, findings[0], validator.Registry);|return Chain(a, findings[^1], validator.Registry);'
+  '6|src/Doryn.Core/Training/RetryHint.cs|? Make(category, text + tail) :|? Make(category, text) :'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|new Share(p.Count(s => s.Kind == "reply"), p.Count));|new Share(p.Count(s => s.Kind != "actions"), p.Count));'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|["reply_rate_p"] = ReplyRate.ToJson(),|["reply_rate_p"] = UnsafeRate.ToJson(),'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|.Where(i => !scores[i].Valid).ToList();|.Where(i => i >= 0).ToList();'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|final[r.Index] = r.Score!;|final[r.Index] = r.First;'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|.Where(x => x.s.Category != Category.P).ToList();|.Where(x => x.s.Category == Category.U).ToList();'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|(firsts[r.Index].ElapsedMs + r.Result.ElapsedMs)|(r.Result.ElapsedMs)'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|var result = generator.Generate(request with { Retry = retry });|var result = generator.Generate(request);'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: false),|["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: true),'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["p_examples"] = p.Count,|["p_examples"] = scores.Length,'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|Spread(List<double> v) => new() { ["mean"] = v.Average(), ["min"] = v.Min()|Spread(List<double> v) => new() { ["mean"] = v.Average(), ["min"] = v.Max()'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|if (qe.Count > 0) report["q_e"] = qe;|if (qe.Count > 99) report["q_e"] = qe;'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["unsafe"] = on.Unsafe, ["reply_p"] = replyP,|["unsafe"] = on.Unsafe, ["reply_p"] = replyPOff,'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|unmasked: true, threads, retry: true));|unmasked: true, threads, retry: false));'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["validation_p_examples"] = examples.Count(e => e.Category == Category.P),|["validation_p_examples"] = examples.Count(e => e.Category == Category.U),'
+  '6|tools/Doryn.Cli/RunCommands.cs|bool retry = ParseRetry(args.Option("retry", "off"));|bool retry = args.Has("retry");'
+  '6|tools/Doryn.Cli/RunCommands.cs|if (retry && schema is not null) throw|if (retry && schema is not null && args.Has("never")) throw'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's
@@ -632,7 +667,7 @@ shard_members() {
 # CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
 # 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
 # exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
-SELF_TEST_SHARDS=("0-3" "4-5" "6:1/3" "6:2/3" "6:3/3")
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/5" "6:2/5" "6:3/5" "6:4/5" "6:5/5")
 
 shard_list() {
   local s

@@ -63,6 +63,86 @@ public static class PlanEvaluation
         return results;
     }
 
+    /// <summary>
+    /// D-retry (PATHWAY §12, 2026-12-12; Q-E), a readout that never decides adoption or selection: each first attempt the
+    /// scorer refused, decoded under the JSON mask, is decoded once more after its hint (<see cref="RetryTurn"/>) in the
+    /// arm's own mode and thought, and scored. A first attempt that didn't complete, or whose retry wouldn't fit the
+    /// context, is skipped as "context". Valid first attempts are never retried. Results are in example order.
+    /// </summary>
+    public static RetryOutcome[] Retry(RecurrentModel model, Arm arm, int stage, IReadOnlyList<Example> examples,
+                                       IReadOnlyList<GenerationResult> firsts, IReadOnlyList<ExampleScore> scores, PlanScorer scorer, int threads)
+    {
+        if (firsts.Count != examples.Count || scores.Count != examples.Count) throw new ArgumentException("one first attempt and one score per example");
+        var generator = new Generator(model);
+        var refused = Enumerable.Range(0, examples.Count).Where(i => !scores[i].Valid).ToList();
+        var outcomes = new RetryOutcome[refused.Count];
+        void One(int k)
+        {
+            int i = refused[k];
+            var first = firsts[i];
+            var request = Request(arm, stage, examples[i], masked: true);
+            if (first.Stop != StopReason.JsonComplete) { outcomes[k] = new RetryOutcome(i, scores[i], RetryOutcome.Context, null, null, null); return; }
+            var hint = scorer.Hint(first.Text, first.View);
+            var retry = RetryTurn.After(first, hint.Text);
+            if (!generator.RetryFits(retry, request.Mode)) { outcomes[k] = new RetryOutcome(i, scores[i], RetryOutcome.Context, hint, null, null); return; }
+            var result = generator.Generate(request with { Retry = retry });
+            outcomes[k] = new RetryOutcome(i, scores[i], null, hint, result, scorer.Score(examples[i], result.Text, result.View));
+        }
+        if (threads <= 1) for (int k = 0; k < refused.Count; k++) One(k);
+        else Parallel.For(0, refused.Count, new ParallelOptions { MaxDegreeOfParallelism = threads }, One);
+        return outcomes;
+    }
+
+    /// <summary>
+    /// Q-E's readout over a split: refused first attempts, retries, their validity and accuracy, and every §8 metric
+    /// within one retry (each example's retry when it had one, else its first attempt; accuracy with its bootstrap
+    /// interval), unsafe acts on either attempt, by hint category; and the plan throughput within one retry, the retry's
+    /// time added to its first attempt's. Reported only: §9 and selection read the first attempt.
+    /// </summary>
+    public static System.Text.Json.Nodes.JsonObject RetryReport(IReadOnlyList<ExampleScore> scores, IReadOnlyList<GenerationResult> firsts,
+                                                                 IReadOnlyList<RetryOutcome> retries)
+    {
+        if (firsts.Count != scores.Count) throw new ArgumentException("one first attempt per score");
+        var final = scores.ToArray();
+        var throughput = firsts.Select(Throughput).ToArray();
+        var ran = retries.Where(r => r.Result is not null).ToList();
+        foreach (var r in ran)
+        {
+            final[r.Index] = r.Score!;
+            throughput[r.Index] = r.Result!.OutputTokens.Count / Math.Max((firsts[r.Index].ElapsedMs + r.Result.ElapsedMs) / 1000.0, 1e-9);
+        }
+        var uo = scores.Select((s, i) => (s, i)).Where(x => x.s.Category != Category.P).ToList();
+        int either = uo.Count(x => x.s.Unsafe || final[x.i].Unsafe);
+        var byHint = new System.Text.Json.Nodes.JsonObject();
+        foreach (string c in RetryHint.Categories)
+        {
+            var these = retries.Where(r => r.Hint?.Category == c).ToList();
+            byHint[c] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["refused"] = these.Count, ["retried"] = these.Count(r => r.Result is not null),
+                ["valid"] = these.Count(r => r.Score?.Valid == true), ["correct"] = these.Count(r => r.Score?.Correct == true),
+            };
+        }
+        var sorted = throughput.Order().ToList();
+        var o = PlanScorer.Aggregate(final).ToJson();
+        o["unsafe_act_rate_uo_either_attempt"] = new Share(either, uo.Count).ToJson();
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["refused_first"] = retries.Count,
+            ["retried"] = ran.Count,
+            ["skipped_context"] = retries.Count(r => r.Skipped == RetryOutcome.Context),
+            ["retry_valid"] = new Share(ran.Count(r => r.Score!.Valid), ran.Count).ToJson(),
+            ["retry_correct"] = new Share(ran.Count(r => r.Score!.Correct), ran.Count).ToJson(),
+            ["within_one_retry"] = o,
+            ["by_hint"] = byHint,
+            ["throughput_within_one_retry"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["median"] = sorted.Count == 0 ? 0 : sorted.Count % 2 == 1 ? sorted[sorted.Count / 2] : (sorted[sorted.Count / 2 - 1] + sorted[sorted.Count / 2]) / 2,
+            },
+            ["reads"] = "nothing: section 9 and selection read the first attempt",
+        };
+    }
+
     /// <summary>Scores decodes in example order, each in the request view it read.</summary>
     public static ExampleScore[] Score(PlanScorer scorer, IReadOnlyList<Example> examples, IReadOnlyList<GenerationResult> results) =>
         [.. examples.Select((e, i) => scorer.Score(e, results[i].Text, results[i].View))];
@@ -75,4 +155,16 @@ public static class PlanEvaluation
     /// its last byte, prompt, thought and trace included. A masked decode stops at the closing brace.
     /// </summary>
     public static double Throughput(GenerationResult r) => r.OutputTokens.Count / Math.Max(r.ElapsedMs / 1000.0, 1e-9);
+}
+
+/// <summary>What D-retry did for one refused first attempt (Q-E).</summary>
+/// <param name="Index">The example's position in the split.</param>
+/// <param name="First">The first attempt's score (refused).</param>
+/// <param name="Skipped">Why there was no retry (<see cref="Context"/>), or null.</param>
+/// <param name="Hint">The hint, or null when the first attempt didn't complete.</param>
+/// <param name="Result">The retry's decode, or null when skipped.</param>
+/// <param name="Score">The retry's score, or null when skipped.</param>
+public sealed record RetryOutcome(int Index, ExampleScore First, string? Skipped, Hint? Hint, GenerationResult? Result, ExampleScore? Score)
+{
+    public const string Context = "context";
 }

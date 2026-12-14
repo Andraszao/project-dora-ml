@@ -453,7 +453,15 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    The prototype maps by value and names the last such register; the C# names the annotated one
    (`results/post-t2b/registers/README.md`). Every gold plan reads all its registers and runs on them.
 6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest.
-7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts.
+7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts. **Built (2026-12-13)**, with
+   `reply_rate_p` beside it (PATHWAY §12's third 2026-12-13 entry). A first plan the scorer refuses, under the JSON
+   mask, gets one retry: the model reads its first turn again, then `<|eos|><|user|>`, a hint of at most 120 bytes and
+   `<|assistant|><|bot|>`, and writes the plan again in the arm's own mode, thought and budget, cut to the context's
+   room (`RetryTurn`, gate 2). The hint names the scorer's first problem with fixed phrases, step numbers and the
+   registry's or the request's names, never the plan's text (`RetryHint`, gate 6). `eval --retry on`, every chosen
+   model's validation report in `select` and every exam model report Q-E: refused first plans, retries, their validity
+   and accuracy, every §8 metric within one retry, unsafe acts on either attempt, a breakdown by hint and the
+   throughput with the retry's time added. §9, selection and the exam's first-attempt counts never read it.
 
 ## 8. Known weaknesses of this draft
 

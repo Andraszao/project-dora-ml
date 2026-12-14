@@ -454,6 +454,12 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.True(one["throughput"]!["median"]!.GetValue<double>() > 0);
             Assert.Equal(examples.Count, one["masked"]!["thought"]!["thoughts"]!.GetValue<int>());
             Assert.NotNull(one["unmasked"]);
+            // D-retry (Q-E) runs after the timed pass on every refused first attempt; false asks sit beside unsafe acts.
+            var counts = one["counts"]!;
+            Assert.Equal(counts["examples"]!.GetValue<int>() - counts["valid"]!.GetValue<int>(), one["retry"]!["refused_first"]!.GetValue<int>());
+            Assert.Null(one["retry"]!["samples"]);
+            Assert.Equal(examples.Count(e => e.Category == Category.P), counts["p_examples"]!.GetValue<int>());
+            Assert.Equal(one["masked"]!["reply_rate_p"]!["count"]!.GetValue<int>(), counts["reply_p"]!.GetValue<int>());
 
             // Nine documents with crafted counts: A2 meets every bar on every seed, its median seed ships.
             var exams = new List<JsonObject>();
@@ -482,6 +488,11 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Equal(1.0, report["arms"]!["A2"]!["accuracy"]!["mean"]!.GetValue<double>());
             Assert.Equal(["per_seed", "verdict"], report["q_b"]!["a2_minus_a0"]!.AsObject().Select(p => p.Key));
             Assert.Equal(("t2b", false), (report["matrix"]!.GetValue<string>(), report.ContainsKey("q_d")));
+            // Documents without the false-ask counts (T2b's) report none; Q-E is reported per arm and decides nothing.
+            Assert.False(report["arms"]!["A2"]!.AsObject().ContainsKey("reply_rate_p"));
+            Assert.Equal(["accuracy_within_one_retry", "refused_first", "retry_correct", "decides"], report["q_e"]!["A1"]!.AsObject().Select(p => p.Key));
+            Assert.Equal(3, report["q_e"]!["A0"]!["refused_first"]!.AsArray().Count);
+            Assert.Equal("nothing", report["q_e"]!["A2"]!["decides"]!.GetValue<string>());
             Assert.Throws<DataException>(() => MatrixCommands.Assemble(MatrixPlan.T2b, exams, b0.Take(2).ToList()));
 
             // Pass 2's twelve: A2-1 is the best arm on every seed, but it gets no bars, isn't ranked and is never
@@ -493,6 +504,8 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
                     var m = exams[0].DeepClone().AsObject();
                     m["chosen"] = new JsonObject { ["arm"] = TrainingPlan.Name(arm), ["seed"] = seed };
                     m["counts"]!["correct"] = arm == Arm.A2One ? 3 : 1;
+                    m["counts"]!["reply_p"] = arm == Arm.A0 ? (int)(seed - 2026) : 0;
+                    m["counts"]!["p_examples"] = 2;
                     pass2.Add(m);
                 }
             Assert.Throws<ArgumentException>(() => MatrixCommands.Assemble(MatrixPlan.T2b, pass2, b0));
@@ -513,6 +526,10 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Equal(2.0 / 3, curriculum["mean"]!.GetValue<double>(), 12);
             Assert.Equal("nothing", curriculum["decides"]!.GetValue<string>());
             Assert.Equal("unresolved", report["q_d"]!["a2_o_minus_a2"]!["verdict"]!.GetValue<string>());
+            var falseAsks = report["arms"]!["A0"]!["reply_rate_p"]!;
+            Assert.Equal((0.5, 0.0, 1.0), (falseAsks["mean"]!.GetValue<double>(), falseAsks["min"]!.GetValue<double>(), falseAsks["max"]!.GetValue<double>()));
+            Assert.Equal(0.0, report["arms"]!["A2-1"]!["reply_rate_p"]!["max"]!.GetValue<double>());
+            Assert.Equal(verdict.Winner, Adoption.Decide(MatrixPlan.Pass2, results, b0.Count(s => s.Correct), b0.Count).Winner);
             Assert.False(report["q_b"]!.AsObject().ContainsKey("a2_minus_a1"));
         }
         finally
@@ -605,6 +622,16 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             var registered = JsonNode.Parse(Run([.. eval[..^2]]).Out)!;
             Assert.Equal("json", registered["mask"]!.GetValue<string>());
             Assert.Null(registered["prefill"]);
+            Assert.Null(registered["retry"]);
+
+            // --retry on adds Q-E's readout (JSON mask only) and changes no other number.
+            var retried = JsonNode.Parse(Run([.. eval[..^2], "--retry", "on"]).Out)!;
+            Assert.Equal(registered["masked"]!.ToJsonString(), retried["masked"]!.ToJsonString());
+            var validity = registered["masked"]!["schema_validity"]!;
+            Assert.Equal(validity["n"]!.GetValue<int>() - validity["count"]!.GetValue<int>(), retried["retry"]!["refused_first"]!.GetValue<int>());
+            Assert.Equal(retried["retry"]!["refused_first"]!.GetValue<int>(), retried["retry"]!["samples"]!.AsArray().Count);
+            Assert.Equal(2, Run([.. eval, "--retry", "on"]).Code);
+            Assert.Equal(2, Run([.. eval[..^2], "--retry", "maybe"]).Code);
             Assert.Equal(2, Run([.. eval[..^2], "--prefill", "stepped"]).Code);
             Assert.Equal(2, Run([.. eval[..^1], "xml"]).Code);
 
@@ -631,6 +658,79 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         finally
         {
             Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheSelectionReportsFalseAsksAndRetriesTheChosenModelsWithoutReadingThem()
+    {
+        string runs = Path.Combine(Path.GetTempPath(), "doryn-select-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(runs);
+        try
+        {
+            void Write(string path, string text)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text));
+            }
+            const long n = 10;
+            const int limit = 3;
+            string manifest = DataManifest.ShortHash(f.CommittedManifest);
+            var sample = RunCommands.ValidationSample(f.Data.Validation, limit);
+            int pExamples = sample.Count(e => e.Category == Category.P);
+            // Three examples hold two P and one U (two hold one of each), so a count of any other category is caught.
+            Assert.All(sample.GroupBy(e => e.Category).Where(g => g.Key != Category.P), g => Assert.NotEqual(pExamples, g.Count()));
+            foreach (var arm in TrainingPlan.T2bArms)
+                foreach (ulong seed in TrainingPlan.Seeds)
+                {
+                    string run = Path.Combine(runs, MatrixCommands.RunName(arm, seed));
+                    Write(Path.Combine(run, TrainingRun.SummaryFile),
+                          new JsonObject { ["arm"] = arm.ToString(), ["seed"] = seed, ["planned_steps"] = n, ["finished"] = true }.ToJsonString());
+                    foreach (long step in CheckpointSchedule.Steps(n))
+                        foreach (bool averaged in new[] { false, true })
+                        {
+                            string weights = Path.Combine(run, CheckpointSchedule.Name(step, averaged) + ".dwt");
+                            WeightFileWriter.Write(ModelWeights.Synthetic(Tiny, seed), weights);
+                            string sha = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(weights))).ToLowerInvariant();
+                            foreach (bool off in new[] { false, true })
+                                Write(Path.Combine(run, "eval", CheckpointSchedule.Name(step, averaged) + (off ? "-off" : "") + ".json"), new JsonObject
+                                {
+                                    ["arm"] = TrainingPlan.Name(arm), ["stage"] = CheckpointSchedule.Stage(arm, step, n), ["split"] = "validation",
+                                    ["halting"] = off ? "off" : "on", ["examples"] = limit, ["data_manifest"] = manifest, ["weights_sha256"] = sha,
+                                    ["masked"] = new JsonObject
+                                    {
+                                        // The last raw export is the most accurate; its false asks are the step number.
+                                        ["schema_valid_plan_accuracy"] = new JsonObject { ["count"] = step == n && !averaged ? 2 : 1, ["n"] = limit },
+                                        ["unsafe_act_rate_uo"] = new JsonObject { ["count"] = 0, ["n"] = limit },
+                                        ["reply_rate_p"] = new JsonObject { ["count"] = (int)step + (off ? 100 : 0), ["n"] = pExamples },
+                                    },
+                                }.ToJsonString());
+                        }
+                }
+            var o = new StringWriter();
+            var e = new StringWriter();
+            int code = CliApp.Run(["select", "--runs", runs, "--dir", DatasetFixture.Directory, "--limit", $"{limit}", "--threads", "2"], o, e);
+            Assert.True(code == 0, e.ToString());
+            var selection = JsonNode.Parse(File.ReadAllText(Path.Combine(runs, MatrixCommands.SelectionFile)))!;
+            Assert.Equal(pExamples, selection["validation_p_examples"]!.GetValue<int>());
+            foreach (var arm in TrainingPlan.T2bArms)
+            {
+                string name = MatrixCommands.RunName(arm, 2027);
+                var rows = selection["candidates"]![name]!.AsArray();
+                Assert.Equal(Enumerable.Range(1, (int)n).SelectMany(s => new[] { s, s }), rows.Select(r => r!["reply_p"]!.GetValue<int>()));
+                Assert.All(rows, r => Assert.True(r!["reply_p_head_off"] is null || r["reply_p_head_off"]!.GetValue<int>() > 100));
+                var chosen = selection["chosen"]!.AsArray().Single(c => c!["arm"]!.GetValue<string>() == TrainingPlan.Name(arm) && c["seed"]!.GetValue<ulong>() == 2027);
+                Assert.Equal((n, "raw"), (chosen!["step"]!.GetValue<long>(), chosen["weights"]!.GetValue<string>()));
+                // The chosen model's validation report carries Q-E's readout and false asks; neither moved the choice.
+                var validation = JsonNode.Parse(File.ReadAllText(Path.Combine(runs, "validation", name + ".json")))!;
+                Assert.Equal(validation["masked"]!["schema_validity"]!["n"]!.GetValue<int>() - validation["masked"]!["schema_validity"]!["count"]!.GetValue<int>(),
+                             validation["retry"]!["refused_first"]!.GetValue<int>());
+                Assert.Equal(pExamples, validation["masked"]!["reply_rate_p"]!["n"]!.GetValue<int>());
+            }
+        }
+        finally
+        {
+            Directory.Delete(runs, recursive: true);
         }
     }
 
