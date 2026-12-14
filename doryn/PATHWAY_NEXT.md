@@ -435,7 +435,8 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    same bytes. The reset follows from the step alone, so a checkpoint needs no new field. Five seeded steps keep
    pinned bits (`Golden.TrainA2O`), and the run's history marks each reset step. T2b's matrix tooling (`score`,
    `select`, `exam`, `probe-a2`) covered T2b's three arms only until the A2-1 brick: since then `select --matrix
-   pass2` and the exam cover Pass 2's four arms (§11), and `probe-a2` still covers T2b's A2.
+   pass2` and the exam cover Pass 2's four arms (§11), and since the readout brick (2026-12-14) `probe-a2` probes
+   Pass 2's chosen A2 and A2-O checkpoints as well as T2b's A2.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the
@@ -719,7 +720,17 @@ iteration per stage, and decodes at one (gate 6; five seeded steps pinned as `Go
 checkpoint). The matrix is now named: `doryn select --matrix pass2` chooses A0, A2, A2-O and A2-1 per seed and records
 the matrix in `selection.json`, and the exam reads it from there. `TrainingPlan.Ships` is false for A2-1 only, so §9
 gives it no bars and never ranks, adopts or exports it; the exam reports Q-B as A2 − A2-1, A2-1 − A0 with its spread
-(it decides nothing), and Q-D as A2-O − A2. The readout brick (generalized `probe-a2`) is still open.
+(it decides nothing), and Q-D as A2-O − A2.
+
+**Readout built (2026-12-14).** `doryn probe-a2 --runs DIR` takes its mode from the sealed `selection.json`. A
+selection sealed for Pass 2 (`"matrix": "pass2"`) gets Q-I: the data manifest and every chosen A2 and A2-O file's
+SHA-256 are checked before any decode, and each checkpoint is probed at the stage s it was chosen at, K = max(1, 2s):
+(a) at k = 1 to K and as shipped, (b) patching A's h_{K−1} into the K-th iteration, the direction statistics of e and
+h_1..h_K (mean cosine, the participation ratio (tr C)² / ‖C‖_F² in double, median r_k) and one iteration against the
+shipped decode. Each report names the stage and the shipped decode's iterations ("exactly 2s", or adaptive at stage 3
+with τ_r); at s = 0, (b) is not run and the comparisons read "not applicable", and an accuracy over no examples is
+null. T2b's runs, whose selection names no matrix, are probed as before, and any other matrix is refused (gate 6,
+18 planted bugs). It reads validation only, after the exam, and decides nothing.
 
 Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
 being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter

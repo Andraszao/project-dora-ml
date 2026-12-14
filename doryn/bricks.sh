@@ -639,6 +639,24 @@ MUTATIONS=(
   '6|tools/Doryn.Cli/MatrixCommands.cs|["validation_p_examples"] = examples.Count(e => e.Category == Category.P),|["validation_p_examples"] = examples.Count(e => e.Category == Category.U),'
   '6|tools/Doryn.Cli/RunCommands.cs|bool retry = ParseRetry(args.Option("retry", "off"));|bool retry = args.Has("retry");'
   '6|tools/Doryn.Cli/RunCommands.cs|if (retry && schema is not null) throw|if (retry && schema is not null && args.Has("never")) throw'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|return (total - self) / ((double)m * (m - 1));|return (total - self) / ((double)m * m);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (norm == 0) continue;|if (norm < 0) continue;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|for (int i = 0; i < d; i++) x[i] = h[i] - mean[i];|for (int i = 0; i < d; i++) x[i] = h[i];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|for (int b = a + 1; b < d; b++) frobenius += 2 * c[a * d + b] * c[a * d + b];|for (int b = a + 1; b < d; b++) frobenius += c[a * d + b] * c[a * d + b];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;|return n % 2 == 1 ? sorted[n / 2] : sorted[n / 2 - 1];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (seeds.All(s => s.AtDepth > s.AtOne)) return Widens;|if (seeds.Any(s => s.AtDepth > s.AtOne)) return Widens;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (seeds.Any(s => s.Depth < 2)) return ThoughtProbe.NotApplicableOnEverySeed;|if (seeds.Any(s => s.Depth < 1)) return ThoughtProbe.NotApplicableOnEverySeed;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|["iteration_ablation"] = seeds.Any(s => s.Depth < 2) ? NotApplicableOnEverySeed|["iteration_ablation"] = seeds.All(s => s.Depth < 2) ? NotApplicableOnEverySeed'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|static JsonNode? Share(int count, int of) => of == 0 ? null : (double)count / of;|static JsonNode? Share(int count, int of) => of == 0 ? 0.0 : (double)count / of;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|int wrongDiffer = wrong.Count(i => differs[i]);|int wrongDiffer = wrong.Count(i => !differs[i]);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|int n = examples.Count, depth = TrainingPlan.Iterations(arm, stage);|int n = examples.Count, depth = TrainingPlan.Iterations(arm, 3);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|[$"lens_tv_from_{depth}"] =|["lens_tv_from_6"] ='
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|new LatentStateRecorder(patchStep, patch);|new LatentStateRecorder(PatchStep, patch);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|List<float[]> At(int k) => [.. decodes.Select(p => k == 0 ? p.Prelude : p.States[k - 1])];|List<float[]> At(int k) => [.. decodes.Select(p => k == 0 ? p.States[0] : p.States[k - 1])];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|["applies"] = false, ["reading"] = NotApplicable,|["applies"] = false, ["reading"] = NotApplicableOnEverySeed,'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (matrix == MatrixPlan.Pass2.Name) return ProbePass2(|if (matrix == "pass3") return ProbePass2('
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (selection["data_manifest"]?.GetValue<string>() != shortManifest) throw|if (selection["data_manifest"] is null) throw'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|RunCommands.Sha256(file) != c["sha256"]!.GetValue<string>())|RunCommands.Sha256(file) != RunCommands.Sha256(file))'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's
@@ -667,7 +685,7 @@ shard_members() {
 # CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
 # 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
 # exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
-SELF_TEST_SHARDS=("0-3" "4-5" "6:1/5" "6:2/5" "6:3/5" "6:4/5" "6:5/5")
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/7" "6:2/7" "6:3/7" "6:4/7" "6:5/7" "6:6/7" "6:7/7")
 
 shard_list() {
   local s

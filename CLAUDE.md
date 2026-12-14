@@ -330,8 +330,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 321 bugs; each one must turn its own gate red.
-  CI is `.github/workflows/doryn.yml`; it runs gate 7 as seven shards, and one job is green only if all of them are.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 339 bugs; each one must turn its own gate red.
+  CI is `.github/workflows/doryn.yml`; it runs gate 7 as nine shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
   gaps B-1 to B-13. All but B-11 (training) are fixed:
@@ -380,4 +380,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   adds direction statistics and a one-iteration disagreement count to that readout, and `reply_rate_p` (false
   asks) beside unsafe acts in every Pass 2 report, all reported only. D-retry and `reply_rate_p` are built
   (2026-12-13): a refused first plan gets one retry under the JSON mask after a hint of at most 120 bytes that never
-  quotes the plan (`eval --retry on`, `select`, the exam; Q-E, reported only). The others are open.
+  quotes the plan (`eval --retry on`, `select`, the exam; Q-E, reported only). The readout brick (2026-12-14) makes
+  `probe-a2` take its mode from the sealed selection: a Pass 2 selection gets Q-I on each chosen A2 and A2-O checkpoint
+  at its stage's depth (T2b's analyses, the direction statistics and one iteration against the shipped decode, "not
+  applicable" at s = 0), and T2b's runs are probed as before. The others are open.
