@@ -133,16 +133,14 @@ public static class ProbeCommands
     {
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         string output = args.Option("out", Path.Combine(runs, ProbeDirectory));
-        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"));
-        string shortManifest = DataManifest.ShortHash(manifest);
+        string dir = args.Option("dir", "data");
+        // The selection is checked against the committed manifest and its seal before the data is regenerated (the
+        // slow part); PinnedData then confirms that the sources give that manifest, byte for byte, or nothing runs.
+        string committed = Path.Combine(dir, Pass2Manifest.Directory, DataManifest.FileName);
+        if (!File.Exists(committed)) TrainingCommands.PinnedData(dir, MatrixPlan.Pass2.DataPass);
+        string shortManifest = DataManifest.ShortHash(File.ReadAllText(committed, System.Text.Encoding.UTF8));
         if (selection["data_manifest"]?.GetValue<string>() != shortManifest) throw new DataException($"{selectionPath}: chosen on other data");
-        var validation = data.Validation;
-        var examples = args.Has("limit")
-            ? RunCommands.ValidationSample(validation, args.Int("limit", validation.Count, 1, validation.Count))
-            : validation;
-        var scorer = new PlanScorer(sources);
         var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
-        Directory.CreateDirectory(output);
 
         // Every model is checked against the seal before any decodes.
         Arm[] probed = [Arm.A2, Arm.A2O];
@@ -160,6 +158,15 @@ public static class ProbeCommands
                 if (stage is < 0 or > 3) throw new DataException($"{selectionPath}: {name} was chosen at stage {stage}; stages run 0 to 3");
                 sealedModels[(arm, seed)] = (c, file, stage);
             }
+
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir, MatrixPlan.Pass2.DataPass);
+        if (DataManifest.ShortHash(manifest) != shortManifest) throw new DataException($"{committed}: changed while probe-a2 read it");
+        var validation = data.Validation;
+        var examples = args.Has("limit")
+            ? RunCommands.ValidationSample(validation, args.Int("limit", validation.Count, 1, validation.Count))
+            : validation;
+        var scorer = new PlanScorer(sources);
+        Directory.CreateDirectory(output);
 
         var models = new JsonObject();
         var arms = new JsonObject();

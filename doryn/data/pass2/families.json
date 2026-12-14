@@ -1,0 +1,248 @@
+{
+ "format": 1,
+ "licence": "MIT",
+ "note": "Pass 2's 29 new families (PATHWAY.md section 12, 2026-12-14): a reversed twin of each of T2b's 25 chains, conflict-case (U) and three K families. A K reply is a template whose {1} and {2} are the parts' names.",
+ "families": [
+  {
+   "id": "rev-trim-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "trim-upper"
+  },
+  {
+   "id": "rev-trim-lower",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "trim-lower"
+  },
+  {
+   "id": "rev-trim-word-count",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "trim-word-count"
+  },
+  {
+   "id": "rev-trim-length",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "trim-length"
+  },
+  {
+   "id": "rev-lower-replace",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "lower-replace"
+  },
+  {
+   "id": "rev-replace-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "replace-upper"
+  },
+  {
+   "id": "rev-replace-word-count",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "replace-word-count"
+  },
+  {
+   "id": "rev-split-concat",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "split-concat"
+  },
+  {
+   "id": "rev-split-stringify",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "split-stringify"
+  },
+  {
+   "id": "rev-parse-get",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "parse-get"
+  },
+  {
+   "id": "rev-merge-stringify",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "merge-stringify"
+  },
+  {
+   "id": "rev-parse-stringify",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "parse-stringify"
+  },
+  {
+   "id": "rev-sum-scale",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "sum-scale"
+  },
+  {
+   "id": "rev-eval-prefix",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "eval-prefix"
+  },
+  {
+   "id": "rev-next-run-prefix",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "next-run-prefix"
+  },
+  {
+   "id": "rev-upper-prefix",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "upper-prefix"
+  },
+  {
+   "id": "rev-concat-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "concat-upper"
+  },
+  {
+   "id": "rev-concat-length",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "concat-length"
+  },
+  {
+   "id": "rev-get-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "get-upper"
+  },
+  {
+   "id": "rev-replace-replace",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "replace-replace"
+  },
+  {
+   "id": "rev-trim-replace-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "trim-replace-upper"
+  },
+  {
+   "id": "rev-parse-get-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "parse-get-upper"
+  },
+  {
+   "id": "rev-split-concat-upper",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "split-concat-upper"
+  },
+  {
+   "id": "rev-sum-scale-prefix",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "sum-scale-prefix"
+  },
+  {
+   "id": "rev-parse-merge-stringify",
+   "category": "P",
+   "form": "reversed",
+   "reverses": "parse-merge-stringify"
+  },
+  {
+   "id": "conflict-case",
+   "category": "U",
+   "form": "conflict",
+   "obj": "text",
+   "parts": [
+    {
+     "roles": [
+      "text.upper"
+     ]
+    },
+    {
+     "roles": [
+      "text.lower"
+     ]
+    }
+   ],
+   "reply": "Upper case and lower case contradict each other for one text. Which one do you want?"
+  },
+  {
+   "id": "two-text",
+   "category": "K",
+   "form": "two",
+   "parts": [
+    {
+     "roles": [
+      "text.upper",
+      "text.lower",
+      "text.length",
+      "text.word_count"
+     ],
+     "obj": "text"
+    },
+    {
+     "roles": [
+      "text.upper",
+      "text.lower",
+      "text.length",
+      "text.word_count"
+     ],
+     "obj": "text2"
+    }
+   ],
+   "reply": "That is two requests: {1} and {2}, on two texts. Which one should I do?"
+  },
+  {
+   "id": "two-text-math",
+   "category": "K",
+   "form": "two",
+   "parts": [
+    {
+     "roles": [
+      "text.upper",
+      "text.lower",
+      "text.length",
+      "text.word_count"
+     ],
+     "obj": "text"
+    },
+    {
+     "roles": [
+      "math.eval"
+     ],
+     "obj": "expr"
+    }
+   ],
+   "reply": "You asked for {1} and for {2}. I do one request at a time: which one first?"
+  },
+  {
+   "id": "two-json-text",
+   "category": "K",
+   "form": "two",
+   "parts": [
+    {
+     "roles": [
+      "json.parse"
+     ],
+     "obj": "jsontext"
+    },
+    {
+     "roles": [
+      "text.upper",
+      "text.lower",
+      "text.length",
+      "text.word_count"
+     ],
+     "obj": "text"
+    }
+   ],
+   "reply": "I see two requests: {1} and {2}. Please send them one at a time."
+  }
+ ]
+}

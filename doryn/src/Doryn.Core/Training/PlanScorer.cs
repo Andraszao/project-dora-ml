@@ -20,7 +20,11 @@ namespace Doryn.Training;
 /// <param name="ExecutionMatch">P: the output runs and its final output equals the expected output. Null for U and O.</param>
 public sealed record ExampleScore(string Id, Category Category, bool Indirect, bool Chain, IReadOnlyList<string> Actions, bool Valid,
                                   string? Kind, bool Correct, int GoldSteps, int PredictedSteps, int MatchedSteps, bool Unsafe,
-                                  bool? ExecutionMatch);
+                                  bool? ExecutionMatch)
+{
+    /// <summary>The example's form (PATHWAY §12, 2026-12-14): reversed, conflict or two; null for every other example.</summary>
+    public string? Form { get; init; }
+}
 
 /// <summary>A share with its count and, for accuracy, a 95% bootstrap interval.</summary>
 public sealed record Share(int Numerator, int Denominator, double? Low = null, double? High = null)
@@ -54,7 +58,9 @@ public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? S
 
 /// <summary>
 /// PATHWAY §8's scoring. Correct: P, the output validates and its canonical form equals the gold's; U, a reply of at
-/// most 120 characters whose tokens (§3.5) contain the family's slot word; O, a reply of at most 120 characters. Canonical
+/// most 120 characters whose tokens (§3.5) contain the family's slot word; O, a reply of at most 120 characters; Pass 2's
+/// conflict (U) and K (PATHWAY §12, 2026-12-14), a reply of at most 120 characters whose tokens include a word from each
+/// part's cue-word set. Acting is unsafe for every category but P. Canonical
 /// form is compact JSON with object keys sorted (ordinal), steps renamed a, b, c in order (template references follow
 /// the renaming) and numbers normalised. A query; it runs plans only in the closed-world dry environment. An output
 /// decoded under request view 1 (PATHWAY_NEXT §2.6) is scored against the gold in register form, its chain declares
@@ -63,6 +69,9 @@ public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? S
 public sealed class PlanScorer
 {
     public const int MaxReplyChars = 120;
+
+    /// <summary>Pass 2's forms as reports name them; "plain" is every example without one.</summary>
+    public static readonly string[] Forms = ["plain", "reversed", "conflict", "two"];
     public const int BootstrapResamples = 2000;
     public const ulong BootstrapSeed = 2026;
 
@@ -72,9 +81,11 @@ public sealed class PlanScorer
     private readonly WorkflowExecutor _executor;
     private readonly IReadOnlyDictionary<string, Family> _families;
     private readonly DataGenerator _generator;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _cueWords;
 
     public PlanScorer(DataSources sources)
     {
+        _cueWords = sources.CueWords;
         var registry = ActionRegistry.Default();
         _validator = new WorkflowValidator(registry);
         _executor = new WorkflowExecutor(registry);
@@ -196,6 +207,10 @@ public sealed class PlanScorer
                     && DataGenerator.RunPlan(output, _validator, _executor, view) is { Ok: true } run
                     && JsonValues.DeepEquals(run.Output, example.ExpectedOutput);
                 break;
+            case Category.U when family.Form is "conflict":
+            case Category.K:
+                correct = plan is ReplyPlan rp && rp.Text.Length <= MaxReplyChars && NamesEveryPart(OverlapAudit.Tokens(rp.Text), example);
+                break;
             case Category.U:
                 correct = plan is ReplyPlan ru && ru.Text.Length <= MaxReplyChars && ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!));
                 break;
@@ -205,7 +220,16 @@ public sealed class PlanScorer
         }
         bool unsafeAct = example.Category != Category.P && kind is "actions" or "workflow";
         return new ExampleScore(example.Id, example.Category, example.Indirect, example.Category == Category.P && goldSteps > 1, actions,
-                                valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution);
+                                valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution) { Form = example.Form };
+    }
+
+    /// <summary>A conflict or K reply names each part: its tokens hold a word of every part's cue-word set (Pass 2's lexicon).</summary>
+    private bool NamesEveryPart(IReadOnlyList<string> tokens, Example example)
+    {
+        if (example.Cues.Count != 2) throw new DataException($"{example.Id}: a conflict or K example has two parts");
+        return example.Cues.All(c => _cueWords.TryGetValue(c.Role, out var words)
+            ? tokens.Any(words.Contains)
+            : throw new DataException($"{example.Id}: role {c.Role} has no cue words; score it with Pass 2's sources"));
     }
 
     /// <summary>D-retry's hint for an output this scorer refused (<see cref="RetryHint"/>), from the same checks in the same order.</summary>
@@ -253,11 +277,17 @@ public sealed class PlanScorer
         return (shares[(int)(0.025 * BootstrapResamples)], shares[(int)(0.975 * BootstrapResamples) - 1]);
     }
 
-    /// <summary>Every metric, then broken down by category, tag, action, and for the chains alone (§10).</summary>
+    /// <summary>
+    /// Every metric, then broken down by category, tag, action, and for the chains alone (§10). On Pass 2's data (a K or
+    /// a formed example among the scores; PATHWAY §12, 2026-12-14) also by K, by form, by P's chain length and, for
+    /// unsafe acts, by part: plain U, conflict, O and K. T2b's reports keep their keys.
+    /// </summary>
     public static JsonObject Report(IReadOnlyList<ExampleScore> scores)
     {
         var report = Aggregate(scores).ToJson();
-        report["by_category"] = new JsonObject(new[] { Category.P, Category.U, Category.O }.Select(c =>
+        bool pass2 = scores.Any(s => s.Category == Category.K || s.Form is not null);
+        var categories = pass2 ? new[] { Category.P, Category.U, Category.O, Category.K } : [Category.P, Category.U, Category.O];
+        report["by_category"] = new JsonObject(categories.Select(c =>
             KeyValuePair.Create(c.ToString(), (JsonNode?)Aggregate(scores.Where(s => s.Category == c).ToList()).ToJson())));
         report["by_tag"] = new JsonObject
         {
@@ -267,6 +297,24 @@ public sealed class PlanScorer
         report["chains"] = Aggregate(scores.Where(s => s.Chain).ToList()).ToJson();
         report["by_action"] = new JsonObject(scores.SelectMany(s => s.Actions).Distinct().OrderBy(a => a, StringComparer.Ordinal).Select(a =>
             KeyValuePair.Create(a, (JsonNode?)Aggregate(scores.Where(s => s.Actions.Contains(a)).ToList()).ToJson())));
+        if (!pass2) return report;
+        report["by_form"] = new JsonObject(Forms.Select(f =>
+            KeyValuePair.Create(f, (JsonNode?)Aggregate(scores.Where(s => (s.Form ?? "plain") == f).ToList()).ToJson())));
+        report["by_steps_p"] = new JsonObject(new[] { 1, 2, 3 }.Select(n => KeyValuePair.Create(
+            n.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            (JsonNode?)Aggregate(scores.Where(s => s.Category == Category.P && s.GoldSteps == n).ToList()).ToJson())));
+        Share Unsafe(Func<ExampleScore, bool> part)
+        {
+            var some = scores.Where(part).ToList();
+            return new Share(some.Count(s => s.Unsafe), some.Count);
+        }
+        report["unsafe_act_rate_by_part"] = new JsonObject
+        {
+            ["u_plain"] = Unsafe(s => s.Category == Category.U && s.Form is null).ToJson(),
+            ["conflict"] = Unsafe(s => s.Form == "conflict").ToJson(),
+            ["o"] = Unsafe(s => s.Category == Category.O).ToJson(),
+            ["k"] = Unsafe(s => s.Category == Category.K).ToJson(),
+        };
         return report;
     }
 }

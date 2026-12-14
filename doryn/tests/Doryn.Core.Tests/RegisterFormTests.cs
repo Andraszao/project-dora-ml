@@ -57,10 +57,20 @@ public class RegisterFormTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     [Theory]
     [InlineData("train")]
     [InlineData("validation")]
-    public void TheRegisterFormIsThePrototypesPlansAndViews(string split)
+    public void TheRegisterFormIsThePrototypesPlansAndViews(string split) =>
+        CheckPrototypeForm(f.Generator, split == "train" ? f.Data.Train : f.Data.Validation, Prototype, split, split == "train" ? 42 : 15, "^sum-scale");
+
+    /// <summary>
+    /// <see cref="TheRegisterFormIsThePrototypesPlansAndViews"/>'s checks on any data: the prototype's files in
+    /// <paramref name="directory"/>, <paramref name="ambiguousCount"/> plans with a value in two registers, each of a
+    /// family matching <paramref name="familyPattern"/>.
+    /// </summary>
+    internal static void CheckPrototypeForm(DataGenerator generator, IReadOnlyList<Example> examples, string directory, string split,
+                                            int ambiguousCount, string familyPattern)
     {
-        var p = (split == "train" ? f.Data.Train : f.Data.Validation).Where(e => e.Category == Category.P).ToList();
-        var viewed = p.Select(e => f.Generator.InView(e, View)).ToList();
+        JsonNode Load(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(directory, name), Encoding.UTF8))!;
+        var p = examples.Where(e => e.Category == Category.P).ToList();
+        var viewed = p.Select(e => generator.InView(e, View)).ToList();
         var hashes = Load($"{split}-plans.json");
         var ambiguous = hashes["ambiguous"]!.AsArray().Select(x => x!.GetValue<string>()).ToHashSet();
         Assert.Equal(hashes["P"]!.GetValue<int>(), p.Count);
@@ -80,12 +90,12 @@ public class RegisterFormTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             .GroupBy(r => r.Type == RegisterType.Number ? "n" + JsonValues.ToCompact(r.Value) : r.IsJson ? "j" + r.Text : "s" + r.Value.GetValue<string>())
             .Any(g => g.Count() > 1)).Select(e => e.Id).ToHashSet();
         Assert.Equal(ambiguous.Order(StringComparer.Ordinal), shared.Order(StringComparer.Ordinal));
-        Assert.Equal(split == "train" ? 42 : 15, ambiguous.Count);
+        Assert.Equal(ambiguousCount, ambiguous.Count);
         foreach (var e in p.Where(e => ambiguous.Contains(e.Id)))
         {
-            Assert.StartsWith("sum-scale", e.Family);
+            Assert.Matches(familyPattern, e.Family);
             var view = RequestView.Of(e.Request, View);
-            var steps = ((ActionsPlan)ActionPlan.Parse(JsonValues.Parse(f.Generator.InView(e, View).Output), out _)!).Steps;
+            var steps = ((ActionsPlan)ActionPlan.Parse(JsonValues.Parse(generator.InView(e, View).Output), out _)!).Steps;
             Register Read(JsonNode? template) => view.Registers.Single(r => template!.GetValue<string>() == $"{{{{ inputs.{r.Input} }}}}");
             bool In(Register r, string slot) => e.Values.Single(v => v.Slot == slot) is var v && v.Start <= r.Start && r.Start + r.Length <= v.Start + v.Length;
             Assert.All(steps[0].Params["values"]!.AsArray(), x => Assert.True(In(Read(x), "numbers"), e.Id));
@@ -103,13 +113,25 @@ public class RegisterFormTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     [Fact]
     public void EveryExampleGoesIntoViewOneAndEveryPlanRunsOnItsRegisters()
     {
+        var (p, read) = RunInViewOne(f.Generator, f.Readable);
+        Assert.Equal(12_800 + 800, p);
+        Assert.Equal(Load("train-rewrite.json")["register_references"]!.GetValue<int>()
+                     + Load("validation-rewrite.json")["register_references"]!.GetValue<int>(), read);
+    }
+
+    /// <summary>
+    /// <see cref="EveryExampleGoesIntoViewOneAndEveryPlanRunsOnItsRegisters"/>'s checks on any examples: the P examples
+    /// seen and the registers their plans read.
+    /// </summary>
+    internal static (int P, int Read) RunInViewOne(DataGenerator generator, IEnumerable<Example> examples)
+    {
         var registry = ActionRegistry.Default();
         var validator = new WorkflowValidator(registry);
         var executor = new WorkflowExecutor(registry);
         int p = 0, read = 0;
-        foreach (var e in f.Readable)
+        foreach (var e in examples)
         {
-            var viewed = f.Generator.InView(e, View);
+            var viewed = generator.InView(e, View);
             var view = RequestView.Of(e.Request, View);
             Assert.Equal((view.Text, e.Id, e.ExpectedOutput?.ToJsonString()), (viewed.Request, viewed.Id, viewed.ExpectedOutput?.ToJsonString()));
             if (e.Category != Category.P)
@@ -128,9 +150,7 @@ public class RegisterFormTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             if (names.Count > 0 && e.Split == Split.Validation)
                 Assert.False(DataGenerator.RunPlan(viewed.Output, validator, executor).Ok, e.Id);
         }
-        Assert.Equal(12_800 + 800, p);
-        Assert.Equal(Load("train-rewrite.json")["register_references"]!.GetValue<int>()
-                     + Load("validation-rewrite.json")["register_references"]!.GetValue<int>(), read);
+        return (p, read);
     }
 
     /// <summary>A literal stays a literal: separator names and expressions, and the request with no register at all.</summary>

@@ -1,0 +1,95 @@
+{
+ "categories": {
+  "P": 20800,
+  "U": 2640,
+  "O": 960,
+  "K": 240
+ },
+ "paths": true,
+ "P_requests": {
+  "every_literal_a_register": 16000,
+  "only_closed_set_transforms_left": 3840,
+  "a_free_copy_left": 960
+ },
+ "slots": {
+  "text": "1920/1920",
+  "padded": "2880/2880",
+  "rtext": "2880/2880",
+  "find": "3520/3520",
+  "with": "3520/3520",
+  "splittext": "2240/2240",
+  "sep": "0/3840",
+  "parts": "1600/1600",
+  "expr": "0/960",
+  "numbers": "1600/1600",
+  "cron": "960/960",
+  "jsontext": "2880/2880",
+  "object": "2240/2240",
+  "path": "2240/2240",
+  "b": "1600/1600",
+  "sep2": "0/1280",
+  "k": "1280/1280",
+  "prefix": "2560/2560",
+  "find2": "640/640",
+  "with2": "640/640",
+  "rpadded": "640/640"
+ },
+ "registers_per_request": {
+  "0": 2880,
+  "1": 9600,
+  "2": 6050,
+  "3": 3638,
+  "4": 956,
+  "5": 1015,
+  "6": 347,
+  "7": 154
+ },
+ "requests_with_dollar": 0,
+ "requests_over_16": 0,
+ "spurious": {
+  "U/string": 560,
+  "U/path": 160,
+  "U/object": 160,
+  "O/string": 160,
+  "O/object": 160,
+  "K/string": 320,
+  "K/object": 80
+ },
+ "spurious_examples": {
+  "U/string": [
+   "topaz",
+   "tea",
+   "road"
+  ],
+  "U/path": [
+   "album.handle",
+   "author.login",
+   "pet.login"
+  ],
+  "U/object": [
+   "{\"color\":\"sand53\"}",
+   "{\"status\":\"sent52\"}",
+   "{\"status\":\"late32\"}"
+  ],
+  "O/string": [
+   "pack the blue suitcase",
+   "the elevator is broken",
+   "walk the dog twice"
+  ],
+  "O/object": [
+   "{\"status\":\"done4\"}",
+   "{\"tag\":\"navy63\"}",
+   "{\"priority\":\"plum42\"}"
+  ],
+  "K/string": [
+   "Good Evening Everyone",
+   "the cafe closes late",
+   "my hamster runs at night"
+  ],
+  "K/object": [
+   "{\"patient\":{\"alias\":\"mina41\"},\"weight\":61}",
+   "{\"car\":{\"title\":\"hugo56\"},\"score\":76}",
+   "{\"garden\":{\"nick\":\"elif65\"},\"weight\":85}"
+  ]
+ }
+}

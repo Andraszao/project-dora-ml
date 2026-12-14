@@ -20,6 +20,8 @@
     <None Include="../../workflows/**/*.json" Link="workflows/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/*.dwt" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../data/*.json" Link="data/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../data/pass2/*.json" Link="data/pass2/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../results/post-t2b/registers/*.json" Link="results/post-t2b/registers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../results/pass2/registers/*.json" Link="results/pass2/registers/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -153,6 +153,9 @@ public sealed record MatrixPlan(string Name, IReadOnlyList<Arm> Arms, IReadOnlyL
     /// <summary>The arms §9 may rank, adopt and export, in report order.</summary>
     public IReadOnlyList<Arm> Shipping => [.. Arms.Where(TrainingPlan.Ships)];
 
+    /// <summary>The data the matrix reads: T2b's (1), or Pass 2's (2) for Pass 2's matrix (PATHWAY §12, 2026-12-14).</summary>
+    public int DataPass => Name == Pass2.Name ? 2 : 1;
+
     /// <summary>A matrix by its name on the command line and in <c>selection.json</c>: t2b or pass2.</summary>
     public static MatrixPlan Named(string name) => name switch
     {

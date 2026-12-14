@@ -354,7 +354,8 @@ public class ThoughtReadoutTests(DatasetFixture f) : IClassFixture<DatasetFixtur
                     }
                 return new JsonObject { ["matrix"] = matrix, ["data_manifest"] = manifest, ["chosen"] = chosen };
             }
-            string manifest = DataManifest.ShortHash(f.CommittedManifest);
+            // A Pass 2 selection is probed on Pass 2's data, pinned by its own manifest.
+            string manifest = DataManifest.ShortHash(File.ReadAllText(Path.Combine(DatasetFixture.Directory, Pass2Manifest.Directory, DataManifest.FileName), Encoding.UTF8));
             string selection = Path.Combine(runs, MatrixCommands.SelectionFile);
             string[] probe = ["probe-a2", "--runs", runs, "--dir", DatasetFixture.Directory, "--limit", "2", "--threads", "2"];
 

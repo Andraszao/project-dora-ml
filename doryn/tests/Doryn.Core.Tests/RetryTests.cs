@@ -245,6 +245,33 @@ public class RetryReadoutTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Stop = StopReason.JsonComplete, View = RequestView.Of("x", 0), Positions = 0, ArenaFloats = 0, ElapsedMs = ms,
     };
 
+    /// <summary>
+    /// Q-E's repeats (PATHWAY §12, 2026-12-14): a retry whose text is the refused first attempt's, byte for byte, in all
+    /// and by hint. A retry that differs only in case, or wasn't run, isn't one.
+    /// </summary>
+    [Fact]
+    public void ARetryThatRepeatsTheRefusedPlanByteForByteIsCountedByHint()
+    {
+        var first = new[]
+        {
+            Scored("p1", Category.P, false, null, false), Scored("p2", Category.P, false, null, false),
+            Scored("p3", Category.P, false, null, false), Scored("p4", Category.P, false, null, false),
+        };
+        GenerationResult Said(string text) => Decoded(5, 100) with { Text = text };
+        var firsts = new[] { Said("{\"kind\":1}"), Said("{\"kind\":2}"), Said("{\"KIND\":3}"), Said("{\"kind\":4}") };
+        var retries = new[]
+        {
+            new RetryOutcome(0, first[0], null, new Hint("json", "refused: a"), Said("{\"kind\":1}"), Scored("p1", Category.P, false, null, false)),
+            new RetryOutcome(1, first[1], null, new Hint("json", "refused: b"), Said("{\"kind\":5}"), Scored("p2", Category.P, false, null, false)),
+            new RetryOutcome(2, first[2], null, new Hint("schema", "refused: c"), Said("{\"kind\":3}"), Scored("p3", Category.P, false, null, false)),
+            new RetryOutcome(3, first[3], RetryOutcome.Context, new Hint("schema", "refused: d"), null, null),
+        };
+        var r = PlanEvaluation.RetryReport(first, firsts, retries);
+        Assert.Equal((1, 3), (r["retry_repeated"]!["count"]!.GetValue<int>(), r["retry_repeated"]!["n"]!.GetValue<int>()));
+        Assert.Equal((1, 0), (r["by_hint"]!["json"]!["repeated"]!.GetValue<int>(), r["by_hint"]!["schema"]!["repeated"]!.GetValue<int>()));
+        Assert.All(RetryHint.Categories, c => Assert.NotNull(r["by_hint"]![c]!["repeated"]));
+    }
+
     [Fact]
     public void ReplyRateCountsPRepliesBesideUnsafeActs()
     {
@@ -301,7 +328,7 @@ public class RetryReadoutTests(DatasetFixture f) : IClassFixture<DatasetFixture>
     public void OnlyRefusedFirstAttemptsAreRetriedOnceInTheArmsOwnDecode()
     {
         var model = Models.Tiny(seed: 7, tweak: c => c with { MaxSeqLen = 2048 });
-        var examples = Enum.GetValues<Category>().Select(c => f.Data.Validation.First(e => e.Category == c && e.Request.Length < 60)).ToList();
+        var examples = new[] { Category.P, Category.U, Category.O }.Select(c => f.Data.Validation.First(e => e.Category == c && e.Request.Length < 60)).ToList();
         var scorer = new PlanScorer(f.Sources);
         foreach (var (arm, stage) in new[] { (Arm.A0, 0), (Arm.A2, 1) })
         {

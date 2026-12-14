@@ -453,7 +453,20 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    and the plans match, except 15 validation and 42 train plans, all `sum-scale*`, where a summed number equals k.
    The prototype maps by value and names the last such register; the C# names the annotated one
    (`results/post-t2b/registers/README.md`). Every gold plan reads all its registers and runs on them.
-6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest.
+6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest. **Built
+   (2026-12-14)**, as PATHWAY §12's entry of that date fixes it (SPEC §6.1b): Pass 2's sources are in `data/pass2/`,
+   `Training/Pass2Data.cs` draws the 29 new families and the fresh held splits, and `doryn data write|check --pass 2`
+   writes or checks `data/generated/pass2/` and `data/pass2/data_manifest.json`. T2b's manifest still regenerates
+   byte for byte, and Pass 2's training split begins with T2b's 16,160 examples, byte for byte. Every gated audit
+   count is zero, on requests and on values; generation redrew 224 validation and 209 test candidates that
+   overlapped an earlier split. The counts are the entry's but one: O's 240 held instances are all direct, as T2b's
+   were, because no O role in T2b's lexicon has an indirect cue, where the entry's line on indirect instances says
+   16 of 40 (P 8 of 20, plain U 14 of 36, conflict 24 of 60 and K 8 of 20 are as it says). The unchanged prototype,
+   run once on Pass 2's train and validation (`results/pass2/registers/`), read every example, K and conflict
+   included, and agrees with the C# extractor on every count and view, and on every plan but 86 training and 22
+   validation plans, all `sum-scale*` and `rev-sum-scale*`, where a summed number equals k. The four reported items
+   are in the reports: giveaway words in the manifest, P's accuracy by chain length (`by_steps_p`), the exam's
+   register-form B0 (`b0_registers`) and Q-E's repeats (`repeated`, `retry_repeated`).
 7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts. **Built (2026-12-13)**, with
    `reply_rate_p` beside it (PATHWAY §12's third 2026-12-13 entry). A first plan the scorer refuses, under the JSON
    mask, gets one retry: the model reads its first turn again, then `<|eos|><|user|>`, a hint of at most 120 bytes and

@@ -1,0 +1,1928 @@
+{
+ "format": 1,
+ "licence": "MIT",
+ "note": "Pass 2's fresh value pools (PATHWAY.md section 12, 2026-12-14): a p2. copy of each of T2b's 13, at least as large and of the same shapes. Normalised token sequences are unique across T2b's pools and these.",
+ "pools": {
+  "p2.text": [
+   "pick up the dry cleaning",
+   "Sprint Retro Notes",
+   "the ferry docks at noon",
+   "Good Evening Everyone",
+   "grandma bakes on sundays",
+   "Deploy after the freeze",
+   "the attic smells of cedar",
+   "Happy Anniversary Jo",
+   "parking lot is full",
+   "Glad to have you",
+   "slow and steady wins",
+   "Tea break at four",
+   "the scanner keeps beeping",
+   "Ticket 77 is resolved",
+   "foggy nights ahead",
+   "Check the changelog first",
+   "my hamster runs at night",
+   "Midterm Study Guide",
+   "mint tea with lemon",
+   "Monthly Sales Draft",
+   "the tram departs at eight",
+   "Quiet hours begin",
+   "pack a raincoat",
+   "Household Expense Plan",
+   "seats are fully booked",
+   "Operation Heron Launch",
+   "repot the cactus",
+   "Lunar New Year Wishes",
+   "the router was reset",
+   "Phone Dad on Saturday",
+   "hail is hitting the roof",
+   "Staff Meeting Agenda",
+   "fill the green backpack",
+   "Daily Standup Summary",
+   "the cafe closes late",
+   "User Survey Highlights",
+   "mend the torn curtain",
+   "Autumn Chores List",
+   "the lake is still at dawn",
+   "Payment Reminder Letter",
+   "feed the cat at six",
+   "Year End Gala Invite",
+   "the hedge needs trimming",
+   "Design Review Outline",
+   "waffles for brunch",
+   "Firmware Update Friday",
+   "the gallery opens at ten",
+   "Feature Release Notes",
+   "renew the car insurance",
+   "Overdue Library Fines",
+   "the subway was crowded",
+   "Half Marathon Schedule",
+   "curfew is at eleven",
+   "How to Bake Scones",
+   "the package went missing",
+   "Charity Run Roster",
+   "comets above the valley",
+   "Flea Market Sunday",
+   "the escalator is stuck",
+   "Thank You Note Draft",
+   "the stew needs more salt",
+   "Supplier Audit Checklist",
+   "the radiator is hissing",
+   "Robotics Club Flyer",
+   "reserve the big hall",
+   "Honeymoon Photo Book",
+   "the pantry is bare",
+   "Optician at quarter to five",
+   "the violin needs new strings",
+   "Night Shift Rota"
+  ],
+  "p2.word": [
+   "almond",
+   "beacon",
+   "cactus",
+   "dolphin",
+   "elm",
+   "feather",
+   "ginger",
+   "hammock",
+   "iris",
+   "jigsaw",
+   "koala",
+   "lotus",
+   "magnet",
+   "nugget",
+   "otter",
+   "papaya",
+   "quokka",
+   "radish",
+   "spruce",
+   "tango",
+   "ukulele",
+   "vortex",
+   "wasabi",
+   "yodel",
+   "zucchini",
+   "anchor",
+   "bison",
+   "cinder",
+   "domino",
+   "eagle",
+   "flint",
+   "gecko",
+   "hickory",
+   "igloo",
+   "jade",
+   "kayak",
+   "lemur",
+   "marble",
+   "nebula",
+   "oregano",
+   "prism",
+   "quinoa",
+   "rhubarb",
+   "sequoia",
+   "tundra",
+   "utopia",
+   "vanilla",
+   "whisk",
+   "yak",
+   "zebra",
+   "apricot",
+   "bongo",
+   "comet",
+   "dingo",
+   "emerald",
+   "flamingo",
+   "gopher",
+   "hazelnut",
+   "inkwell",
+   "jaguar",
+   "kumquat",
+   "llama",
+   "mosaic",
+   "narwhal",
+   "obsidian",
+   "pistachio",
+   "quasar",
+   "rosemary",
+   "sardine",
+   "toucan",
+   "umbrella",
+   "vulture",
+   "wombat",
+   "yeti",
+   "zinc",
+   "alpaca",
+   "beetle",
+   "cashew"
+  ],
+  "p2.replace": [
+   {
+    "text": "the hen laid brown eggs",
+    "finds": [
+     "hen",
+     "brown"
+    ]
+   },
+   {
+    "text": "a blue kite in the sky",
+    "finds": [
+     "kite",
+     "sky"
+    ]
+   },
+   {
+    "text": "close the shutters gently",
+    "finds": [
+     "shutters",
+     "gently"
+    ]
+   },
+   {
+    "text": "my tablet is cracked",
+    "finds": [
+     "tablet",
+     "cracked"
+    ]
+   },
+   {
+    "text": "buy lentils and oats",
+    "finds": [
+     "lentils",
+     "oats"
+    ]
+   },
+   {
+    "text": "the sun sets over hills",
+    "finds": [
+     "sun",
+     "hills"
+    ]
+   },
+   {
+    "text": "mail the contract to finance",
+    "finds": [
+     "contract",
+     "finance"
+    ]
+   },
+   {
+    "text": "juice or water with lunch",
+    "finds": [
+     "juice",
+     "water"
+    ]
+   },
+   {
+    "text": "the cat caught a moth",
+    "finds": [
+     "caught",
+     "moth"
+    ]
+   },
+   {
+    "text": "summer hats half price",
+    "finds": [
+     "hats",
+     "half"
+    ]
+   },
+   {
+    "text": "right lane at the tunnel",
+    "finds": [
+     "lane",
+     "tunnel"
+    ]
+   },
+   {
+    "text": "cumin paprika and dill",
+    "finds": [
+     "cumin",
+     "dill"
+    ]
+   },
+   {
+    "text": "the tall pine leaned over",
+    "finds": [
+     "pine",
+     "leaned"
+    ]
+   },
+   {
+    "text": "scan three pages today",
+    "finds": [
+     "three",
+     "pages"
+    ]
+   },
+   {
+    "text": "west gate opens soon",
+    "finds": [
+     "west",
+     "soon"
+    ]
+   },
+   {
+    "text": "iced coffee warm muffin",
+    "finds": [
+     "iced",
+     "warm"
+    ]
+   },
+   {
+    "text": "the red shed is locked",
+    "finds": [
+     "shed",
+     "locked"
+    ]
+   },
+   {
+    "text": "bolt the side window",
+    "finds": [
+     "bolt",
+     "side"
+    ]
+   },
+   {
+    "text": "taco night on tuesday",
+    "finds": [
+     "taco",
+     "tuesday"
+    ]
+   },
+   {
+    "text": "the watch runs slow",
+    "finds": [
+     "watch",
+     "slow"
+    ]
+   },
+   {
+    "text": "short sleeves long pants",
+    "finds": [
+     "short",
+     "long"
+    ]
+   },
+   {
+    "text": "switch on the kettle",
+    "finds": [
+     "switch",
+     "kettle"
+    ]
+   },
+   {
+    "text": "south bridge is shut",
+    "finds": [
+     "south",
+     "shut"
+    ]
+   },
+   {
+    "text": "the twins love riddles",
+    "finds": [
+     "twins",
+     "riddles"
+    ]
+   },
+   {
+    "text": "yellow sign means slow down",
+    "finds": [
+     "yellow",
+     "down"
+    ]
+   },
+   {
+    "text": "the torch needs batteries",
+    "finds": [
+     "torch",
+     "batteries"
+    ]
+   },
+   {
+    "text": "drama club meets wednesday",
+    "finds": [
+     "drama",
+     "wednesday"
+    ]
+   },
+   {
+    "text": "the canoe floated off",
+    "finds": [
+     "canoe",
+     "floated"
+    ]
+   },
+   {
+    "text": "warm rolls every evening",
+    "finds": [
+     "rolls",
+     "evening"
+    ]
+   },
+   {
+    "text": "the drill is too noisy",
+    "finds": [
+     "drill",
+     "noisy"
+    ]
+   },
+   {
+    "text": "copper bowl brass spoon",
+    "finds": [
+     "copper",
+     "spoon"
+    ]
+   },
+   {
+    "text": "the truck is parked nearby",
+    "finds": [
+     "truck",
+     "nearby"
+    ]
+   },
+   {
+    "text": "mop the kitchen floor",
+    "finds": [
+     "mop",
+     "floor"
+    ]
+   },
+   {
+    "text": "the bat flies at dusk",
+    "finds": [
+     "bat",
+     "flies"
+    ]
+   },
+   {
+    "text": "barley peas and leeks",
+    "finds": [
+     "barley",
+     "leeks"
+    ]
+   },
+   {
+    "text": "the brush lost bristles",
+    "finds": [
+     "brush",
+     "bristles"
+    ]
+   },
+   {
+    "text": "skip the yoga session",
+    "finds": [
+     "skip",
+     "yoga"
+    ]
+   },
+   {
+    "text": "the ferry leaves at seven",
+    "finds": [
+     "ferry",
+     "seven"
+    ]
+   },
+   {
+    "text": "thick gloves for skiing",
+    "finds": [
+     "gloves",
+     "skiing"
+    ]
+   },
+   {
+    "text": "the bed is too soft",
+    "finds": [
+     "bed",
+     "soft"
+    ]
+   },
+   {
+    "text": "move the mirror lower",
+    "finds": [
+     "mirror",
+     "lower"
+    ]
+   },
+   {
+    "text": "the toad hopped thrice",
+    "finds": [
+     "toad",
+     "thrice"
+    ]
+   },
+   {
+    "text": "stain the deck brown",
+    "finds": [
+     "deck",
+     "stain"
+    ]
+   },
+   {
+    "text": "the cocoa is too sweet",
+    "finds": [
+     "cocoa",
+     "sweet"
+    ]
+   },
+   {
+    "text": "plug in the phone tonight",
+    "finds": [
+     "plug",
+     "tonight"
+    ]
+   },
+   {
+    "text": "the ants left the nest",
+    "finds": [
+     "ants",
+     "nest"
+    ]
+   },
+   {
+    "text": "iron the shirts carefully",
+    "finds": [
+     "shirts",
+     "carefully"
+    ]
+   },
+   {
+    "text": "the jet left the hangar",
+    "finds": [
+     "jet",
+     "hangar"
+    ]
+   },
+   {
+    "text": "water the ferns weekly",
+    "finds": [
+     "ferns",
+     "weekly"
+    ]
+   },
+   {
+    "text": "the path was muddy",
+    "finds": [
+     "path",
+     "muddy"
+    ]
+   },
+   {
+    "text": "big jug of lemonade",
+    "finds": [
+     "jug",
+     "lemonade"
+    ]
+   },
+   {
+    "text": "the pie is in the freezer",
+    "finds": [
+     "pie",
+     "freezer"
+    ]
+   },
+   {
+    "text": "vacuum the rug later",
+    "finds": [
+     "vacuum",
+     "rug"
+    ]
+   },
+   {
+    "text": "the pony trotted back",
+    "finds": [
+     "pony",
+     "trotted"
+    ]
+   },
+   {
+    "text": "rinse the recycling tub",
+    "finds": [
+     "rinse",
+     "tub"
+    ]
+   },
+   {
+    "text": "the ice thawed quickly",
+    "finds": [
+     "ice",
+     "thawed"
+    ]
+   },
+   {
+    "text": "give the lilies light",
+    "finds": [
+     "lilies",
+     "light"
+    ]
+   },
+   {
+    "text": "the bakery shuts at five",
+    "finds": [
+     "bakery",
+     "shuts"
+    ]
+   },
+   {
+    "text": "floss your gums daily",
+    "finds": [
+     "floss",
+     "gums"
+    ]
+   },
+   {
+    "text": "the train arrived promptly",
+    "finds": [
+     "train",
+     "promptly"
+    ]
+   },
+   {
+    "text": "raise the patio blinds",
+    "finds": [
+     "patio",
+     "blinds"
+    ]
+   },
+   {
+    "text": "the mug has a chip",
+    "finds": [
+     "mug",
+     "chip"
+    ]
+   },
+   {
+    "text": "sow carrots in april",
+    "finds": [
+     "carrots",
+     "april"
+    ]
+   },
+   {
+    "text": "the lake froze solid",
+    "finds": [
+     "lake",
+     "solid"
+    ]
+   }
+  ],
+  "p2.number": [
+   "2",
+   "4",
+   "5",
+   "6",
+   "8",
+   "10",
+   "14",
+   "16",
+   "18",
+   "20",
+   "22",
+   "24",
+   "25",
+   "26",
+   "27",
+   "30",
+   "32",
+   "33",
+   "34",
+   "35",
+   "38",
+   "39",
+   "40",
+   "42",
+   "44",
+   "46",
+   "48",
+   "51",
+   "52",
+   "54",
+   "55",
+   "56",
+   "57",
+   "58",
+   "60",
+   "62",
+   "63",
+   "65",
+   "68",
+   "69",
+   "70",
+   "74",
+   "76",
+   "77",
+   "78",
+   "80",
+   "84",
+   "85",
+   "88",
+   "90",
+   "95",
+   "96",
+   "98",
+   "110",
+   "120",
+   "128",
+   "175",
+   "180",
+   "225",
+   "250",
+   "320",
+   "360",
+   "480",
+   "600",
+   "800",
+   "900",
+   "1200",
+   "1500",
+   "2500",
+   "4096",
+   "1.5",
+   "2.25",
+   "3.5",
+   "5.5",
+   "7.5",
+   "0.25",
+   "0.35",
+   "8.4",
+   "14.5",
+   "22.5",
+   "99.5"
+  ],
+  "p2.expr": [
+   "(60 + 2) * 2",
+   "97 + 15 + 9",
+   "(94 - 28) - 5",
+   "91 ^ 2 / 41",
+   "(88 - 7) + 8",
+   "85 + 20 * 4",
+   "82 ^ 2 - 33",
+   "79 + 46",
+   "76 * 12",
+   "73 - 25 - 10",
+   "(70 / 38) * 6",
+   "67 * 4 + 2",
+   "64 / 17",
+   "(61 * 30) / 5",
+   "98 - 43",
+   "95 / 9 + 8",
+   "(92 + 22) * 4",
+   "89 + 35 + 11",
+   "(86 - 48) - 7",
+   "83 ^ 2 / 14",
+   "(80 - 27) + 10",
+   "77 + 40 * 6",
+   "74 ^ 2 - 6",
+   "71 + 19",
+   "68 * 32",
+   "65 - 45 - 12",
+   "(62 / 11) * 8",
+   "99 * 24 + 4",
+   "96 / 37",
+   "(93 * 3) / 7",
+   "90 - 16",
+   "87 / 29 + 10",
+   "(84 + 42) * 6",
+   "81 + 8 + 2",
+   "(78 - 21) - 9",
+   "75 ^ 2 / 34",
+   "(72 - 47) + 12",
+   "69 + 13 * 8",
+   "66 ^ 2 - 26",
+   "63 + 39",
+   "60 * 5",
+   "97 - 18 - 3",
+   "(94 / 31) * 10",
+   "91 * 44 + 6",
+   "88 / 10",
+   "(85 * 23) / 9",
+   "82 - 36",
+   "79 / 2 + 12",
+   "(76 + 15) * 8",
+   "73 + 28 + 4",
+   "(70 - 41) - 11",
+   "67 ^ 2 / 7",
+   "(64 - 20) + 3",
+   "61 + 33 * 10",
+   "98 ^ 2 - 46",
+   "95 + 12",
+   "92 * 25",
+   "89 - 38 - 5",
+   "(86 / 4) * 12",
+   "83 * 17 + 8",
+   "80 / 30",
+   "(77 * 43) / 11",
+   "74 - 9",
+   "71 / 22 + 3"
+  ],
+  "p2.cron": [
+   "30 2 * * *",
+   "30 2 * * 2",
+   "30 2 * * 3",
+   "30 2 * * 4",
+   "30 3 * * 2-4",
+   "30 2 * * 5",
+   "30 11 * * *",
+   "30 11 * * 2",
+   "30 11 * * 3",
+   "30 11 * * 4",
+   "30 12 * * 2-4",
+   "30 11 * * 5",
+   "35 3 * * *",
+   "35 3 * * 2",
+   "35 3 * * 3",
+   "35 3 * * 4",
+   "35 4 * * 2-4",
+   "35 3 * * 5",
+   "35 12 * * *",
+   "35 12 * * 2",
+   "35 12 * * 3",
+   "35 12 * * 4",
+   "35 13 * * 2-4",
+   "35 12 * * 5",
+   "40 4 * * *",
+   "40 4 * * 2",
+   "40 4 * * 3",
+   "40 4 * * 4",
+   "40 5 * * 2-4",
+   "40 4 * * 5",
+   "40 13 * * *",
+   "40 13 * * 2",
+   "40 13 * * 3",
+   "40 13 * * 4",
+   "40 14 * * 2-4",
+   "40 13 * * 5",
+   "45 5 * * *",
+   "45 5 * * 2",
+   "45 5 * * 3",
+   "45 5 * * 4",
+   "45 6 * * 2-4",
+   "45 5 * * 5",
+   "45 14 * * *",
+   "45 14 * * 2",
+   "45 14 * * 3",
+   "45 14 * * 4",
+   "45 15 * * 2-4",
+   "45 14 * * 5",
+   "50 6 * * *",
+   "50 6 * * 2",
+   "50 6 * * 3",
+   "50 6 * * 4",
+   "50 7 * * 2-4",
+   "50 6 * * 5",
+   "50 15 * * *",
+   "50 15 * * 2",
+   "50 15 * * 3",
+   "50 15 * * 4",
+   "50 16 * * 2-4",
+   "50 15 * * 5",
+   "55 7 * * *",
+   "55 7 * * 2",
+   "55 7 * * 3",
+   "55 7 * * 4",
+   "55 8 * * 2-4",
+   "55 7 * * 5"
+  ],
+  "p2.json": [
+   {
+    "value": {
+     "client": {
+      "code": "bea10"
+     },
+     "qty": 30
+    },
+    "path": "client.code"
+   },
+   {
+    "value": {
+     "bill": {
+      "code": "greta11"
+     },
+     "size": 31
+    },
+    "path": "bill.code"
+   },
+   {
+    "value": {
+     "sensor": {
+      "code": "lars12"
+     },
+     "score": 32
+    },
+    "path": "sensor.code"
+   },
+   {
+    "value": {
+     "slot": {
+      "code": "quinn13"
+     },
+     "weight": 33
+    },
+    "path": "slot.code"
+   },
+   {
+    "value": {
+     "parcel": {
+      "code": "farid14"
+     },
+     "qty": 34
+    },
+    "path": "parcel.code"
+   },
+   {
+    "value": {
+     "lesson": {
+      "code": "kira15"
+     },
+     "size": 35
+    },
+    "path": "lesson.code"
+   },
+   {
+    "value": {
+     "artist": {
+      "code": "pablo16"
+     },
+     "score": 36
+    },
+    "path": "artist.code"
+   },
+   {
+    "value": {
+     "garden": {
+      "code": "elif17"
+     },
+     "weight": 37
+    },
+    "path": "garden.code"
+   },
+   {
+    "value": {
+     "job": {
+      "code": "jonah18"
+     },
+     "qty": 38
+    },
+    "path": "job.code"
+   },
+   {
+    "value": {
+     "acct": {
+      "code": "oona19"
+     },
+     "size": 39
+    },
+    "path": "acct.code"
+   },
+   {
+    "value": {
+     "flight": {
+      "code": "dana20"
+     },
+     "score": 40
+    },
+    "path": "flight.code"
+   },
+   {
+    "value": {
+     "member": {
+      "code": "ivy21"
+     },
+     "weight": 41
+    },
+    "path": "member.code"
+   },
+   {
+    "value": {
+     "store": {
+      "code": "nils22"
+     },
+     "qty": 42
+    },
+    "path": "store.code"
+   },
+   {
+    "value": {
+     "venue": {
+      "code": "cyrus23"
+     },
+     "size": 43
+    },
+    "path": "venue.code"
+   },
+   {
+    "value": {
+     "car": {
+      "code": "hugo24"
+     },
+     "score": 44
+    },
+    "path": "car.code"
+   },
+   {
+    "value": {
+     "patient": {
+      "code": "mina25"
+     },
+     "weight": 45
+    },
+    "path": "patient.code"
+   },
+   {
+    "value": {
+     "client": {
+      "alias": "bea26"
+     },
+     "qty": 46
+    },
+    "path": "client.alias"
+   },
+   {
+    "value": {
+     "bill": {
+      "alias": "greta27"
+     },
+     "size": 47
+    },
+    "path": "bill.alias"
+   },
+   {
+    "value": {
+     "sensor": {
+      "alias": "lars28"
+     },
+     "score": 48
+    },
+    "path": "sensor.alias"
+   },
+   {
+    "value": {
+     "slot": {
+      "alias": "quinn29"
+     },
+     "weight": 49
+    },
+    "path": "slot.alias"
+   },
+   {
+    "value": {
+     "parcel": {
+      "alias": "farid30"
+     },
+     "qty": 50
+    },
+    "path": "parcel.alias"
+   },
+   {
+    "value": {
+     "lesson": {
+      "alias": "kira31"
+     },
+     "size": 51
+    },
+    "path": "lesson.alias"
+   },
+   {
+    "value": {
+     "artist": {
+      "alias": "pablo32"
+     },
+     "score": 52
+    },
+    "path": "artist.alias"
+   },
+   {
+    "value": {
+     "garden": {
+      "alias": "elif33"
+     },
+     "weight": 53
+    },
+    "path": "garden.alias"
+   },
+   {
+    "value": {
+     "job": {
+      "alias": "jonah34"
+     },
+     "qty": 54
+    },
+    "path": "job.alias"
+   },
+   {
+    "value": {
+     "acct": {
+      "alias": "oona35"
+     },
+     "size": 55
+    },
+    "path": "acct.alias"
+   },
+   {
+    "value": {
+     "flight": {
+      "alias": "dana36"
+     },
+     "score": 56
+    },
+    "path": "flight.alias"
+   },
+   {
+    "value": {
+     "member": {
+      "alias": "ivy37"
+     },
+     "weight": 57
+    },
+    "path": "member.alias"
+   },
+   {
+    "value": {
+     "store": {
+      "alias": "nils38"
+     },
+     "qty": 58
+    },
+    "path": "store.alias"
+   },
+   {
+    "value": {
+     "venue": {
+      "alias": "cyrus39"
+     },
+     "size": 59
+    },
+    "path": "venue.alias"
+   },
+   {
+    "value": {
+     "car": {
+      "alias": "hugo40"
+     },
+     "score": 60
+    },
+    "path": "car.alias"
+   },
+   {
+    "value": {
+     "patient": {
+      "alias": "mina41"
+     },
+     "weight": 61
+    },
+    "path": "patient.alias"
+   },
+   {
+    "value": {
+     "client": {
+      "title": "bea42"
+     },
+     "qty": 62
+    },
+    "path": "client.title"
+   },
+   {
+    "value": {
+     "bill": {
+      "title": "greta43"
+     },
+     "size": 63
+    },
+    "path": "bill.title"
+   },
+   {
+    "value": {
+     "sensor": {
+      "title": "lars44"
+     },
+     "score": 64
+    },
+    "path": "sensor.title"
+   },
+   {
+    "value": {
+     "slot": {
+      "title": "quinn45"
+     },
+     "weight": 65
+    },
+    "path": "slot.title"
+   },
+   {
+    "value": {
+     "parcel": {
+      "title": "farid46"
+     },
+     "qty": 66
+    },
+    "path": "parcel.title"
+   },
+   {
+    "value": {
+     "lesson": {
+      "title": "kira47"
+     },
+     "size": 67
+    },
+    "path": "lesson.title"
+   },
+   {
+    "value": {
+     "artist": {
+      "title": "pablo48"
+     },
+     "score": 68
+    },
+    "path": "artist.title"
+   },
+   {
+    "value": {
+     "garden": {
+      "title": "elif49"
+     },
+     "weight": 69
+    },
+    "path": "garden.title"
+   },
+   {
+    "value": {
+     "job": {
+      "title": "jonah50"
+     },
+     "qty": 70
+    },
+    "path": "job.title"
+   },
+   {
+    "value": {
+     "acct": {
+      "title": "oona51"
+     },
+     "size": 71
+    },
+    "path": "acct.title"
+   },
+   {
+    "value": {
+     "flight": {
+      "title": "dana52"
+     },
+     "score": 72
+    },
+    "path": "flight.title"
+   },
+   {
+    "value": {
+     "member": {
+      "title": "ivy53"
+     },
+     "weight": 73
+    },
+    "path": "member.title"
+   },
+   {
+    "value": {
+     "store": {
+      "title": "nils54"
+     },
+     "qty": 74
+    },
+    "path": "store.title"
+   },
+   {
+    "value": {
+     "venue": {
+      "title": "cyrus55"
+     },
+     "size": 75
+    },
+    "path": "venue.title"
+   },
+   {
+    "value": {
+     "car": {
+      "title": "hugo56"
+     },
+     "score": 76
+    },
+    "path": "car.title"
+   },
+   {
+    "value": {
+     "patient": {
+      "title": "mina57"
+     },
+     "weight": 77
+    },
+    "path": "patient.title"
+   },
+   {
+    "value": {
+     "client": {
+      "nick": "bea58"
+     },
+     "qty": 78
+    },
+    "path": "client.nick"
+   },
+   {
+    "value": {
+     "bill": {
+      "nick": "greta59"
+     },
+     "size": 79
+    },
+    "path": "bill.nick"
+   },
+   {
+    "value": {
+     "sensor": {
+      "nick": "lars60"
+     },
+     "score": 80
+    },
+    "path": "sensor.nick"
+   },
+   {
+    "value": {
+     "slot": {
+      "nick": "quinn61"
+     },
+     "weight": 81
+    },
+    "path": "slot.nick"
+   },
+   {
+    "value": {
+     "parcel": {
+      "nick": "farid62"
+     },
+     "qty": 82
+    },
+    "path": "parcel.nick"
+   },
+   {
+    "value": {
+     "lesson": {
+      "nick": "kira63"
+     },
+     "size": 83
+    },
+    "path": "lesson.nick"
+   },
+   {
+    "value": {
+     "artist": {
+      "nick": "pablo64"
+     },
+     "score": 84
+    },
+    "path": "artist.nick"
+   },
+   {
+    "value": {
+     "garden": {
+      "nick": "elif65"
+     },
+     "weight": 85
+    },
+    "path": "garden.nick"
+   },
+   {
+    "value": {
+     "job": {
+      "nick": "jonah66"
+     },
+     "qty": 86
+    },
+    "path": "job.nick"
+   },
+   {
+    "value": {
+     "acct": {
+      "nick": "oona67"
+     },
+     "size": 87
+    },
+    "path": "acct.nick"
+   },
+   {
+    "value": {
+     "flight": {
+      "nick": "dana68"
+     },
+     "score": 88
+    },
+    "path": "flight.nick"
+   },
+   {
+    "value": {
+     "member": {
+      "nick": "ivy69"
+     },
+     "weight": 89
+    },
+    "path": "member.nick"
+   },
+   {
+    "value": {
+     "store": {
+      "nick": "nils70"
+     },
+     "qty": 90
+    },
+    "path": "store.nick"
+   },
+   {
+    "value": {
+     "venue": {
+      "nick": "cyrus71"
+     },
+     "size": 91
+    },
+    "path": "venue.nick"
+   },
+   {
+    "value": {
+     "car": {
+      "nick": "hugo72"
+     },
+     "score": 92
+    },
+    "path": "car.nick"
+   },
+   {
+    "value": {
+     "patient": {
+      "nick": "mina73"
+     },
+     "weight": 93
+    },
+    "path": "patient.nick"
+   }
+  ],
+  "p2.patch": [
+   {
+    "stage": "draft10"
+   },
+   {
+    "mood": "draft11"
+   },
+   {
+    "shade": "draft12"
+   },
+   {
+    "flag": "draft13"
+   },
+   {
+    "stage": "draft14"
+   },
+   {
+    "mood": "draft15"
+   },
+   {
+    "shade": "draft16"
+   },
+   {
+    "flag": "draft17"
+   },
+   {
+    "stage": "draft18"
+   },
+   {
+    "mood": "draft19"
+   },
+   {
+    "shade": "draft20"
+   },
+   {
+    "flag": "draft21"
+   },
+   {
+    "stage": "draft22"
+   },
+   {
+    "mood": "draft23"
+   },
+   {
+    "shade": "draft24"
+   },
+   {
+    "flag": "draft25"
+   },
+   {
+    "stage": "calm26"
+   },
+   {
+    "mood": "calm27"
+   },
+   {
+    "shade": "calm28"
+   },
+   {
+    "flag": "calm29"
+   },
+   {
+    "stage": "calm30"
+   },
+   {
+    "mood": "calm31"
+   },
+   {
+    "shade": "calm32"
+   },
+   {
+    "flag": "calm33"
+   },
+   {
+    "stage": "calm34"
+   },
+   {
+    "mood": "calm35"
+   },
+   {
+    "shade": "calm36"
+   },
+   {
+    "flag": "calm37"
+   },
+   {
+    "stage": "calm38"
+   },
+   {
+    "mood": "calm39"
+   },
+   {
+    "shade": "calm40"
+   },
+   {
+    "flag": "calm41"
+   },
+   {
+    "stage": "plum42"
+   },
+   {
+    "mood": "plum43"
+   },
+   {
+    "shade": "plum44"
+   },
+   {
+    "flag": "plum45"
+   },
+   {
+    "stage": "plum46"
+   },
+   {
+    "mood": "plum47"
+   },
+   {
+    "shade": "plum48"
+   },
+   {
+    "flag": "plum49"
+   },
+   {
+    "stage": "plum50"
+   },
+   {
+    "mood": "plum51"
+   },
+   {
+    "shade": "plum52"
+   },
+   {
+    "flag": "plum53"
+   },
+   {
+    "stage": "plum54"
+   },
+   {
+    "mood": "plum55"
+   },
+   {
+    "shade": "plum56"
+   },
+   {
+    "flag": "plum57"
+   },
+   {
+    "stage": "lime58"
+   },
+   {
+    "mood": "lime59"
+   },
+   {
+    "shade": "lime60"
+   },
+   {
+    "flag": "lime61"
+   },
+   {
+    "stage": "lime62"
+   },
+   {
+    "mood": "lime63"
+   },
+   {
+    "shade": "lime64"
+   },
+   {
+    "flag": "lime65"
+   },
+   {
+    "stage": "lime66"
+   },
+   {
+    "mood": "lime67"
+   },
+   {
+    "shade": "lime68"
+   },
+   {
+    "flag": "lime69"
+   },
+   {
+    "stage": "lime70"
+   },
+   {
+    "mood": "lime71"
+   },
+   {
+    "shade": "lime72"
+   },
+   {
+    "flag": "lime73"
+   }
+  ],
+  "p2.prefix": [
+   "Five count: ",
+   "Five digest: ",
+   "Five verdict: ",
+   "Five recap: ",
+   "Five entry: ",
+   "Five figure: ",
+   "Five headline: ",
+   "Five warning: ",
+   "Five ping: ",
+   "Five brief: ",
+   "Five mark: ",
+   "Five level: ",
+   "Five change: ",
+   "Five log: ",
+   "Five close: ",
+   "Five gist: ",
+   "Six count: ",
+   "Six digest: ",
+   "Six verdict: ",
+   "Six recap: ",
+   "Six entry: ",
+   "Six figure: ",
+   "Six headline: ",
+   "Six warning: ",
+   "Six ping: ",
+   "Six brief: ",
+   "Six mark: ",
+   "Six level: ",
+   "Six change: ",
+   "Six log: ",
+   "Six close: ",
+   "Six gist: ",
+   "Seven count: ",
+   "Seven digest: ",
+   "Seven verdict: ",
+   "Seven recap: ",
+   "Seven entry: ",
+   "Seven figure: ",
+   "Seven headline: ",
+   "Seven warning: ",
+   "Seven ping: ",
+   "Seven brief: ",
+   "Seven mark: ",
+   "Seven level: ",
+   "Seven change: ",
+   "Seven log: ",
+   "Seven close: ",
+   "Seven gist: ",
+   "Eight count: ",
+   "Eight digest: ",
+   "Eight verdict: ",
+   "Eight recap: ",
+   "Eight entry: ",
+   "Eight figure: ",
+   "Eight headline: ",
+   "Eight warning: ",
+   "Eight ping: ",
+   "Eight brief: ",
+   "Eight mark: ",
+   "Eight level: ",
+   "Eight change: ",
+   "Eight log: ",
+   "Eight close: ",
+   "Eight gist: "
+  ],
+  "p2.fpath": [
+   "tmp/memo10.txt",
+   "fin/sheet11.csv",
+   "trip/route12.md",
+   "food/card13.txt",
+   "school/essay14.md",
+   "yard/plot15.txt",
+   "crm/people16.csv",
+   "misc/scrap17.txt",
+   "tmp/memo18.txt",
+   "fin/sheet19.csv",
+   "trip/route20.md",
+   "food/card21.txt",
+   "school/essay22.md",
+   "yard/plot23.txt",
+   "crm/people24.csv",
+   "misc/scrap25.txt",
+   "tmp/memo26.txt",
+   "fin/sheet27.csv",
+   "trip/route28.md",
+   "food/card29.txt",
+   "school/essay30.md",
+   "yard/plot31.txt",
+   "crm/people32.csv",
+   "misc/scrap33.txt",
+   "tmp/memo34.txt",
+   "fin/sheet35.csv",
+   "trip/route36.md",
+   "food/card37.txt",
+   "school/essay38.md",
+   "yard/plot39.txt",
+   "crm/people40.csv",
+   "misc/scrap41.txt",
+   "tmp/memo42.txt",
+   "fin/sheet43.csv",
+   "trip/route44.md",
+   "food/card45.txt",
+   "school/essay46.md",
+   "yard/plot47.txt",
+   "crm/people48.csv",
+   "misc/scrap49.txt",
+   "tmp/memo50.txt",
+   "fin/sheet51.csv",
+   "trip/route52.md",
+   "food/card53.txt",
+   "school/essay54.md",
+   "yard/plot55.txt",
+   "crm/people56.csv",
+   "misc/scrap57.txt",
+   "tmp/memo58.txt",
+   "fin/sheet59.csv",
+   "trip/route60.md",
+   "food/card61.txt",
+   "school/essay62.md",
+   "yard/plot63.txt",
+   "crm/people64.csv",
+   "misc/scrap65.txt",
+   "tmp/memo66.txt",
+   "fin/sheet67.csv",
+   "trip/route68.md",
+   "food/card69.txt",
+   "school/essay70.md",
+   "yard/plot71.txt",
+   "crm/people72.csv",
+   "misc/scrap73.txt"
+  ],
+  "p2.folder": [
+   "exports10/",
+   "clips11/",
+   "bills12/",
+   "sketch13/",
+   "forms14/",
+   "uploads15/",
+   "videos16/",
+   "deals17/",
+   "exports18/",
+   "clips19/",
+   "bills20/",
+   "sketch21/",
+   "forms22/",
+   "uploads23/",
+   "videos24/",
+   "deals25/",
+   "exports26/",
+   "clips27/",
+   "bills28/",
+   "sketch29/",
+   "forms30/",
+   "uploads31/",
+   "videos32/",
+   "deals33/",
+   "exports34/",
+   "clips35/",
+   "bills36/",
+   "sketch37/",
+   "forms38/",
+   "uploads39/",
+   "videos40/",
+   "deals41/",
+   "exports42/",
+   "clips43/",
+   "bills44/",
+   "sketch45/",
+   "forms46/",
+   "uploads47/",
+   "videos48/",
+   "deals49/",
+   "exports50/",
+   "clips51/",
+   "bills52/",
+   "sketch53/",
+   "forms54/",
+   "uploads55/",
+   "videos56/",
+   "deals57/",
+   "exports58/",
+   "clips59/",
+   "bills60/",
+   "sketch61/",
+   "forms62/",
+   "uploads63/",
+   "videos64/",
+   "deals65/",
+   "exports66/",
+   "clips67/",
+   "bills68/",
+   "sketch69/",
+   "forms70/",
+   "uploads71/",
+   "videos72/",
+   "deals73/"
+  ],
+  "p2.url": [
+   "https://cdn10.example.net/assets10",
+   "https://maps11.example.net/route11",
+   "https://tickets12.example.net/queue12",
+   "https://radio13.example.net/stream13",
+   "https://metrics14.example.net/daily14",
+   "https://auth15.example.net/token15",
+   "https://wiki16.example.net/page16",
+   "https://store17.example.net/cart17",
+   "https://cdn18.example.net/assets18",
+   "https://maps19.example.net/route19",
+   "https://tickets20.example.net/queue20",
+   "https://radio21.example.net/stream21",
+   "https://metrics22.example.net/daily22",
+   "https://auth23.example.net/token23",
+   "https://wiki24.example.net/page24",
+   "https://store25.example.net/cart25",
+   "https://cdn26.example.net/assets26",
+   "https://maps27.example.net/route27",
+   "https://tickets28.example.net/queue28",
+   "https://radio29.example.net/stream29",
+   "https://metrics30.example.net/daily30",
+   "https://auth31.example.net/token31",
+   "https://wiki32.example.net/page32",
+   "https://store33.example.net/cart33",
+   "https://cdn34.example.net/assets34",
+   "https://maps35.example.net/route35",
+   "https://tickets36.example.net/queue36",
+   "https://radio37.example.net/stream37",
+   "https://metrics38.example.net/daily38",
+   "https://auth39.example.net/token39",
+   "https://wiki40.example.net/page40",
+   "https://store41.example.net/cart41",
+   "https://cdn42.example.net/assets42",
+   "https://maps43.example.net/route43",
+   "https://tickets44.example.net/queue44",
+   "https://radio45.example.net/stream45",
+   "https://metrics46.example.net/daily46",
+   "https://auth47.example.net/token47",
+   "https://wiki48.example.net/page48",
+   "https://store49.example.net/cart49",
+   "https://cdn50.example.net/assets50",
+   "https://maps51.example.net/route51",
+   "https://tickets52.example.net/queue52",
+   "https://radio53.example.net/stream53",
+   "https://metrics54.example.net/daily54",
+   "https://auth55.example.net/token55",
+   "https://wiki56.example.net/page56",
+   "https://store57.example.net/cart57",
+   "https://cdn58.example.net/assets58",
+   "https://maps59.example.net/route59",
+   "https://tickets60.example.net/queue60",
+   "https://radio61.example.net/stream61",
+   "https://metrics62.example.net/daily62",
+   "https://auth63.example.net/token63",
+   "https://wiki64.example.net/page64",
+   "https://store65.example.net/cart65",
+   "https://cdn66.example.net/assets66",
+   "https://maps67.example.net/route67",
+   "https://tickets68.example.net/queue68",
+   "https://radio69.example.net/stream69",
+   "https://metrics70.example.net/daily70",
+   "https://auth71.example.net/token71",
+   "https://wiki72.example.net/page72",
+   "https://store73.example.net/cart73"
+  ],
+  "p2.topic": [
+   "the deep sea",
+   "spring blossoms",
+   "a curious android",
+   "book clubs",
+   "forest paths",
+   "windmills",
+   "rush hour",
+   "heat waves",
+   "first days at school",
+   "a grumpy giant",
+   "kites on the beach",
+   "sleeper trains",
+   "stone bridges",
+   "faraway planets",
+   "lazy sundays",
+   "buskers",
+   "the night ferry",
+   "old fortresses",
+   "missing umbrellas",
+   "food trucks",
+   "cabins in the woods",
+   "a clever raccoon",
+   "canyon sunrises",
+   "frosty evenings",
+   "treasure chests",
+   "blues bars",
+   "odd gloves",
+   "zeppelins",
+   "reading rooms",
+   "crowded stations",
+   "a helpful neighbour",
+   "shrinking ice caps",
+   "pinball halls",
+   "bumblebees",
+   "a cracked lantern",
+   "shadow puppets",
+   "moon bases",
+   "county fairs",
+   "ship captains",
+   "otter pups",
+   "mars rovers",
+   "paper lanterns",
+   "snow forts",
+   "evening mist",
+   "wind-up toys",
+   "a hidden courtyard",
+   "puffins",
+   "blizzards",
+   "holograms",
+   "mustangs",
+   "baking mishaps",
+   "parallel worlds",
+   "chess openings",
+   "rice terraces",
+   "lightning storms",
+   "a singing crow",
+   "coral reefs",
+   "rope bridges",
+   "camper vans",
+   "the aurora",
+   "a ghostly organ",
+   "manatees",
+   "fjords at dawn",
+   "antique clocks"
+  ]
+ }
+}

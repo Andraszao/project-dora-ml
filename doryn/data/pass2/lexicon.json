@@ -1,0 +1,54 @@
+{
+ "format": 1,
+ "licence": "MIT",
+ "note": "Pass 2's cue-word sets (PATHWAY.md section 12, 2026-12-14): a closed list of single normalised tokens per role, read by the scorer for conflict and K replies, and the name a K reply gives each part. Roles and cues are T2b's lexicon, unchanged.",
+ "cue_words": {
+  "text.upper": [
+   "upper",
+   "uppercase",
+   "caps",
+   "capitals",
+   "capital"
+  ],
+  "text.lower": [
+   "lower",
+   "lowercase",
+   "small",
+   "quiet"
+  ],
+  "text.length": [
+   "length",
+   "long",
+   "characters",
+   "size"
+  ],
+  "text.word_count": [
+   "words",
+   "wordcount",
+   "word",
+   "wordy"
+  ],
+  "math.eval": [
+   "evaluate",
+   "calculate",
+   "compute",
+   "expression",
+   "math",
+   "arithmetic"
+  ],
+  "json.parse": [
+   "parse",
+   "parsing",
+   "json",
+   "decode"
+  ]
+ },
+ "names": {
+  "text.upper": "upper case",
+  "text.lower": "lower case",
+  "text.length": "the length",
+  "text.word_count": "the word count",
+  "math.eval": "evaluating the expression",
+  "json.parse": "parsing the JSON"
+ }
+}

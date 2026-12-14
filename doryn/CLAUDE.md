@@ -55,8 +55,13 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              arms and comparisons, Adoption, ThoughtStats) (T2b);
              ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export;
              ProbeModel and ThoughtDirection: Q-I's readout of a chosen A2 or A2-O checkpoint at its stage);
-             RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry)
+             RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry);
+             Pass2Data (PATHWAY §12, 2026-12-14: Pass 2's splits on top of T2b's, and Pass2Manifest)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
+  pass2/                 Pass 2's four sources (29 new families, `p2.` pools, cue words) and its data_manifest.json;
+                         its splits go to generated/pass2/. `doryn data write|check --pass 2`
+results/                 T2b's reports (t2b/), the post-T2b measurements (post-t2b/), and pass2/registers/: the
+                         unchanged register prototype's run on Pass 2's train and validation, which gate 6 reads
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
                          ProbeCommands: probe-a2, after the exam)
@@ -205,7 +210,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 339 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 370 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

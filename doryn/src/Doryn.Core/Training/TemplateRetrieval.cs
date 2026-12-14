@@ -1,3 +1,5 @@
+using Doryn.Automation.Planning;
+
 namespace Doryn.Training;
 
 /// <summary>What B0 answered for one request: the training example it retrieved, the runs it read and its output.</summary>
@@ -56,11 +58,17 @@ public sealed class TemplateRetrieval
     public (int Index, double Similarity) Retrieve(string request)
     {
         var tokens = new HashSet<string>(OverlapAudit.Tokens(request), StringComparer.Ordinal);
+        return Best(tokens, _tokens);
+    }
+
+    /// <summary>The candidate most similar to <paramref name="tokens"/>, the first (lowest id) among equals.</summary>
+    internal static (int Index, double Similarity) Best(IReadOnlySet<string> tokens, IReadOnlyList<HashSet<string>> candidates)
+    {
         int best = 0;
         double bestScore = -1;
-        for (int i = 0; i < _train.Count; i++)
+        for (int i = 0; i < candidates.Count; i++)
         {
-            double s = Jaccard(tokens, _tokens[i]);
+            double s = Jaccard(tokens, candidates[i]);
             if (s > bestScore) { bestScore = s; best = i; }
         }
         return (best, bestScore);
@@ -103,5 +111,34 @@ public sealed class TemplateRetrieval
         }
         string output = _generator.Rebuild(retrieved.Family, retrieved.Cues, texts) ?? retrieved.Output;
         return new RetrievalAnswer(retrieved.Id, similarity, runs, filled, output);
+    }
+}
+
+/// <summary>
+/// The register-form B0 (PATHWAY §12, 2026-12-14; reported beside B0, never a bar): retrieval as <see cref="TemplateRetrieval"/>
+/// does it, but on request view 1's text, and the retrieved training example's gold in that view, so a P plan copies
+/// its registers by number (<see cref="DataGenerator.InView"/>). Score the answer in the view it gives.
+/// </summary>
+public sealed class RegisterRetrieval
+{
+    public const int View = 1;
+
+    private readonly IReadOnlyList<Example> _train;
+    private readonly HashSet<string>[] _tokens;
+
+    public RegisterRetrieval(DataGenerator generator, IReadOnlyList<Example> train)
+    {
+        if (train.Count == 0) throw new DataException("B0 needs training examples");
+        _train = [.. train.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => generator.InView(e, View))];
+        _tokens = [.. _train.Select(e => new HashSet<string>(OverlapAudit.Tokens(e.Request), StringComparer.Ordinal))];
+    }
+
+    /// <summary>The retrieved example's id and its gold in view 1, with the request's view 1 to score it in.</summary>
+    public (string RetrievedId, string Output, RequestView View) Answer(string request)
+    {
+        var view = RequestView.Of(request, View);
+        var tokens = new HashSet<string>(OverlapAudit.Tokens(view.Text), StringComparer.Ordinal);
+        int best = TemplateRetrieval.Best(tokens, _tokens).Index;
+        return (_train[best].Id, _train[best].Output, view);
     }
 }
