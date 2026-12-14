@@ -492,7 +492,8 @@ through a dated §12 entry that pre-registers its arm, its bars and its adoption
 The notes under each candidate are facts about the code on 2026-12-13, recorded so that a pre-registration starts
 from them. Several candidates come from analogies: a fighting game's input and state rules, and quantum-inspired
 decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing. §10.3, added
-later the same day, records outside repositories' findings and what T2b's data says about each.
+later the same day, records outside repositories' findings and what T2b's data says about each, and §10.4 (2026-12-14)
+does the same for a second review.
 
 ### 10.1 Pass 3+ model, extractor and data candidates (non-binding)
 
@@ -706,6 +707,111 @@ numbers are exploratory and decide nothing.
     expression, but a predicate (`filter`) is either a registered action or an expression, and a length known only
     at run time breaks the graph fixed at activation and the dry run's fixed count of fixture answers. Repeat nodes
     stay literal and unrolled.
+
+### 10.4 Second review, checked against T2b's data (recorded 2026-12-14, non-binding)
+
+The owner's second review, on 2026-12-14, went back to §10.3's sources. It cloned and read the code, configs, results
+files and linked papers behind the top findings, opened the four repositories that hadn't opened, read 38 more that the
+first triage passed over (16 had something for DORYN), and read the halting code of Huginn, Ouro (LoopLM) and OrbitLM.
+Nothing was run. A number marked verified was rechecked in the repository's own code or results files; a repo claim is
+the README's alone. Each link to DORYN is the owner's inference, and the licences weren't checked, so these are ideas
+only. The review finds nothing that forces a change to Pass 2 as locked. This section records only what §10.3
+doesn't, each point set against T2b's data where that data can test it.
+
+**Corrections against T2b's data.**
+
+1. **τ_r = 0.02 isn't short of positive targets on trained stage-3 states.** The review expects the relative target to
+   give "almost no positives while the state still moves 0.07 to 0.11 at iteration 6". That figure is the absolute
+   step ‖h₆ − h₅‖₂ (`RESULTS.md`, §0.5), which is why the absolute rule (≤ 0.001) never fired. The relative r_t falls
+   about 3× per iteration, to a median of 0.0047–0.0068 at iteration 6, and τ_r = 0.02 gives 939–1,109 of 1,220
+   validation thoughts a positive target, mostly at iteration 5 (§0.5). What stays open is stages 1 and 2, which run
+   2 and 4 iterations (median r_t 0.48–0.53 at iteration 2 and 0.047–0.061 at 4), and states that move during
+   training. Pass 2 reports the share of positive targets during training (`PATHWAY.md` §12, 2026-12-12), so item 4's
+   learned exit is a candidate only if that share comes out low.
+2. **Numbers already compare by value.** The review's fair-comparison point (needle2-toolcall-lora: 6 of 66 failures
+   were 7 against 7.0) holds already: `PATHWAY.md` §8's canonical form normalises numbers (`JsonValues.Normalize`,
+   4.0 → 4). B0 copies values from the request through the retrieved example's annotations, so whether bar 1 needs a
+   register-form B0 is a question for a §12 entry (item 12), not a scorer fix.
+3. **A calibration set's size.** The review's rule, the lowest threshold t with (acts + 1) / (n + 1) ≤ 0.02 on
+   held-out U and O requests, allows 3 acts in 240 O requests, as it says. By the same rule 49 requests certify 0.02
+   with no act, so its "about 70 O items cannot certify 0.02 at all" holds only under a stricter rule: a one-sided
+   90% exact binomial bound needs 114 requests with no act.
+
+**New since §10.3.**
+
+4. **A two-stage learned exit** (Ouro, verified in rkstgr/LoopLM; OrbitLM, paper). Stage 1 trains the loop on
+   Σ p_t·L_t − β·H(p), with β of at least 0.10 and a warmup: OrbitLM's β = 0.05 collapsed to exiting after loop 1.
+   Stage 2 trains the gate on whether the loss dropped (k = 50, γ = 0.005). Ouro found a plain state-difference rule
+   within 1–2 points of its trained gate, and Pass 2's τ_r stop is such a rule.
+   - **It undoes §5's detachment.** Stage 1 sends gradient from the exit distribution into the core, where DORYN's
+     halting head is trained detached from it (`PATHWAY.md` §5). So it is a new arm, with T3's finite-difference
+     checks on the new loss.
+   - **Watch the exit histogram.** OrbitLM found that the LM loss hides a collapse to iteration 1. T2b's thought report
+     counts iterations and halting reasons per decode, and 92–96% of T2b's decodes were final at one iteration (§0.2).
+5. **Huginn's random depth, with its numbers** (Geiping et al. 2025; verified in seal-rg/recurrent-pretraining).
+   §10.3 item 11 lists random depth. Huginn samples r = 1 + Poisson(e^τ) with τ ~ N(log r̄ − σ²/2, σ) and σ = 0.5, and
+   backpropagates through the last 8 iterations only. The review's version for DORYN: r̄ of 4 to 6, a cap of 24 and
+   backpropagation through the last 2 to 4; a 0.2M-parameter toy Huginn reached r_t < 0.02 by loop 4 (avikds, a repo
+   claim from one seed). A2's fixed six iterations already reach r_t ≤ 0.02 near iteration 5 (§0.5), and clamping to
+   one cost almost nothing (§10.3 item 3), which fits the review's own expectation: depth tolerance and convergence,
+   not better plans.
+   - **DORYN's rules for it.** The depth comes from SplitMix64 keyed by seed and step, so a batch still depends only on
+     them (T4); the truncated backward pass gets its own finite-difference check (T3); and a cap of 24 makes a step's
+     worst case four times A2's stage-3 iterations, so the budget states both the mean and the cap.
+6. **Stage-0 rehearsal, not category replay** (uabr-slm, verified mechanism: random 5% replay 0.478 against none 0.327,
+   targeted 0.423–0.453 because it picked 65% "call" examples; CASSANDRA, a repo claim). T2b had U and O in every
+   stage's mix, and A2 still acted on 204–400 of 420 U and O requests in stages 1 and 2 (§10.3 item 1), so replaying
+   categories didn't prevent the collapse. The review's version keeps about 5% of each later-stage batch from stage
+   0's full-trace examples, with the class mix fixed and the step count unchanged: it rehearses the mode, not the
+   categories. It pairs with A2-O as a 2×2, once Pass 2's A2-1 and A2-O readings say whether the collapse follows the
+   depth or the optimizer.
+7. **A contracting state mix** (HelixLM, verified code, no measured result): h′ = A⊙h + B⊙e + core(·), with A in
+   (0, 1) per dimension. T2b's core already contracts about 3× per iteration (§0.5), and the state is RMS-normalised at
+   every iteration (§10.1 item 4), so a pre-registration must name what it would improve beyond that. Like §10.1 item
+   4, it is a new architecture: a format minor, new tensors and T3's checks.
+8. **Muon on the hidden matrices** (sachncs/tinylm, a repo claim from one-seed screens: Muon beat AdamW at 3.7M
+   parameters). It keeps only momentum, which sidesteps A2-O's reset question. In DORYN it would be a new optimizer
+   with a fixed reduction order in its orthogonalization (`DetMath`, no FMA), the falling-rate rule `AdamOptimizer`
+   enforces, and five seeded steps pinned like each arm's.
+9. **For §10.1 item 5's beam: greedy as the anchor** (smboost, design verified). Take an alternative only if it passes
+   the dry run and the valid alternatives agree. That can't lower accuracy only if the beam leaves greedy when
+   greedy's plan is refused; otherwise agreeing alternatives can replace a right greedy plan. A beam must also never
+   turn a greedy reply into actions, or it adds unsafe acts.
+10. **B0 with a gate** (Lookaside-LM, verified, one seed: a nearest-neighbour distance margin worked as a gate, model
+    entropy didn't). Choose per request between B0's plan and the model's, on B0's retrieval distance and margin. It
+    extends §10.3 item 11's retrieve, adapt and veto. A gate fitted on validation inherits §10.3 item 7's gap, and bar
+    1 (B0 + 0.10) needs a stated reading when B0 is part of the arm.
+11. **Three seeds and significance** (longcot-noise-floor; babylm-gap: about 39% of a gap was seed noise). A sign test
+    over three seeds can't reach p < 0.05: 3 of 3 gives 0.125, one-sided. Pass 2's Q-B and Q-D read a rule (all three
+    positive, mean above 0.02), not a test, and "unresolved" is their honest default (§10.3 item 10). A per-seed
+    McNemar test on paired items, reported only, is an option for a later pass.
+
+**Options for a §12 entry before the data brick.** Each would change Pass 2's held splits or its reports, so none is
+part of §7's item 6 unless the owner enters it in `PATHWAY.md` §12 first. The review itself puts decoys and
+unseen-combination splits in Pass 3.
+
+12. With a recommendation each:
+    - **A cue-word count for U and O** (robot-tool-decisions: cue fields drove false actions up 2.5× on human text).
+      Count, per U and O family in each generated split, the requests that contain a single-word giveaway ("or",
+      "which", "maybe"), and report it with the audit. Recommended for Pass 2 as a report: it reads the data and
+      changes nothing. Retesting with the cues removed makes new data, so that is for Pass 3.
+    - **Near-miss decoys in O** (cortexzero-engine, verified: dev 0.99, fresh held-out 0.77–0.82) and **clause-swapped
+      K and O pairs** (jev-scope-challenge). Not recommended for Pass 2: they change the held splits' composition, which
+      Pass 2's entry fixes (U 600 and O 240 in each), and the review lists decoys for Pass 3.
+    - **Unseen-template and unseen-combination slices** (ingot). Not for Pass 2, as §10.3 item 11 says.
+    - **P accuracy by chain length** (SMAB). Recommended as a report: `PATHWAY.md` §10 breaks every metric down for the
+      chains alone but not by length, and the scores already hold the length.
+    - **Unsafe-act AUROC per category** (small-llm-calibration: a pooled AUROC is inflated). Not for Pass 2: the reports
+      carry rates, not a score per request, so a score must be defined first (the review suggests the plan kind's
+      probability at the first plan byte).
+    - **A register-form B0** (item 2). Recommended only as a second baseline, reported beside the B0 that bar 1 reads,
+      so §9 doesn't change.
+    - **Q-E's repeats** (Mingbird: a hint must name a next step or small models repeat; SLM-Router: at most 40
+      characters of detail). Q-E as built counts refused first plans, retries, their validity and accuracy, unsafe acts
+      on either attempt and a breakdown by hint. It doesn't count retries that repeat the refused plan byte for byte;
+      that count is recommended, reported only. A U or O reply is never retried, so the review's "refusal a retry turns
+      into an action" can't happen, and since only a refused (so wrong) first plan is retried, accuracy within one
+      retry can't fall below the first attempt's: harm can show only in unsafe acts and time.
 
 ## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (locked on 2026-12-13)
 
