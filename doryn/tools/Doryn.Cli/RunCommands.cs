@@ -29,7 +29,7 @@ public static class RunCommands
     public static int Train(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "exports",
-                    "save-every", "for", "relative-convergence", "request-view");
+                    "save-every", "for", "relative-convergence", "request-view", "pass");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2|A2-O|A2-1"));
@@ -42,7 +42,7 @@ public static class RunCommands
             if (!(tau > 0f && tau < 1f)) throw new UsageException("--relative-convergence must be above 0 and below 1");
         }
         int view = args.Int("request-view", RequestView.Raw, RequestView.Raw, RequestView.Latest);
-        var (sources, data, manifest) = TrainingCommands.PinnedData(dir);
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir, TrainingCommands.Pass(args));
         var generator = new DataGenerator(sources);
         var options = new TrainerOptions
         {
@@ -90,7 +90,7 @@ public static class RunCommands
     public static int Eval(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans",
-                    "retry");
+                    "retry", "pass");
         var schema = args.Option("mask", "json") switch
         {
             "json" => null,
@@ -120,7 +120,7 @@ public static class RunCommands
         bool haltingOff = ParseHalting(args.Option("halting", "on"));
         var split = TrainingCommands.HeldSplit(args);
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
-        var (sources, data, manifest) = TrainingCommands.PinnedData(dir);
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir, TrainingCommands.Pass(args));
         var examples = data.Of(split);
         if (args.Has("limit")) examples = ValidationSample(examples, args.Int("limit", examples.Count, 1, examples.Count));
         using var file = WeightFile.OpenMapped(path);

@@ -1,0 +1,89 @@
+{
+ "categories": {
+  "P": 1300,
+  "U": 600,
+  "O": 240,
+  "K": 60
+ },
+ "paths": false,
+ "P_requests": {
+  "every_literal_a_register": 860,
+  "only_closed_set_transforms_left": 240,
+  "a_free_copy_left": 200
+ },
+ "slots": {
+  "text": "120/120",
+  "padded": "180/180",
+  "rtext": "180/180",
+  "find": "220/220",
+  "with": "220/220",
+  "splittext": "140/140",
+  "sep": "0/240",
+  "parts": "100/100",
+  "expr": "0/60",
+  "numbers": "100/100",
+  "cron": "60/60",
+  "jsontext": "180/180",
+  "object": "140/140",
+  "path": "0/140",
+  "b": "100/100",
+  "sep2": "0/80",
+  "k": "80/80",
+  "prefix": "160/160",
+  "find2": "40/40",
+  "with2": "40/40",
+  "rpadded": "40/40"
+ },
+ "registers_per_request": {
+  "0": 648,
+  "1": 876,
+  "2": 292,
+  "3": 232,
+  "4": 54,
+  "5": 74,
+  "6": 15,
+  "7": 9
+ },
+ "requests_with_dollar": 0,
+ "requests_over_16": 0,
+ "spurious": {
+  "U/string": 132,
+  "U/object": 36,
+  "O/string": 40,
+  "O/object": 40,
+  "K/string": 80,
+  "K/object": 20
+ },
+ "spurious_examples": {
+  "U/string": [
+   "lentils",
+   "feather",
+   "bolt"
+  ],
+  "U/object": [
+   "{\"flag\":\"draft13\"}",
+   "{\"stage\":\"plum54\"}",
+   "{\"mood\":\"draft11\"}"
+  ],
+  "O/string": [
+   "comets above the valley",
+   "seats are fully booked",
+   "mint tea with lemon"
+  ],
+  "O/object": [
+   "{\"stage\":\"lime70\"}",
+   "{\"flag\":\"draft13\"}",
+   "{\"flag\":\"plum45\"}"
+  ],
+  "K/string": [
+   "How to Bake Scones",
+   "comets above the valley",
+   "comets above the valley"
+  ],
+  "K/object": [
+   "{\"parcel\":{\"title\":\"farid46\"},\"qty\":66}",
+   "{\"garden\":{\"code\":\"elif17\"},\"weight\":37}",
+   "{\"slot\":{\"nick\":\"quinn61\"},\"weight\":81}"
+  ]
+ }
+}

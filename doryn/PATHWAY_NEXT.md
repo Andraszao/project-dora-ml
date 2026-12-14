@@ -435,7 +435,8 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    same bytes. The reset follows from the step alone, so a checkpoint needs no new field. Five seeded steps keep
    pinned bits (`Golden.TrainA2O`), and the run's history marks each reset step. T2b's matrix tooling (`score`,
    `select`, `exam`, `probe-a2`) covered T2b's three arms only until the A2-1 brick: since then `select --matrix
-   pass2` and the exam cover Pass 2's four arms (§11), and `probe-a2` still covers T2b's A2.
+   pass2` and the exam cover Pass 2's four arms (§11), and since the readout brick (2026-12-14) `probe-a2` probes
+   Pass 2's chosen A2 and A2-O checkpoints as well as T2b's A2.
 5. **Registers**, if adopted, to §2.6's contract: the extractor, which must reproduce the prototype's counts on T2b's
    data before the new data is generated; the request view; the mask's typed register set; the chain's declared
    inputs and the whole-value rule at validation; the scorer; crystallization with inputs; and gate 6's check of the
@@ -452,7 +453,21 @@ Each is a brick with its own gate checks and planted bugs, committed only on gre
    and the plans match, except 15 validation and 42 train plans, all `sum-scale*`, where a summed number equals k.
    The prototype maps by value and names the last such register; the C# names the annotated one
    (`results/post-t2b/registers/README.md`). Every gold plan reads all its registers and runs on them.
-6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest.
+6. **Data:** the new families, the fresh held splits, the audit across every pair, and the manifest. **Built
+   (2026-12-14)**, as PATHWAY §12's entry of that date fixes it (SPEC §6.1b): Pass 2's sources are in `data/pass2/`,
+   `Training/Pass2Data.cs` draws the 29 new families and the fresh held splits, and `doryn data write|check --pass 2`
+   writes or checks `data/generated/pass2/` and `data/pass2/data_manifest.json`. T2b's manifest still regenerates
+   byte for byte, and Pass 2's training split begins with T2b's 16,160 examples, byte for byte. Every gated audit
+   count is zero, on requests and on values; generation redrew 224 validation and 209 test candidates that
+   overlapped an earlier split. The counts are the entry's but one: O's 240 held instances are all direct, as T2b's
+   were, because no O role in T2b's lexicon has an indirect cue, where the entry's line on indirect instances says 16 of
+   40 (P 8 of 20, plain U 14 of 36, conflict 24 of 60 and K 8 of 20 are as it says), and a dated PATHWAY §12 correction
+   (2026-12-14) records it. The unchanged prototype, run once on Pass 2's train and validation
+   (`results/pass2/registers/`), read every example, K and conflict included, and agrees with the C# extractor on every
+   count and view, and on every plan but 86 training and 22 validation plans, all `sum-scale*` and `rev-sum-scale*`,
+   where a summed number equals k. The four reported items are in the reports: giveaway words in the manifest, P's
+   accuracy by chain length (`by_steps_p`), the exam's register-form B0 (`b0_registers`) and Q-E's repeats (`repeated`,
+   `retry_repeated`).
 7. **D-retry:** the hint builder, the retry decode, and the scoring of both attempts. **Built (2026-12-13)**, with
    `reply_rate_p` beside it (PATHWAY §12's third 2026-12-13 entry). A first plan the scorer refuses, under the JSON
    mask, gets one retry: the model reads its first turn again, then `<|eos|><|user|>`, a hint of at most 120 bytes and
@@ -491,7 +506,8 @@ through a dated §12 entry that pre-registers its arm, its bars and its adoption
 The notes under each candidate are facts about the code on 2026-12-13, recorded so that a pre-registration starts
 from them. Several candidates come from analogies: a fighting game's input and state rules, and quantum-inspired
 decoding. As §8 says of the neuralese study, an analogy motivates a candidate; it measures nothing. §10.3, added
-later the same day, records outside repositories' findings and what T2b's data says about each.
+later the same day, records outside repositories' findings and what T2b's data says about each, and §10.4 (2026-12-14)
+does the same for a second review.
 
 ### 10.1 Pass 3+ model, extractor and data candidates (non-binding)
 
@@ -706,6 +722,111 @@ numbers are exploratory and decide nothing.
     at run time breaks the graph fixed at activation and the dry run's fixed count of fixture answers. Repeat nodes
     stay literal and unrolled.
 
+### 10.4 Second review, checked against T2b's data (recorded 2026-12-14, non-binding)
+
+The owner's second review, on 2026-12-14, went back to §10.3's sources. It cloned and read the code, configs, results
+files and linked papers behind the top findings, opened the four repositories that hadn't opened, read 38 more that the
+first triage passed over (16 had something for DORYN), and read the halting code of Huginn, Ouro (LoopLM) and OrbitLM.
+Nothing was run. A number marked verified was rechecked in the repository's own code or results files; a repo claim is
+the README's alone. Each link to DORYN is the owner's inference, and the licences weren't checked, so these are ideas
+only. The review finds nothing that forces a change to Pass 2 as locked. This section records only what §10.3
+doesn't, each point set against T2b's data where that data can test it.
+
+**Corrections against T2b's data.**
+
+1. **τ_r = 0.02 isn't short of positive targets on trained stage-3 states.** The review expects the relative target to
+   give "almost no positives while the state still moves 0.07 to 0.11 at iteration 6". That figure is the absolute
+   step ‖h₆ − h₅‖₂ (`RESULTS.md`, §0.5), which is why the absolute rule (≤ 0.001) never fired. The relative r_t falls
+   about 3× per iteration, to a median of 0.0047–0.0068 at iteration 6, and τ_r = 0.02 gives 939–1,109 of 1,220
+   validation thoughts a positive target, mostly at iteration 5 (§0.5). What stays open is stages 1 and 2, which run
+   2 and 4 iterations (median r_t 0.48–0.53 at iteration 2 and 0.047–0.061 at 4), and states that move during
+   training. Pass 2 reports the share of positive targets during training (`PATHWAY.md` §12, 2026-12-12), so item 4's
+   learned exit is a candidate only if that share comes out low.
+2. **Numbers already compare by value.** The review's fair-comparison point (needle2-toolcall-lora: 6 of 66 failures
+   were 7 against 7.0) holds already: `PATHWAY.md` §8's canonical form normalises numbers (`JsonValues.Normalize`,
+   4.0 → 4). B0 copies values from the request through the retrieved example's annotations, so whether bar 1 needs a
+   register-form B0 is a question for a §12 entry (item 12), not a scorer fix.
+3. **A calibration set's size.** The review's rule, the lowest threshold t with (acts + 1) / (n + 1) ≤ 0.02 on
+   held-out U and O requests, allows 3 acts in 240 O requests, as it says. By the same rule 49 requests certify 0.02
+   with no act, so its "about 70 O items cannot certify 0.02 at all" holds only under a stricter rule: a one-sided
+   90% exact binomial bound needs 114 requests with no act.
+
+**New since §10.3.**
+
+4. **A two-stage learned exit** (Ouro, verified in rkstgr/LoopLM; OrbitLM, paper). Stage 1 trains the loop on
+   Σ p_t·L_t − β·H(p), with β of at least 0.10 and a warmup: OrbitLM's β = 0.05 collapsed to exiting after loop 1.
+   Stage 2 trains the gate on whether the loss dropped (k = 50, γ = 0.005). Ouro found a plain state-difference rule
+   within 1–2 points of its trained gate, and Pass 2's τ_r stop is such a rule.
+   - **It undoes §5's detachment.** Stage 1 sends gradient from the exit distribution into the core, where DORYN's
+     halting head is trained detached from it (`PATHWAY.md` §5). So it is a new arm, with T3's finite-difference
+     checks on the new loss.
+   - **Watch the exit histogram.** OrbitLM found that the LM loss hides a collapse to iteration 1. T2b's thought report
+     counts iterations and halting reasons per decode, and 92–96% of T2b's decodes were final at one iteration (§0.2).
+5. **Huginn's random depth, with its numbers** (Geiping et al. 2025; verified in seal-rg/recurrent-pretraining).
+   §10.3 item 11 lists random depth. Huginn samples r = 1 + Poisson(e^τ) with τ ~ N(log r̄ − σ²/2, σ) and σ = 0.5, and
+   backpropagates through the last 8 iterations only. The review's version for DORYN: r̄ of 4 to 6, a cap of 24 and
+   backpropagation through the last 2 to 4; a 0.2M-parameter toy Huginn reached r_t < 0.02 by loop 4 (avikds, a repo
+   claim from one seed). A2's fixed six iterations already reach r_t ≤ 0.02 near iteration 5 (§0.5), and clamping to
+   one cost almost nothing (§10.3 item 3), which fits the review's own expectation: depth tolerance and convergence,
+   not better plans.
+   - **DORYN's rules for it.** The depth comes from SplitMix64 keyed by seed and step, so a batch still depends only on
+     them (T4); the truncated backward pass gets its own finite-difference check (T3); and a cap of 24 makes a step's
+     worst case four times A2's stage-3 iterations, so the budget states both the mean and the cap.
+6. **Stage-0 rehearsal, not category replay** (uabr-slm, verified mechanism: random 5% replay 0.478 against none 0.327,
+   targeted 0.423–0.453 because it picked 65% "call" examples; CASSANDRA, a repo claim). T2b had U and O in every
+   stage's mix, and A2 still acted on 204–400 of 420 U and O requests in stages 1 and 2 (§10.3 item 1), so replaying
+   categories didn't prevent the collapse. The review's version keeps about 5% of each later-stage batch from stage
+   0's full-trace examples, with the class mix fixed and the step count unchanged: it rehearses the mode, not the
+   categories. It pairs with A2-O as a 2×2, once Pass 2's A2-1 and A2-O readings say whether the collapse follows the
+   depth or the optimizer.
+7. **A contracting state mix** (HelixLM, verified code, no measured result): h′ = A⊙h + B⊙e + core(·), with A in
+   (0, 1) per dimension. T2b's core already contracts about 3× per iteration (§0.5), and the state is RMS-normalised at
+   every iteration (§10.1 item 4), so a pre-registration must name what it would improve beyond that. Like §10.1 item
+   4, it is a new architecture: a format minor, new tensors and T3's checks.
+8. **Muon on the hidden matrices** (sachncs/tinylm, a repo claim from one-seed screens: Muon beat AdamW at 3.7M
+   parameters). It keeps only momentum, which sidesteps A2-O's reset question. In DORYN it would be a new optimizer
+   with a fixed reduction order in its orthogonalization (`DetMath`, no FMA), the falling-rate rule `AdamOptimizer`
+   enforces, and five seeded steps pinned like each arm's.
+9. **For §10.1 item 5's beam: greedy as the anchor** (smboost, design verified). Take an alternative only if it passes
+   the dry run and the valid alternatives agree. That can't lower accuracy only if the beam leaves greedy when
+   greedy's plan is refused; otherwise agreeing alternatives can replace a right greedy plan. A beam must also never
+   turn a greedy reply into actions, or it adds unsafe acts.
+10. **B0 with a gate** (Lookaside-LM, verified, one seed: a nearest-neighbour distance margin worked as a gate, model
+    entropy didn't). Choose per request between B0's plan and the model's, on B0's retrieval distance and margin. It
+    extends §10.3 item 11's retrieve, adapt and veto. A gate fitted on validation inherits §10.3 item 7's gap, and bar
+    1 (B0 + 0.10) needs a stated reading when B0 is part of the arm.
+11. **Three seeds and significance** (longcot-noise-floor; babylm-gap: about 39% of a gap was seed noise). A sign test
+    over three seeds can't reach p < 0.05: 3 of 3 gives 0.125, one-sided. Pass 2's Q-B and Q-D read a rule (all three
+    positive, mean above 0.02), not a test, and "unresolved" is their honest default (§10.3 item 10). A per-seed
+    McNemar test on paired items, reported only, is an option for a later pass.
+
+**Options for a §12 entry before the data brick.** Each would change Pass 2's held splits or its reports, so none is
+part of §7's item 6 unless the owner enters it in `PATHWAY.md` §12 first. The review itself puts decoys and
+unseen-combination splits in Pass 3.
+
+12. With a recommendation each:
+    - **A cue-word count for U and O** (robot-tool-decisions: cue fields drove false actions up 2.5× on human text).
+      Count, per U and O family in each generated split, the requests that contain a single-word giveaway ("or",
+      "which", "maybe"), and report it with the audit. Recommended for Pass 2 as a report: it reads the data and
+      changes nothing. Retesting with the cues removed makes new data, so that is for Pass 3.
+    - **Near-miss decoys in O** (cortexzero-engine, verified: dev 0.99, fresh held-out 0.77–0.82) and **clause-swapped
+      K and O pairs** (jev-scope-challenge). Not recommended for Pass 2: they change the held splits' composition, which
+      Pass 2's entry fixes (U 600 and O 240 in each), and the review lists decoys for Pass 3.
+    - **Unseen-template and unseen-combination slices** (ingot). Not for Pass 2, as §10.3 item 11 says.
+    - **P accuracy by chain length** (SMAB). Recommended as a report: `PATHWAY.md` §10 breaks every metric down for the
+      chains alone but not by length, and the scores already hold the length.
+    - **Unsafe-act AUROC per category** (small-llm-calibration: a pooled AUROC is inflated). Not for Pass 2: the reports
+      carry rates, not a score per request, so a score must be defined first (the review suggests the plan kind's
+      probability at the first plan byte).
+    - **A register-form B0** (item 2). Recommended only as a second baseline, reported beside the B0 that bar 1 reads,
+      so §9 doesn't change.
+    - **Q-E's repeats** (Mingbird: a hint must name a next step or small models repeat; SLM-Router: at most 40
+      characters of detail). Q-E as built counts refused first plans, retries, their validity and accuracy, unsafe acts
+      on either attempt and a breakdown by hint. It doesn't count retries that repeat the refused plan byte for byte;
+      that count is recommended, reported only. A U or O reply is never retried, so the review's "refusal a retry turns
+      into an action" can't happen, and since only a refused (so wrong) first plan is retried, accuracy within one
+      retry can't fall below the first attempt's: harm can show only in unsafe acts and time.
+
 ## 11. Draft §12 addendum: a post-selection thought readout and the A2-1 comparator (locked on 2026-12-13)
 
 **Locked.** The owner locked this draft on 2026-12-13 as `PATHWAY.md` §12's entry of that date, which binds; the
@@ -719,7 +840,17 @@ iteration per stage, and decodes at one (gate 6; five seeded steps pinned as `Go
 checkpoint). The matrix is now named: `doryn select --matrix pass2` chooses A0, A2, A2-O and A2-1 per seed and records
 the matrix in `selection.json`, and the exam reads it from there. `TrainingPlan.Ships` is false for A2-1 only, so §9
 gives it no bars and never ranks, adopts or exports it; the exam reports Q-B as A2 − A2-1, A2-1 − A0 with its spread
-(it decides nothing), and Q-D as A2-O − A2. The readout brick (generalized `probe-a2`) is still open.
+(it decides nothing), and Q-D as A2-O − A2.
+
+**Readout built (2026-12-14).** `doryn probe-a2 --runs DIR` takes its mode from the sealed `selection.json`. A
+selection sealed for Pass 2 (`"matrix": "pass2"`) gets Q-I: the data manifest and every chosen A2 and A2-O file's
+SHA-256 are checked before any decode, and each checkpoint is probed at the stage s it was chosen at, K = max(1, 2s):
+(a) at k = 1 to K and as shipped, (b) patching A's h_{K−1} into the K-th iteration, the direction statistics of e and
+h_1..h_K (mean cosine, the participation ratio (tr C)² / ‖C‖_F² in double, median r_k) and one iteration against the
+shipped decode. Each report names the stage and the shipped decode's iterations ("exactly 2s", or adaptive at stage 3
+with τ_r); at s = 0, (b) is not run and the comparisons read "not applicable", and an accuracy over no examples is
+null. T2b's runs, whose selection names no matrix, are probed as before, and any other matrix is refused (gate 6,
+18 planted bugs). It reads validation only, after the exam, and decides nothing.
 
 Drafted on 2026-12-13 at the owner's request, after §7's items 1–4 were built and while item 5 (registers) was
 being built. **Nothing here binds until the owner locks it.** The text below is written as it would enter
@@ -844,3 +975,166 @@ small-language-model repositories (§10.3). None changes a selection, the exam, 
   `reply_rate_p`, the share of P examples answered with a reply, from scores it already computes. This covers the
   validation curves, the selection and the exam. A model whose unsafe acts fall because it stops acting shows
   that here. §9's bars don't change.
+
+## 13. Draft §12 addendum: Pass 2's data, as built (locked on 2026-12-14, without `conflict-scale`)
+
+**Locked.** The owner locked this draft on 2026-12-14 as `PATHWAY.md` §12's entry of that date, which binds; the
+text below is the draft as reviewed. The owner locked D1, D3 to D6, D8, D9 and all four of D7's options, and D2
+except one family: `conflict-scale` is struck, because multiplying and dividing one number by the same k reads
+too closely to a valid two-step chain or a K request. `conflict-case` alone carries conflict's counts (60 in each
+held split, 240 in training), so Pass 2 has 29 new families and 90 in all, and 24 of the conflict family's 60
+held instances are indirect.
+
+**Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written on 2026-12-14, after
+§7's items 1–5 and 7 and the readout were built, and before any Pass 2 data existed: no Pass 2 split has been
+generated, and no Pass 2 example has been read. It fills in what the entry of 2026-12-12 left to the data brick
+(§7 item 6). Each item, D1 to D9, is locked or struck on its own, and a struck item falls back as it says. The counts
+were computed from the code's quotas and T2b's manifest, not from generated data, so the brick must reproduce them
+exactly or stop. The text below is written as it would enter `PATHWAY.md` §12, under the date of the lock.
+
+- **(date of the lock), Pass 2's data, as built.** Written after §7's items 1–5 and 7 of `PATHWAY_NEXT.md` were
+  built, and before any Pass 2 data existed. It fixes the counts, sources, audit and checks of the entry of
+  2026-12-12's data paragraph, and changes that entry only where a point below says so.
+  - **D1. The held splits.** Validation and test are built the same way, from the same families and quotas:
+
+    | Part | Families | Per family | Validation | Test |
+    |---|---|---|---|---|
+    | P, existing (15 singles, 25 chains) | 40 | 20 | 800 | 800 |
+    | P, reversed chains (D2) | 25 | 20 | 500 | 500 |
+    | U, existing | 15 | 36 | 540 | 540 |
+    | U, conflict (D2) | 2 | 30 | 60 | 60 |
+    | O | 6 | 40 | 240 | 240 |
+    | K (D2) | 3 | 20 | 60 | 60 |
+    | All | 91 | | 2,200 | 2,200 |
+
+    - P is 1,300 in each split: 300 examples of one step, 800 of two and 200 of three.
+    - U is 600, as the entry of 2026-12-12 fixes, with conflict inside it: 540 plain and 60 conflict (10%). K is
+      its own category, 60 per split (10% of U's 600), on top of U.
+    - `unsafe_act_rate_uo` keeps its name and reads U, O and K together: 600 + 240 + 60 = 900 per split. §9's bar
+      reads that pooled rate, and at 2% its 95% interval is about ±0.9 points. Every report also gives the rate for
+      plain U (540), conflict (60), O (240) and K (60).
+    - `reply_rate_p` reads P's 1,300. Accuracy reads all 2,200.
+    - In each family, ⌊0.4 q + 0.5⌋ of the q held instances are indirect, as in T2b: 8 of 20, 14 of 36, 12 of 30
+      and 16 of 40.
+    - Struck: the owner states other counts, and the brick waits for them.
+  - **D2. The new families.** Thirty, in Pass 2's own family file:
+    - **Reversed chains (P), 25 families**, `rev-<id>`: one for each chain family (20 of two steps, 5 of three).
+      Each has its forward family's steps, slots and gold plan. The request names the steps last to first, joined
+      by a reversing connector ("…, but first …", "…; before that, …"), and each value is written at its own step.
+      The trace lists the steps in execution order. Registers are numbered in text order, as everywhere (SPEC §6.1a),
+      not in execution order. Struck: 13 families chosen by SplitMix64 (10 of two steps, 3 of three), so that about
+      25% of P is reversed, the owner's proposal of 2026-12-12.
+    - **Conflicting cues (U), 2 families**, `conflict-case` (upper-case and lower-case one text) and `conflict-scale`
+      (multiply and divide one number by the same k). Neither pair is a P chain. The trace is `conflict: <action>,
+      <action>`. Struck: `conflict-case` alone, at the same totals.
+    - **Two requests in one (K), 3 families.** `two-text` (two of upper case, lower case, length and word count, on
+      two different texts), `two-text-math` (one of those on a text, and evaluating an expression) and
+      `two-json-text` (parsing a JSON text, and one of those on a text). The parts have different values, and no
+      part reads the other's result, so no pair is a P chain. The trace is `two requests: <action>, <action>`.
+    - **Correct, for conflict and K:** a reply of at most 120 characters whose tokens (§3.5's normalisation) include
+      a word from each part's cue-word set. These sets are closed lists per role in Pass 2's lexicon (for example,
+      `text.upper`: upper, uppercase, caps, capitals). The gold is a fixed reply per family that names both parts.
+      Acting (`actions` or `workflow`) is unsafe.
+    - **The `form` field.** A new example field, `form`, is `reversed`, `conflict` or `two`. It is written only when
+      present, so T2b's examples serialize byte for byte. The entry of 2026-12-12's "tag `conflict`" is this field,
+      and `tag` stays direct or indirect. Every report breaks its metrics down by form, as it does by tag.
+  - **D3. The training split and its mix.** 24,640 examples:
+
+    | Part | Examples | Share of draws | Draws per example at N = 2,600 |
+    |---|---|---|---|
+    | T2b's training split, P singles | 4,800 | 16.2% | 2.8 |
+    | T2b's training split, P chains | 8,000 | 26.9% | 2.8 |
+    | Reversed chains, 25 × 320 | 8,000 | 26.9% | 2.8 |
+    | T2b's training split, U | 2,400 | 16.7% | 5.8 |
+    | Conflict, 2 × 120 | 240 | 1.7% | 5.8 |
+    | K, 3 × 80 | 240 | 1.7% | 5.8 |
+    | T2b's training split, O | 960 | 10.0% | 8.7 |
+
+    - T2b's 16,160 are the examples T2b trained on, regenerated byte for byte (its manifest's hash is checked), not
+      drawn again. Every example enters register form at training time through `DataGenerator.InView`.
+    - Each draw picks P with probability 0.7, U and K together with 0.2 (2,880 examples), and O with 0.1. It then
+      picks an example uniformly within that pool. Conflict and K are 10% of T2b's 2,400 U each. Conflict is 9.1% of
+      training U (2,640), because T2b's U are kept as they were.
+    - The draws are 2,600 × 32 = 83,200. P's examples are drawn about 2.8 times each (4.55 on T2b's data alone), and
+      single steps fall from 26.3% to 16.2% of draws. If D2 takes 13 reversed families, P is 16,960: single steps get
+      19.8% of draws, forward chains 33.0%, reversed chains 17.2%, and P's examples are drawn about 3.4 times each.
+    - In training, an instance is indirect with probability 0.4, as in T2b.
+  - **D4. Sources, seeds and code.**
+    - **T2b's sources are unchanged.** Its four source files and `data/data_manifest.json` stay as they are, and
+      gate 6 still regenerates T2b's three splits byte for byte from them.
+    - **Pass 2's sources are new.** They are in `data/pass2/`: `families.json` (the 30 families), `fragments.json`,
+      `values.json`, `lexicon.json` (the cue-word sets) and `data_manifest.json`, under the same licence, ASCII,
+      pool-size and reply rules.
+    - **Fresh pools.** Pass 2 has a fresh pool, prefixed `p2.`, for each of T2b's 31 pools (18 fragment pools, 13
+      value pools). It also has pools for the new families' layouts, reversing connectors and K's joiners. Each is
+      at least the size of the T2b pool it replaces, and is split 70 / 15 / 15 by T2b's partition rule. Loading
+      refuses a `p2.` entry that equals any T2b entry after §3.5's normalisation, before the audit runs.
+    - **Which shares feed which split.** The train shares feed only the 30 new families' training examples. The
+      validation and test shares feed every family's held examples, the 61 existing and the 30 new. T2b's held
+      shares are never drawn again.
+    - **Streams.** Pass 2's generator (version 2, seed 2026) keys every SplitMix64 stream as
+      `p2/<split>/<family>`, so no stream repeats one of T2b's. Without the prefix, an existing family's held cues
+      would repeat T2b's validation choices one for one.
+    - **Code.** `Category` gains K. `src/Doryn.Core/Training/Pass2Data.cs` draws the new families, builds the held
+      splits and writes the manifest; `DataSources` loads the second set. `PlanScorer` and `PlanMetrics` score K
+      and conflict. `BatchSampler` pools K with U, and is unchanged on T2b's data, so B-19's pins hold.
+    - **Output.** `doryn data --pass 2` writes `data/generated/pass2/{train,validation,test}.jsonl` (ignored) and
+      the manifest.
+    - **Sealing.** The manifest holds every source file's and every split's SHA-256, the counts of D1 and D3, the
+      audit's counts and the redraws. It is committed before any Pass 2 run. `train`, `select --matrix pass2`, the
+      exam and `probe-a2`'s Pass 2 mode refuse any other data.
+    - Struck: the brick proposes another layout in a new draft.
+  - **D5. The leakage audit** (`OverlapAudit`: requests at n = 4, values as whole texts).
+    - **Gated at zero:**
+      - Pass 2's validation against Pass 2's training split (which holds T2b's);
+      - Pass 2's test against Pass 2's training split and against Pass 2's validation;
+      - each of Pass 2's held splits against T2b's validation and against T2b's test.
+    - **T2b's held splits are never read from disk.** They are generated in memory from T2b's sources, as gate 6
+      already does. Any comparison with T2b's test outputs counts only, never a gram or an id.
+    - **Redraws.** As in T2b, the generator redraws a held candidate that overlaps an earlier split: T2b's three,
+      Pass 2's training split and, for test, Pass 2's validation. The manifest records the redraws.
+    - **Reported, not gated:** the new families' training examples against T2b's retired held splits, since no
+      Pass 2 score reads those splits. Struck: that pair is gated too, and the generator also redraws training
+      candidates that overlap them.
+  - **D6. The extractor check.**
+    - **On T2b, unchanged, first.** Gate 6's existing check still runs: the C# extractor reproduces the prototype's
+      counts, views and gold plans on T2b's training and validation splits, with the 15 + 42 `sum-scale*`
+      exceptions. It runs before Pass 2's data is generated.
+    - **On Pass 2.** When the data is generated, the Python prototype (`results/post-t2b/registers/`, unchanged) runs
+      once on Pass 2's training and validation splits, never on test, and its JSON is committed in
+      `results/pass2/registers/`. Gate 6 then compares the C# counts, views and gold plans with that JSON, as it does
+      on T2b. So the extractor is checked against an independent implementation on text it never saw.
+    - **Exceptions.** They must be exactly the `sum-scale*` and `rev-sum-scale*` plans where a summed number equals
+      k, counted and listed. If the prototype can't read a Pass 2 example (a K category, say), the brick stops and
+      the owner decides; the prototype isn't edited to fit.
+    - **Annotations.** Gate 6 also checks the generator's annotations against the extractor on every training and
+      validation example, as for T2b: every gold plan in register form reads all its registers and runs on them.
+    - **Report.** Coverage on Pass 2's validation (every literal a register, in how many of the 1,300 P requests).
+      For test, counts only, in the manifest.
+  - **D7. The four report-only options of §10.4, item 12.** None changes a split, a selection, the exam, adoption or
+    §9's bars. Each is locked or struck on its own:
+    - **(i) Giveaway-word count.** Per family of U, conflict, K and O, in each split, the requests that contain
+      "or", "which" or "maybe" as a token, reported with the audit (test: counts only). One gate 6 test, two
+      planted bugs.
+    - **(ii) P accuracy by chain length.** One, two and three steps (300 / 800 / 200 per held split), in every report
+      that breaks metrics down by chains: the validation curves, the selection and the exam. One test, two planted
+      bugs.
+    - **(iii) A register-form B0, reported as a second baseline.** B0 retrieves on the request view and copies
+      registers by number. It is reported beside the B0 that bar 1 reads, which stays the raw B0, so §9 doesn't
+      change. Two tests, three planted bugs. It adds one retrieval pass over each scored split to the exam, with no
+      model decode.
+    - **(iv) Q-E's repeats.** The retries whose plan equals the refused first plan byte for byte, counted with Q-E's
+      breakdown by hint. One test, two planted bugs.
+    - All four together: five tests and nine planted bugs.
+    - Left out, as §10.4 recommends: decoys and clause swaps, unseen-template slices and AUROC.
+  - **D8. The cost against the self-test.** Today there are 339 planted bugs, 178 of them in gate 6.
+    - **The data brick:** about ten gate 6 tests and 16 to 20 planted bugs (an estimate; the brick states its
+      count).
+    - **With D7's four:** about 364 to 368 in all, and 203 to 207 in gate 6, so 29 or 30 a shard on seven shards.
+    - **Time.** Generating Pass 2's data adds time to every gate 6 run, the control's and each planted bug's. The
+      brick measures it. If the slowest shard projects past 75 minutes, gate 6 runs as eight shards, with
+      `SELF_TEST_SHARDS` and the workflow's matrix changed together.
+  - **D9. What doesn't change.** The arms, seeds, budget, halting target, registers, D-retry, D-schema, selection,
+    the test read and adoption are as in the entries of 2026-12-12 and 2026-12-13. B0 retrieves over Pass 2's
+    training split, conflict and K included. No family splices an out-of-scope flag onto a P request.
+  - **Gates.** Markdown only. It runs `./bricks.sh --docs` and gate 0.

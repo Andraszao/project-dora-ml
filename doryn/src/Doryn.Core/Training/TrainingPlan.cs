@@ -168,8 +168,15 @@ public sealed class BatchSampler
     public BatchSampler(IReadOnlyList<Example> train, ulong seed)
     {
         if (train.Any(e => e.Split != Split.Train)) throw new ArgumentException("the batch sampler draws from the training split only");
-        _pools = [.. Enum.GetValues<Category>().Select(c => train.Where(e => e.Category == c).ToArray())];
-        if (_pools.Any(p => p.Length == 0)) throw new ArgumentException("every category needs training examples");
+        // Three pools, P, U and O; K (Pass 2, PATHWAY §12, 2026-12-14) is drawn with U, in file order, so T2b's data
+        // gives the pools, and so the batches, it always gave.
+        _pools =
+        [
+            [.. train.Where(e => e.Category == Category.P)],
+            [.. train.Where(e => e.Category is Category.U or Category.K)],
+            [.. train.Where(e => e.Category == Category.O)],
+        ];
+        if (_pools.Any(p => p.Length == 0)) throw new ArgumentException("P, U and O each need training examples");
         Seed = seed;
     }
 
@@ -185,7 +192,7 @@ public sealed class BatchSampler
         for (int i = 0; i < size; i++)
         {
             float u = rng.NextFloat();
-            var pool = _pools[u < TrainingPlan.PShare ? (int)Category.P : u < TrainingPlan.PuShare ? (int)Category.U : (int)Category.O];
+            var pool = _pools[u < TrainingPlan.PShare ? 0 : u < TrainingPlan.PuShare ? 1 : 2];
             batch[i] = pool[rng.NextInt(pool.Length)];
         }
         return batch;

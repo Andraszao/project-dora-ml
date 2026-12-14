@@ -42,6 +42,9 @@ public sealed record Example
     public required IReadOnlyList<SlotValue> Values { get; init; }
     public required IReadOnlyList<StepCue> Cues { get; init; }
 
+    /// <summary>Pass 2's form (PATHWAY §12, 2026-12-14): reversed, conflict or two; null for every other example.</summary>
+    public string? Form { get; init; }
+
     /// <summary>
     /// The request view this example is written in (PATHWAY_NEXT §2.6): 0, the generated example, or the view a model
     /// trains on, from <see cref="DataGenerator.InView"/>. Never serialized: the data files hold view 0 only.
@@ -54,7 +57,7 @@ public sealed record Example
     /// <summary>The values the audit compares: every slot but the closed ones, in request order.</summary>
     public IEnumerable<SlotValue> AuditedValues => Values.Where(v => !IsClosed(v.Slot));
 
-    public JsonObject ToJson() => new()
+    public JsonObject ToJson() => new JsonObject
     {
         ["id"] = Id, ["split"] = SplitNames.Of(Split), ["category"] = Category.ToString(), ["family"] = Family,
         ["tag"] = Indirect ? "indirect" : "direct", ["request"] = Request, ["trace"] = Trace, ["output"] = Output,
@@ -64,7 +67,7 @@ public sealed record Example
             ["slot"] = v.Slot, ["text"] = v.Text, ["start"] = v.Start, ["length"] = v.Length,
         }).ToArray()),
         ["cues"] = new JsonArray(Cues.Select(c => (JsonNode?)new JsonObject { ["role"] = c.Role, ["cue"] = c.Cue, ["phrase"] = c.Phrase }).ToArray()),
-    };
+    }.WithForm(Form);
 
     public static Example FromJson(JsonObject o) => new()
     {
@@ -81,7 +84,18 @@ public sealed record Example
                                                                        v["start"]!.GetValue<int>(), v["length"]!.GetValue<int>())).ToList(),
         Cues = ((JsonArray)o["cues"]!).Select(c => new StepCue(c!["role"]!.GetValue<string>(), c["cue"]!.GetValue<int>(),
                                                                  c["phrase"]!.GetValue<string>())).ToList(),
+        Form = o["form"]?.GetValue<string>(),
     };
+}
+
+internal static class ExampleJson
+{
+    /// <summary>Adds <c>form</c> last, and only when there is one, so T2b's examples keep their bytes.</summary>
+    public static JsonObject WithForm(this JsonObject o, string? form)
+    {
+        if (form is not null) o["form"] = form;
+        return o;
+    }
 }
 
 /// <summary>How many entries of a pool each split owns.</summary>
@@ -114,7 +128,7 @@ public sealed record DataSet(IReadOnlyList<Example> Train, IReadOnlyList<Example
 /// DORYN's own validator and run by its executor in a dry environment, explicit traces, and splits whose request
 /// 4-grams and values don't overlap. Deterministic: SplitMix64 from <see cref="Seed"/>, pools and families in file order.
 /// </summary>
-public sealed class DataGenerator
+public sealed partial class DataGenerator
 {
     public const int Version = 1;
     public const ulong Seed = 2026;
@@ -126,7 +140,7 @@ public sealed class DataGenerator
     {
         ["text"] = "objp.text", ["padded"] = "objp.text", ["rtext"] = "objp.text", ["rpadded"] = "objp.text",
         ["splittext"] = "objp.text", ["content"] = "objp.text", ["parts"] = "objp.parts", ["numbers"] = "objp.numbers",
-        ["expr"] = "objp.expr", ["cron"] = "objp.cron", ["jsontext"] = "objp.json", ["object"] = "objp.object",
+        ["expr"] = "objp.expr", ["cron"] = "objp.cron", ["jsontext"] = "objp.json", ["object"] = "objp.object", ["text2"] = "objp.text",
         ["fpath"] = "objp.file", ["folder"] = "objp.folder", ["url"] = "objp.url", ["topic"] = "objp.topic",
     };
 
@@ -172,9 +186,12 @@ public sealed class DataGenerator
         return shares;
     }
 
+    /// <summary>T2b's three splits. On Pass 2's sources it reads T2b's families and pools only, so its bytes don't change.</summary>
     public DataSet Generate()
     {
-        var pools = _src.Fragments.Select(kv => (kv.Key, kv.Value.Count)).Concat(_src.Values.Select(kv => (kv.Key, kv.Value.Count)));
+        static bool T2b(string pool) => !pool.StartsWith(DataSources.Pass2Prefix, StringComparison.Ordinal);
+        var pools = _src.Fragments.Where(kv => T2b(kv.Key)).Select(kv => (kv.Key, kv.Value.Count))
+                        .Concat(_src.Values.Where(kv => T2b(kv.Key)).Select(kv => (kv.Key, kv.Value.Count)));
         var shares = Partition(pools, Seed);
         var splits = new Dictionary<Split, List<Example>>();
         var redrawnOverlap = new Dictionary<Split, int>();
@@ -186,7 +203,7 @@ public sealed class DataGenerator
             var examples = new List<Example>();
             var requests = new HashSet<string>(StringComparer.Ordinal);
             int overlap = 0, other = 0;
-            foreach (var family in _src.Families)
+            foreach (var family in _src.Families.Where(f => f.IsT2b))
             {
                 var rng = new SplitMix64(Seed ^ DataSources.Fnv1a64($"{SplitNames.Of(split)}/{family.Id}"));
                 int quota = Quota(family, split);
@@ -229,16 +246,21 @@ public sealed class DataGenerator
 
     // ---- one candidate ------------------------------------------------------------------------------------------------
 
-    private Example? Draw(Family family, Split split, int index, SplitMix64 rng, IReadOnlyDictionary<string, PoolShare> shares)
+    /// <param name="pass2">Pass 2's draw (PATHWAY §12, 2026-12-14): pools prefixed <c>p2.</c>, ids prefixed <c>p2/</c>,
+    /// the new forms, and a held family's indirect count fixed at ⌊0.4 q + 0.5⌋ wherever its roles have indirect cues.</param>
+    /// <param name="quota">The family's quota in this split (Pass 2's held indirect count reads it).</param>
+    private Example? Draw(Family family, Split split, int index, SplitMix64 rng, IReadOnlyDictionary<string, PoolShare> shares,
+                          bool pass2 = false, int quota = 0)
     {
-        var d = new Drawer(_src, shares, split, rng);
+        if (family.Form is "conflict" or "two") return DrawParts(family, split, index, rng, shares, quota);
+        var d = new Drawer(_src, shares, split, rng, pass2 ? DataSources.Pass2Prefix : "");
         var rb = new RequestBuilder();
         var cues = new List<StepCue>();
         bool indirect;
         string trace, output;
         if (family.Category == Category.P)
         {
-            indirect = split == Split.Train ? rng.NextFloat() < TrainIndirect : index < HeldIndirect;
+            indirect = split == Split.Train ? rng.NextFloat() < TrainIndirect : index < (pass2 ? IndirectCount(quota) : HeldIndirect);
             int chosen = indirect ? rng.NextInt(family.Steps.Count) : -1;
             var picked = family.Steps.Select((s, i) =>
             {
@@ -247,16 +269,27 @@ public sealed class DataGenerator
                 var (cue, k) = pool[rng.NextInt(pool.Count)];
                 return (Step: s, Role: role, Cue: cue, Index: k);
             }).ToList();
-            string layout = d.Fragment("layouts");
+            bool reversed = family.Form == "reversed";
+            string layout = d.Fragment(reversed ? "layouts.rev" : "layouts");
             string objSlot = family.Steps[0].Obj!;
-            RenderLayout(layout, rb, d, objSlot, () =>
-            {
-                for (int i = 1; i < picked.Count; i++)
+            RenderLayout(layout, rb, d, objSlot, reversed
+                ? () =>
                 {
-                    rb.Lit(d.Fragment("connectors"));
-                    RenderCue(picked[i].Cue, picked[i].Step.Bind, rb, d, () => rb.Lit(d.Fragment("anaphors.result")));
+                    // Pass 2's reversed chains name the later steps last to first, each before a reversing connector.
+                    for (int i = picked.Count - 1; i >= 1; i--)
+                    {
+                        RenderCue(picked[i].Cue, picked[i].Step.Bind, rb, d, () => rb.Lit(d.Fragment("anaphors.result")));
+                        rb.Lit(d.Fragment("connectors.rev"));
+                    }
                 }
-            }, (form, writeObj) => RenderCue(picked[0].Cue, picked[0].Step.Bind, rb, d, writeObj));
+                : () =>
+                {
+                    for (int i = 1; i < picked.Count; i++)
+                    {
+                        rb.Lit(d.Fragment("connectors"));
+                        RenderCue(picked[i].Cue, picked[i].Step.Bind, rb, d, () => rb.Lit(d.Fragment("anaphors.result")));
+                    }
+                }, (form, writeObj) => RenderCue(picked[0].Cue, picked[0].Step.Bind, rb, d, writeObj));
             cues.AddRange(picked.Select(p => new StepCue(p.Role.Name, p.Index, p.Cue.TracePhrase)));
             trace = string.Join("\n", picked.Select((p, i) => $"{i + 1}: {p.Role.Action} <- \"{p.Cue.TracePhrase}\""));
             var used = new HashSet<string>(StringComparer.Ordinal);
@@ -268,7 +301,15 @@ public sealed class DataGenerator
         else
         {
             var role = _src.Roles[family.Role!];
-            int k = rng.NextInt(role.Cues.Count);
+            int k;
+            if (pass2 && split != Split.Train && role.Cues.Any(c => c.Indirect) && role.Cues.Any(c => !c.Indirect))
+            {
+                // Pass 2's held U: the indirect count is fixed, as P's; O's roles have no indirect cue and draw as T2b's.
+                bool wantIndirect = index < IndirectCount(quota);
+                var pool = role.Cues.Select((c, i) => (c, i)).Where(x => x.c.Indirect == wantIndirect).ToList();
+                k = pool[rng.NextInt(pool.Count)].i;
+            }
+            else k = rng.NextInt(role.Cues.Count);
             var cue = role.Cues[k];
             indirect = cue.Indirect;
             if (family.Category == Category.U)
@@ -296,8 +337,9 @@ public sealed class DataGenerator
         if (SequenceTokens(request, trace, output) > MaxSequenceTokens) return null;
         return new Example
         {
-            Id = $"{SplitNames.Of(split)}/{family.Id}/{index + 1:D4}", Split = split, Category = family.Category, Family = family.Id,
-            Indirect = indirect, Request = request, Trace = trace, Output = output, Values = rb.Spans.ToList(), Cues = cues,
+            Id = $"{(pass2 ? Pass2IdPrefix : "")}{SplitNames.Of(split)}/{family.Id}/{index + 1:D4}", Split = split, Category = family.Category,
+            Family = family.Id, Indirect = indirect, Request = request, Trace = trace, Output = output, Values = rb.Spans.ToList(), Cues = cues,
+            Form = family.Form,
         };
     }
 
@@ -326,6 +368,14 @@ public sealed class DataGenerator
     public string? Rebuild(string familyId, IReadOnlyList<StepCue> cues, IReadOnlyDictionary<string, string> slotTexts)
     {
         var family = _src.Families.FirstOrDefault(f => f.Id == familyId) ?? throw new DataException($"no family '{familyId}'");
+        // K's reply names its parts (PATHWAY §12, 2026-12-14): the template filled from the cues' roles.
+        if (family.Category == Category.K)
+            return cues.Count == 2
+                ? JsonValues.ToCompact(new JsonObject
+                {
+                    ["kind"] = "reply", ["text"] = DataSources.FillReply(family.Reply!, _src.PartNames[cues[0].Role], _src.PartNames[cues[1].Role]),
+                })
+                : throw new DataException($"family {familyId}: a K example has two cues");
         if (family.Category != Category.P) return JsonValues.ToCompact(new JsonObject { ["kind"] = "reply", ["text"] = family.Reply });
         if (cues.Count != family.Steps.Count) throw new DataException($"family {familyId}: {cues.Count} cues for {family.Steps.Count} steps");
         var picked = family.Steps.Select((s, i) =>
@@ -366,7 +416,7 @@ public sealed class DataGenerator
         }
         switch (slot)
         {
-            case "text" or "content" or "prefix" or "padded" or "rtext" or "rpadded" or "find" or "find2" or "with" or "with2"
+            case "text" or "text2" or "content" or "prefix" or "padded" or "rtext" or "rpadded" or "find" or "find2" or "with" or "with2"
                 or "splittext" or "cron":
             {
                 string s = Unquote(text);
@@ -456,8 +506,8 @@ public sealed class DataGenerator
     public static SlotForm FormOf(string slot) => slot switch
     {
         "parts" or "numbers" => SlotForm.List,
-        "text" or "content" or "prefix" or "padded" or "rtext" or "rpadded" or "find" or "find2" or "with" or "with2" or "splittext"
-            or "cron" or "k" or "object" or "b" or "body" or "jsontext" or "path" => SlotForm.Register,
+        "text" or "text2" or "content" or "prefix" or "padded" or "rtext" or "rpadded" or "find" or "find2" or "with" or "with2"
+            or "splittext" or "cron" or "k" or "object" or "b" or "body" or "jsontext" or "path" => SlotForm.Register,
         _ => SlotForm.Literal,
     };
 
@@ -744,7 +794,8 @@ public sealed class DataGenerator
     }
 
     /// <summary>Draws fragments and values from one split's share; a slot is drawn once per candidate.</summary>
-    private sealed class Drawer(DataSources src, IReadOnlyDictionary<string, PoolShare> shares, Split split, SplitMix64 rng) : ISlotSource
+    private sealed class Drawer(DataSources src, IReadOnlyDictionary<string, PoolShare> shares, Split split, SplitMix64 rng, string prefix = "")
+        : ISlotSource
     {
         private readonly Dictionary<string, (string Text, JsonNode? Json)> _slots = new(StringComparer.Ordinal);
         private JsonObject? _json, _replace;
@@ -757,9 +808,9 @@ public sealed class DataGenerator
             return share[rng.NextInt(share.Length)];
         }
 
-        public string Fragment(string pool) => src.Fragments[pool][PickIndex(pool)];
+        public string Fragment(string pool) => src.Fragments[prefix + pool][PickIndex(prefix + pool)];
 
-        private JsonNode Value(string pool) => src.Values[pool][PickIndex(pool)];
+        private JsonNode Value(string pool) => src.Values[prefix + pool][PickIndex(prefix + pool)];
 
         private string Str(string pool) => Value(pool).GetValue<string>();
 
@@ -802,6 +853,14 @@ public sealed class DataGenerator
                 case "text" or "content" or "prefix":
                 {
                     string s = Str(slot == "prefix" ? "prefix" : "text");
+                    return (Quote(s), s);
+                }
+                case "text2":
+                {
+                    // Pass 2's K: a second text, never the first.
+                    string other = Text("text");
+                    string s;
+                    do s = Str("text"); while (Quote(s) == other);
                     return (Quote(s), s);
                 }
                 case "padded":

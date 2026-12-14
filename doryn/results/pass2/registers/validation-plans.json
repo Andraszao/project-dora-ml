@@ -1,0 +1,29 @@
+{
+ "P": 1300,
+ "plans_sha256": "808b81a89df97eff757147742017643249b5972abb95c7495c66a5b97224d276",
+ "views_sha256": "5cf7176198c163caaedc3f1c23efea39fa4faebed721d764a905a09ded14280b",
+ "ambiguous": [
+  "p2/validation/sum-scale/0006",
+  "p2/validation/sum-scale/0009",
+  "p2/validation/sum-scale/0011",
+  "p2/validation/sum-scale/0017",
+  "p2/validation/sum-scale-prefix/0004",
+  "p2/validation/sum-scale-prefix/0005",
+  "p2/validation/sum-scale-prefix/0009",
+  "p2/validation/rev-sum-scale/0011",
+  "p2/validation/rev-sum-scale/0012",
+  "p2/validation/rev-sum-scale/0013",
+  "p2/validation/rev-sum-scale/0015",
+  "p2/validation/rev-sum-scale/0017",
+  "p2/validation/rev-sum-scale-prefix/0002",
+  "p2/validation/rev-sum-scale-prefix/0003",
+  "p2/validation/rev-sum-scale-prefix/0005",
+  "p2/validation/rev-sum-scale-prefix/0006",
+  "p2/validation/rev-sum-scale-prefix/0008",
+  "p2/validation/rev-sum-scale-prefix/0010",
+  "p2/validation/rev-sum-scale-prefix/0011",
+  "p2/validation/rev-sum-scale-prefix/0017",
+  "p2/validation/rev-sum-scale-prefix/0018",
+  "p2/validation/rev-sum-scale-prefix/0019"
+ ]
+}

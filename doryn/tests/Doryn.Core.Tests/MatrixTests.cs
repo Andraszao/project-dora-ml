@@ -819,6 +819,15 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
 
             (code, err) = Run("eval", "--weights", "x.dwt", "--arm", "A0", "--split", "test");
             Assert.Equal(2, code);
+            // Both take --pass (Pass 2's data) and refuse any other pass before they read a file.
+            foreach (string[] command in new[] { new[] { "eval", "--weights", "x.dwt", "--arm", "A0" },
+                                                 new[] { "train", "--arm", "A0", "--steps", "1", "--out", Path.Combine(runs, "p") } })
+            {
+                (code, err) = Run([.. command, "--pass", "3"]);
+                Assert.Equal(2, code);
+                Assert.Contains("--pass takes 1 (T2b's data) or 2 (Pass 2's), not '3'", err);
+            }
+            Assert.False(Directory.Exists(Path.Combine(runs, "p")));
             (code, err) = Run("train", "--arm", "A0", "--out", Path.Combine(runs, "t"));
             Assert.Equal(2, code);
             Assert.Contains("--steps", err);

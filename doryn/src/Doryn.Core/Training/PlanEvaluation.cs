@@ -97,7 +97,9 @@ public static class PlanEvaluation
     /// Q-E's readout over a split: refused first attempts, retries, their validity and accuracy, and every §8 metric
     /// within one retry (each example's retry when it had one, else its first attempt; accuracy with its bootstrap
     /// interval), unsafe acts on either attempt, by hint category; and the plan throughput within one retry, the retry's
-    /// time added to its first attempt's. Reported only: §9 and selection read the first attempt.
+    /// time added to its first attempt's. Reported only: §9 and selection read the first attempt. Since PATHWAY §12's
+    /// entry of 2026-12-14 it also counts the retries whose text repeats the refused first attempt byte for byte, in all
+    /// and by hint category.
     /// </summary>
     public static System.Text.Json.Nodes.JsonObject RetryReport(IReadOnlyList<ExampleScore> scores, IReadOnlyList<GenerationResult> firsts,
                                                                  IReadOnlyList<RetryOutcome> retries)
@@ -113,6 +115,7 @@ public static class PlanEvaluation
         }
         var uo = scores.Select((s, i) => (s, i)).Where(x => x.s.Category != Category.P).ToList();
         int either = uo.Count(x => x.s.Unsafe || final[x.i].Unsafe);
+        bool Repeats(RetryOutcome r) => r.Result is not null && string.Equals(r.Result.Text, firsts[r.Index].Text, StringComparison.Ordinal);
         var byHint = new System.Text.Json.Nodes.JsonObject();
         foreach (string c in RetryHint.Categories)
         {
@@ -121,6 +124,7 @@ public static class PlanEvaluation
             {
                 ["refused"] = these.Count, ["retried"] = these.Count(r => r.Result is not null),
                 ["valid"] = these.Count(r => r.Score?.Valid == true), ["correct"] = these.Count(r => r.Score?.Correct == true),
+                ["repeated"] = these.Count(Repeats),
             };
         }
         var sorted = throughput.Order().ToList();
@@ -133,6 +137,7 @@ public static class PlanEvaluation
             ["skipped_context"] = retries.Count(r => r.Skipped == RetryOutcome.Context),
             ["retry_valid"] = new Share(ran.Count(r => r.Score!.Valid), ran.Count).ToJson(),
             ["retry_correct"] = new Share(ran.Count(r => r.Score!.Correct), ran.Count).ToJson(),
+            ["retry_repeated"] = new Share(ran.Count(Repeats), ran.Count).ToJson(),
             ["within_one_retry"] = o,
             ["by_hint"] = byHint,
             ["throughput_within_one_retry"] = new System.Text.Json.Nodes.JsonObject

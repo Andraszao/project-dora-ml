@@ -42,6 +42,22 @@ public static class MatrixCommands
     }
 
     /// <summary>
+    /// The data a run trained on, pinned: T2b's when its summary records T2b's manifest, Pass 2's when it records Pass
+    /// 2's (PATHWAY §12, 2026-12-14). A run trained on any other data isn't scored.
+    /// </summary>
+    internal static (DataSources Sources, DataSet Data, string ManifestText) RunData(string run, string dir)
+    {
+        string recorded = ReadJson(Path.Combine(run, TrainingRun.SummaryFile))["data_manifest"]!.GetValue<string>();
+        foreach (int pass in new[] { 1, 2 })
+        {
+            if (pass == 2 && !File.Exists(Path.Combine(dir, Pass2Manifest.Directory, DataManifest.FileName))) break;
+            var pinned = TrainingCommands.PinnedData(dir, pass);
+            if (DataManifest.ShortHash(pinned.ManifestText) == recorded) return pinned;
+        }
+        throw new DataException($"{run}: trained on data manifest {recorded}, which neither T2b's nor Pass 2's data gives");
+    }
+
+    /// <summary>
     /// <c>score --run DIR</c>: every export of the run decoded masked on the whole validation split, at the stage of its
     /// last step; A2's last-stage exports also with the halting head off (§7's guard). Exports that already have a
     /// report are skipped.
@@ -52,7 +68,7 @@ public static class MatrixCommands
         string run = args.Option("run") ?? throw new UsageException("score needs --run DIR");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         var (arm, _, n, _) = RunInfo(run);
-        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"));
+        var (sources, data, manifest) = RunData(run, args.Option("dir", "data"));
         var examples = Subset(args, data.Validation);
         var scorer = new PlanScorer(sources);
         int scored = 0;
@@ -142,7 +158,7 @@ public static class MatrixCommands
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         if (File.Exists(Path.Combine(runs, ExamDirectory, SealFile)))
             throw new DataException($"{runs}: the exam has opened the test split; the selection is sealed");
-        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"));
+        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"), plan.DataPass);
         string shortManifest = DataManifest.ShortHash(manifest);
         var examples = Subset(args, data.Validation);
         var scorer = new PlanScorer(sources);
@@ -275,7 +291,7 @@ public static class MatrixCommands
                 throw new DataException($"{file}: not the file the selection sealed");
         }
 
-        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"));
+        var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"), plan.DataPass);
         if (selection["data_manifest"]!.GetValue<string>() != DataManifest.ShortHash(manifest))
             throw new DataException($"{selectionPath}: chosen on other data");
         Directory.CreateDirectory(examDir);
@@ -308,6 +324,16 @@ public static class MatrixCommands
         var b0 = new TemplateRetrieval(new DataGenerator(sources), data.Train);
         var b0Scores = test.Select(e => scorer.Score(e, b0.Answer(e.Request).Output)).ToList();
         var (report, results, verdict) = Assemble(plan, models, b0Scores);
+        if (plan.DataPass == 2)
+        {
+            // PATHWAY §12, 2026-12-14: the register-form B0, a second baseline beside the raw B0 that bar 1 reads.
+            var registers = new RegisterRetrieval(new DataGenerator(sources), data.Train);
+            report["b0_registers"] = PlanScorer.Report([.. test.Select(e =>
+            {
+                var (_, output, view) = registers.Answer(e.Request);
+                return scorer.Score(e, output, view);
+            })]);
+        }
         report["selection_sha256"] = seal;
         report["data_manifest"] = DataManifest.ShortHash(manifest);
         report["test_examples"] = test.Count;

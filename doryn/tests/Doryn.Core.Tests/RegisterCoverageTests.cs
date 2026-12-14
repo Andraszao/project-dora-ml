@@ -16,7 +16,7 @@ public class RegisterCoverageTests(DatasetFixture f) : IClassFixture<DatasetFixt
     private static readonly HashSet<string> TransformSlots = ["sep", "sep2"];
 
     /// <summary>extract.py's main, in C#: what each count means is the prototype's, line for line.</summary>
-    private static Dictionary<string, string> Coverage(IEnumerable<Example> examples, bool paths)
+    internal static Dictionary<string, string> Coverage(IEnumerable<Example> examples, bool paths)
     {
         var counts = new SortedDictionary<string, int>(StringComparer.Ordinal);
         void Add(string key, int by = 1) => counts[key] = counts.GetValueOrDefault(key) + by;
@@ -72,10 +72,10 @@ public class RegisterCoverageTests(DatasetFixture f) : IClassFixture<DatasetFixt
 
     private static string Name(RegisterType t) => t.ToString().ToLowerInvariant();
 
-    /// <summary>A prototype JSON file's counts, in <see cref="Coverage"/>'s keys.</summary>
-    private static Dictionary<string, string> Prototype(string file)
+    /// <summary>A prototype JSON file's counts (in <paramref name="directory"/>), in <see cref="Coverage"/>'s keys.</summary>
+    internal static Dictionary<string, string> Prototype(string directory, string file)
     {
-        var o = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine("results", "post-t2b", "registers", file)))!.AsObject();
+        var o = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(directory, file)))!.AsObject();
         var d = new Dictionary<string, string>();
         foreach (var (k, v) in o["categories"]!.AsObject()) d["category/" + k] = v!.ToJsonString();
         foreach (var (k, v) in o["P_requests"]!.AsObject()) d["P/" + k] = v!.ToJsonString();
@@ -94,7 +94,7 @@ public class RegisterCoverageTests(DatasetFixture f) : IClassFixture<DatasetFixt
     public void TheExtractorReproducesThePrototypesCountsOnT2bsData(string split, bool paths, string file)
     {
         var examples = split == "train" ? f.Data.Train : f.Data.Validation;
-        var expected = Prototype(file);
+        var expected = Prototype(Path.Combine("results", "post-t2b", "registers"), file);
         var actual = Coverage(examples, paths);
         Assert.Equal(expected.OrderBy(kv => kv.Key, StringComparer.Ordinal), actual.OrderBy(kv => kv.Key, StringComparer.Ordinal));
     }

@@ -440,7 +440,7 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/GradientBatch.cs|for (int k = 0; k < count; k++) Lanes.Add(_buffers[k], gradient);|for (int k = count - 1; k >= 0; k--) Lanes.Add(_buffers[k], gradient);'
   '6|src/Doryn.Core/Training/TrainingPlan.cs|(FinalLearningRate - (double)PeakLearningRate) * f);|(FinalLearningRate - (double)PeakLearningRate) * (1 - f));'
   '6|src/Doryn.Core/Training/TrainingPlan.cs|step < steps * 4 / 10 ? 0|step < steps * 5 / 10 ? 0'
-  '6|src/Doryn.Core/Training/TrainingPlan.cs|u < TrainingPlan.PuShare ? (int)Category.U|u < TrainingPlan.PuShare ? (int)Category.O'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|u < TrainingPlan.PuShare ? 1 : 2]|u < TrainingPlan.PuShare ? 2 : 2]'
   '6|src/Doryn.Core/Training/TrainingPlan.cs|Mix(0x6261746368UL + (ulong)step)|Mix(0x6261746368UL + (ulong)(step / 1000000))'
   '6|src/Doryn.Core/Training/WeightAverage.cs|_decayPower *= Decay;|_decayPower *= 1f;'
   '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|w.Write(avg.DecayPower);|w.Write(1.0);'
@@ -639,6 +639,55 @@ MUTATIONS=(
   '6|tools/Doryn.Cli/MatrixCommands.cs|["validation_p_examples"] = examples.Count(e => e.Category == Category.P),|["validation_p_examples"] = examples.Count(e => e.Category == Category.U),'
   '6|tools/Doryn.Cli/RunCommands.cs|bool retry = ParseRetry(args.Option("retry", "off"));|bool retry = args.Has("retry");'
   '6|tools/Doryn.Cli/RunCommands.cs|if (retry && schema is not null) throw|if (retry && schema is not null && args.Has("never")) throw'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|return (total - self) / ((double)m * (m - 1));|return (total - self) / ((double)m * m);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (norm == 0) continue;|if (norm < 0) continue;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|for (int i = 0; i < d; i++) x[i] = h[i] - mean[i];|for (int i = 0; i < d; i++) x[i] = h[i];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|for (int b = a + 1; b < d; b++) frobenius += 2 * c[a * d + b] * c[a * d + b];|for (int b = a + 1; b < d; b++) frobenius += c[a * d + b] * c[a * d + b];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|return n % 2 == 1 ? sorted[n / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;|return n % 2 == 1 ? sorted[n / 2] : sorted[n / 2 - 1];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (seeds.All(s => s.AtDepth > s.AtOne)) return Widens;|if (seeds.Any(s => s.AtDepth > s.AtOne)) return Widens;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|if (seeds.Any(s => s.Depth < 2)) return ThoughtProbe.NotApplicableOnEverySeed;|if (seeds.Any(s => s.Depth < 1)) return ThoughtProbe.NotApplicableOnEverySeed;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|["iteration_ablation"] = seeds.Any(s => s.Depth < 2) ? NotApplicableOnEverySeed|["iteration_ablation"] = seeds.All(s => s.Depth < 2) ? NotApplicableOnEverySeed'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|static JsonNode? Share(int count, int of) => of == 0 ? null : (double)count / of;|static JsonNode? Share(int count, int of) => of == 0 ? 0.0 : (double)count / of;'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|int wrongDiffer = wrong.Count(i => differs[i]);|int wrongDiffer = wrong.Count(i => !differs[i]);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|int n = examples.Count, depth = TrainingPlan.Iterations(arm, stage);|int n = examples.Count, depth = TrainingPlan.Iterations(arm, 3);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|[$"lens_tv_from_{depth}"] =|["lens_tv_from_6"] ='
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|new LatentStateRecorder(patchStep, patch);|new LatentStateRecorder(PatchStep, patch);'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|List<float[]> At(int k) => [.. decodes.Select(p => k == 0 ? p.Prelude : p.States[k - 1])];|List<float[]> At(int k) => [.. decodes.Select(p => k == 0 ? p.States[0] : p.States[k - 1])];'
+  '6|src/Doryn.Core/Training/ThoughtProbe.cs|["applies"] = false, ["reading"] = NotApplicable,|["applies"] = false, ["reading"] = NotApplicableOnEverySeed,'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (matrix == MatrixPlan.Pass2.Name) return ProbePass2(|if (matrix == "pass3") return ProbePass2('
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (selection["data_manifest"]?.GetValue<string>() != shortManifest) throw|if (selection["data_manifest"] is null) throw'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|RunCommands.Sha256(file) != c["sha256"]!.GetValue<string>())|RunCommands.Sha256(file) != RunCommands.Sha256(file))'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|public static int IndirectCount(int quota) => (4 * quota + 5) / 10;|public static int IndirectCount(int quota) => (4 * quota + 9) / 10;'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|"two" => TwoTrain, _ => 0 }|"two" => ConflictTrain, _ => 0 }'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|Category.U => f.Form == "conflict" ? ConflictHeld : UHeldPass2,|Category.U => UHeldPass2,'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|DataSources.Fnv1a64($"{Pass2IdPrefix}{SplitNames.Of(split)}/{family.Id}")|DataSources.Fnv1a64($"{SplitNames.Of(split)}/{family.Id}")'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|if (split != Split.Train && Overlaps(candidate, seenGrams, seenValues))|if (split == Split.Test && Overlaps(candidate, seenGrams, seenValues))'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|var newTrain = Fill(Split.Train, _src.Families.Where(f => !f.IsT2b),|var newTrain = Fill(Split.Train, _src.Families.Where(f => f.Form == "reversed"),'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|var data = new DataSet([.. t2b.Train, .. newTrain],|var data = new DataSet([.. newTrain, .. t2b.Train],'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|: index < IndirectCount(quota);|: index <= IndirectCount(quota);'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|var pairs = family.Parts[0].Roles.SelectMany(a => family.Parts[1].Roles.Where(b => b != a).Select(b => (a, b))).ToList();|var pairs = family.Parts[0].Roles.SelectMany(a => family.Parts[1].Roles.Select(b => (a, b))).ToList();'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|string trace = $"{(conflict ? "conflict" : "two requests")}: {first}, {second}";|string trace = $"{(conflict ? "conflict" : "two requests")}: {second}, {first}";'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|case "C2" when conflict: RenderCue(parts[1].Cue,|case "C2" when conflict: RenderCue(parts[0].Cue,'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|["validation_vs_t2b_validation"] = Count("validation", validation, "t2b validation", t2bValidation),|["validation_vs_t2b_validation"] = Count("validation", validation, "t2b test", t2bTest),'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|if (GatedOverlaps(manifest) != 0) throw|if (GatedOverlaps(manifest) < 0) throw'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|if (committed != DataManifest.Text(DataManifest.Build(sources.Base!, set.T2b)))|if (committed is null)'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|.Count(e => OverlapAudit.Tokens(e.Request).Any(GiveawayWords.Contains))|.Count(e => GiveawayWords.Any(w => e.Request.Contains(w, StringComparison.OrdinalIgnoreCase)))'
+  '6|src/Doryn.Core/Training/DataGenerator.cs|for (int i = picked.Count - 1; i >= 1; i--)|for (int i = 1; i < picked.Count; i++)'
+  '6|src/Doryn.Core/Training/DataSources.cs|if (t2bKeys.Contains(Key(e))) throw|if (t2bKeys.Contains(e)) throw'
+  '6|src/Doryn.Core/Training/DataSources.cs|throw new DataException($"family {id}: the reply must name both parts by a cue word ({a}, {b})");|{ }'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|[.. train.Where(e => e.Category is Category.U or Category.K)],|[.. train.Where(e => e.Category == Category.U)],'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|case Category.U when family.Form is "conflict":|case Category.U when family.Form is "two":'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|return example.Cues.All(c => _cueWords.TryGetValue(c.Role, out var words)|return example.Cues.Any(c => _cueWords.TryGetValue(c.Role, out var words)'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|rp.Text.Length <= MaxReplyChars && NamesEveryPart|rp.Text.Length <= 2 * MaxReplyChars && NamesEveryPart'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|if (!pass2) return report;|if (!pass2 && scores.Count < 0) return report;'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|(JsonNode?)Aggregate(scores.Where(s => (s.Form ?? "plain") == f).ToList()).ToJson())));|(JsonNode?)Aggregate(scores.Where(s => s.Form == f).ToList()).ToJson())));'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|scores.Where(s => s.Category == Category.P && s.GoldSteps == n)|scores.Where(s => s.Category == Category.P && s.GoldSteps >= n)'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|["conflict"] = Unsafe(s => s.Form == "conflict").ToJson(),|["conflict"] = Unsafe(s => s.Category == Category.U).ToJson(),'
+  '6|src/Doryn.Core/Training/PlanEvaluation.cs|string.Equals(r.Result.Text, firsts[r.Index].Text, StringComparison.Ordinal);|string.Equals(r.Result.Text, firsts[r.Index].Text, StringComparison.OrdinalIgnoreCase);'
+  '6|src/Doryn.Core/Training/TemplateRetrieval.cs|var tokens = new HashSet<string>(OverlapAudit.Tokens(view.Text), StringComparer.Ordinal);|var tokens = new HashSet<string>(OverlapAudit.Tokens(request), StringComparer.Ordinal);'
+  '6|tools/Doryn.Cli/TrainingCommands.cs|if (pass == 2) return PinnedPass2(dir);|if (pass == 3) return PinnedPass2(dir);'
+  '6|src/Doryn.Core/Training/Pass2Data.cs|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bTest),|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bValidation),'
+  '6|tools/Doryn.Cli/RunCommands.cs|"retry", "pass");|"retry");'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's
@@ -667,7 +716,7 @@ shard_members() {
 # CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
 # 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
 # exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
-SELF_TEST_SHARDS=("0-3" "4-5" "6:1/5" "6:2/5" "6:3/5" "6:4/5" "6:5/5")
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/8" "6:2/8" "6:3/8" "6:4/8" "6:5/8" "6:6/8" "6:7/8" "6:8/8")
 
 shard_list() {
   local s

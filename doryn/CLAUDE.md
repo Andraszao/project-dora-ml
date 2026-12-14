@@ -27,9 +27,9 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 ```
 SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-19)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
 RESULTS.md               B-11's measured results (T2b, 2026-12-12); results/t2b/ holds the JSON reports behind it
-PATHWAY_NEXT.md          B-18: the next pass's draft; its locked defaults are PATHWAY §12's entries of 2026-12-12
-                         and 2026-12-13 (A2-1, the post-selection thought readout, and its direction statistics,
-                         one-iteration disagreement and false asks)
+PATHWAY_NEXT.md          B-18: the next pass's draft; its locked defaults are PATHWAY §12's entries of 2026-12-12,
+                         2026-12-13 (A2-1, the post-selection thought readout, and its direction statistics,
+                         one-iteration disagreement and false asks) and 2026-12-14 (Pass 2's data, as built)
 Directory.Build.props    net8.0, C# 12, warnings as errors, deterministic
 schemas/                 workflow.schema.json, action-plan.schema.json (embedded into Doryn.Core; the validator uses THESE)
 src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 checks the references)
@@ -53,9 +53,15 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              WeightAverage (ported from dora-bio, MIT), TrainingCheckpoint, PlanEvaluation (T4); TrainingRun (a run
              directory that resumes), Matrix (export schedule, HaltingGuard, Selection, MatrixPlan: T2b's and Pass 2's
              arms and comparisons, Adoption, ThoughtStats) (T2b);
-             ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export);
-             RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry)
+             ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export;
+             ProbeModel and ThoughtDirection: Q-I's readout of a chosen A2 or A2-O checkpoint at its stage);
+             RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry);
+             Pass2Data (PATHWAY §12, 2026-12-14: Pass 2's splits on top of T2b's, and Pass2Manifest)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
+  pass2/                 Pass 2's four sources (29 new families, `p2.` pools, cue words) and its data_manifest.json;
+                         its splits go to generated/pass2/. `doryn data write|check --pass 2`
+results/                 T2b's reports (t2b/), the post-T2b measurements (post-t2b/), and pass2/registers/: the
+                         unchanged register prototype's run on Pass 2's train and validation, which gate 6 reads
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
                          ProbeCommands: probe-a2, after the exam)
@@ -121,7 +127,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   strings, never by hash alone. Only `doryn exam` reads the test split: through a sealed, complete `selection.json`
   whose files keep their SHA-256, and once (its `report.json` ends it). Don't add another reader, and don't run
   anything heavy beside the exam: it times §8's throughput. Only `doryn probe-a2` passes an `ILatentProbe` (B-14), it
-  reads validation only, and it refuses to start before `runs/t2b/exam/report.json` exists (gate 0's `probe_check`).
+  reads validation only, and it refuses to start before its runs' `exam/report.json` exists (gate 0's `probe_check`).
+  It takes its mode from the sealed selection: `"matrix": "pass2"` runs Q-I on the chosen A2 and A2-O files at their
+  stages, and a selection with no matrix (T2b's) runs B-14's T2b mode, whose output must stay byte for byte.
   An arm that `TrainingPlan.Ships` refuses (A2-1, Q-B's comparator) is selected and examined like any other, but
   `Adoption` gives it no bars and never ranks, adopts or exports it: keep every new arm's shipping status explicit,
   and keep the matrix a named `MatrixPlan` that the sealed selection records.
@@ -202,7 +210,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 321 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 370 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

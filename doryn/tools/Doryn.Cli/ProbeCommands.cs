@@ -10,6 +10,9 @@ namespace Doryn.Cli;
 /// start before the exam has reported, so the selection is sealed and nothing it does can reach §5–§9 or the exam's
 /// timing. Results go to <c>DIR/probe/</c>: one report per A2 seed as it finishes, the k = 6 decodes' states and lens
 /// (<see cref="ThoughtProbe.Export"/>), and <c>report.json</c> with the readings.
+/// A selection sealed for Pass 2's matrix (<c>"matrix": "pass2"</c>) runs Q-I instead (PATHWAY §12, 2026-12-13): the
+/// same analyses, the direction statistics and the one-iteration comparison, on each chosen A2 and A2-O checkpoint at
+/// its own stage. T2b's runs, whose selection names no matrix, are probed as before.
 /// </summary>
 public static class ProbeCommands
 {
@@ -23,6 +26,12 @@ public static class ProbeCommands
         string exam = Path.Combine(runs, MatrixCommands.ExamDirectory, MatrixCommands.ExamReport);
         if (!File.Exists(exam))
             throw new DataException($"{exam} doesn't exist: probe-a2 runs only after the exam has reported (PATHWAY §12)");
+        string selectionPath = Path.Combine(runs, MatrixCommands.SelectionFile);
+        var selection = File.Exists(selectionPath) ? MatrixCommands.ReadJson(selectionPath) : null;
+        string? matrix = selection?["matrix"]?.GetValue<string>();
+        if (matrix == MatrixPlan.Pass2.Name) return ProbePass2(args, o, runs, selectionPath, selection!);
+        if (matrix is not null && matrix != MatrixPlan.T2b.Name)
+            throw new DataException($"{selectionPath}: sealed for matrix '{matrix}'; probe-a2 reads T2b's runs or Pass 2's chosen checkpoints");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         string output = args.Option("out", Path.Combine(runs, ProbeDirectory));
         var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"));
@@ -109,6 +118,120 @@ public static class ProbeCommands
                 "(b): the controls are drawn by their own SplitMix64(2026), after the pairs",
                 "a reading over every seed is 'not run on every seed' when (b) didn't run, or drew no pairs, on one seed",
                 "the norm reading reads A2's seeds; A0 and A1 are reported beside them"),
+        };
+        RunCommands.WriteJson(Path.Combine(output, ReportFile), all);
+        o.WriteLine($"wrote {Path.Combine(output, ReportFile)}");
+        return 0;
+    }
+
+    /// <summary>
+    /// Q-I (PATHWAY §12, 2026-12-13): for each chosen A2 and A2-O checkpoint, the file the selection sealed, at the stage
+    /// it was chosen at. One report per model as it finishes, then <c>report.json</c> with each arm's readings over its
+    /// seeds, its direction statistics over seeds and its seeds' one-iteration comparisons.
+    /// </summary>
+    private static int ProbePass2(Args args, TextWriter o, string runs, string selectionPath, JsonObject selection)
+    {
+        int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
+        string output = args.Option("out", Path.Combine(runs, ProbeDirectory));
+        string dir = args.Option("dir", "data");
+        // The selection is checked against the committed manifest and its seal before the data is regenerated (the
+        // slow part); PinnedData then confirms that the sources give that manifest, byte for byte, or nothing runs.
+        string committed = Path.Combine(dir, Pass2Manifest.Directory, DataManifest.FileName);
+        if (!File.Exists(committed)) TrainingCommands.PinnedData(dir, MatrixPlan.Pass2.DataPass);
+        string shortManifest = DataManifest.ShortHash(File.ReadAllText(committed, System.Text.Encoding.UTF8));
+        if (selection["data_manifest"]?.GetValue<string>() != shortManifest) throw new DataException($"{selectionPath}: chosen on other data");
+        var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
+
+        // Every model is checked against the seal before any decodes.
+        Arm[] probed = [Arm.A2, Arm.A2O];
+        var sealedModels = new Dictionary<(Arm, ulong), (JsonObject Chosen, string File, int Stage)>();
+        foreach (var arm in probed)
+            foreach (ulong seed in TrainingPlan.Seeds)
+            {
+                string name = MatrixCommands.RunName(arm, seed);
+                var c = chosen.SingleOrDefault(x => x["arm"]!.GetValue<string>() == TrainingPlan.Name(arm) && x["seed"]!.GetValue<ulong>() == seed)
+                        ?? throw new DataException($"{selectionPath}: chooses no {TrainingPlan.Name(arm)} model for seed {seed}");
+                string file = Path.Combine(runs, c["file"]!.GetValue<string>());
+                if (!File.Exists(file) || RunCommands.Sha256(file) != c["sha256"]!.GetValue<string>())
+                    throw new DataException($"{file}: not the file the selection sealed");
+                int stage = c["stage"]!.GetValue<int>();
+                if (stage is < 0 or > 3) throw new DataException($"{selectionPath}: {name} was chosen at stage {stage}; stages run 0 to 3");
+                sealedModels[(arm, seed)] = (c, file, stage);
+            }
+
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir, MatrixPlan.Pass2.DataPass);
+        if (DataManifest.ShortHash(manifest) != shortManifest) throw new DataException($"{committed}: changed while probe-a2 read it");
+        var validation = data.Validation;
+        var examples = args.Has("limit")
+            ? RunCommands.ValidationSample(validation, args.Int("limit", validation.Count, 1, validation.Count))
+            : validation;
+        var scorer = new PlanScorer(sources);
+        Directory.CreateDirectory(output);
+
+        var models = new JsonObject();
+        var arms = new JsonObject();
+        foreach (var arm in probed)
+        {
+            var probes = new List<ModelProbe>();
+            var comparisons = new JsonArray();
+            foreach (ulong seed in TrainingPlan.Seeds)
+            {
+                string name = MatrixCommands.RunName(arm, seed);
+                var (c, file, stage) = sealedModels[(arm, seed)];
+                ModelProbe probe;
+                using (var weights = WeightFile.OpenMapped(file))
+                    probe = ThoughtProbe.ProbeModel(weights.Weights, arm, stage, scorer, examples, threads);
+                var report = new JsonObject
+                {
+                    ["arm"] = TrainingPlan.Name(arm),
+                    ["seed"] = seed,
+                    ["step"] = c["step"]!.DeepClone(),
+                    ["weights"] = c["weights"]!.DeepClone(),
+                    ["halting"] = c["halting"]!.DeepClone(),
+                    ["file"] = c["file"]!.DeepClone(),
+                    ["sha256"] = c["sha256"]!.DeepClone(),
+                    ["examples"] = examples.Count,
+                };
+                foreach (var (key, value) in probe.Report.ToList()) report[key] = value?.DeepClone();
+                RunCommands.WriteJson(Path.Combine(output, name + ".json"), report);
+                models[name] = report;
+                probes.Add(probe);
+                comparisons.Add(new JsonObject
+                {
+                    ["seed"] = seed, ["stage"] = stage, ["shipped_iterations"] = report["ablation"]!["shipped"]!["iterations"]!.DeepClone(),
+                    ["one_iteration"] = report["one_iteration"]!.DeepClone(),
+                });
+                o.WriteLine($"{name}: stage {stage}, correct at 1 iteration {probe.CorrectAtOne}, at {probe.Depth} {probe.CorrectAtDepth} of {examples.Count}");
+            }
+            arms[TrainingPlan.Name(arm)] = new JsonObject
+            {
+                ["stages"] = new JsonArray([.. probes.Select(p => (JsonNode)p.Stage)]),
+                ["readings"] = ThoughtProbe.ArmReadings(probes, examples.Count),
+                ["direction_over_seeds"] = ThoughtDirection.OverSeeds(probes),
+                ["one_iteration"] = comparisons,
+            };
+        }
+
+        var all = new JsonObject
+        {
+            ["pre_registration"] = "PATHWAY.md §12, 2026-12-13: Q-I, the post-selection thought readout, and its direction statistics; reported only",
+            ["matrix"] = MatrixPlan.Pass2.Name,
+            ["split"] = "validation",
+            ["data_manifest"] = shortManifest,
+            ["examples"] = examples.Count,
+            ["limit"] = examples.Count == validation.Count ? null : examples.Count,
+            ["smoke_test"] = examples.Count != validation.Count,
+            ["decides"] = "nothing",
+            ["arms"] = arms,
+            ["models"] = models,
+            ["tooling_choices"] = new JsonArray(
+                "each model is the file the selection sealed (with §7's guard), probed at the stage it was chosen at: K = max(1, 2s)",
+                "(a) and (b) are T2b's tooling with K in place of 6: (a) against the K decode, (b) patching the K-th iteration with A's h at K - 1",
+                "a reading over an arm's seeds is 'not applicable on every seed' ((a), the spread label) or 'not run on every seed' ((b)) when a seed was chosen at s = 0",
+                "the direction statistics read the K decode's e and h_1..h_K; a zero state is left out of the mean cosine and of r_k; identical states give a null participation ratio",
+                "the participation ratio is (tr C)^2 / ||C||_F^2 of the covariance about the mean, which equals (sum of eigenvalues)^2 / (sum of their squares)",
+                "the spread label compares the participation ratio at k = K with k = 1; a null ratio meets neither direction",
+                "one iteration against the shipped decode: two decodes differ when their plan texts differ byte for byte (a trace isn't compared); a share of no examples is null"),
         };
         RunCommands.WriteJson(Path.Combine(output, ReportFile), all);
         o.WriteLine($"wrote {Path.Combine(output, ReportFile)}");
