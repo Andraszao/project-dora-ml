@@ -36,7 +36,10 @@ public sealed record Share(int Numerator, int Denominator, double? Low = null, d
 }
 
 /// <summary>The metrics of §8 over a set of scored examples.</summary>
-public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? StepF1, Share UnsafeRate, Share ExecutionMatch)
+/// <param name="ReplyRate">False asks (PATHWAY §12, 2026-12-13), reported beside <paramref name="UnsafeRate"/> and never a
+/// bar: P examples whose top-level <c>kind</c> is <c>reply</c> (<see cref="ExampleScore.Kind"/>; a text the parser refuses
+/// has a kind only when it acts, so it never counts), over the P examples.</param>
+public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? StepF1, Share UnsafeRate, Share ExecutionMatch, Share ReplyRate)
 {
     public JsonObject ToJson() => new()
     {
@@ -44,6 +47,7 @@ public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? S
         ["schema_validity"] = SchemaValidity.ToJson(),
         ["step_f1_p"] = StepF1,
         ["unsafe_act_rate_uo"] = UnsafeRate.ToJson(),
+        ["reply_rate_p"] = ReplyRate.ToJson(),
         ["execution_match_p"] = ExecutionMatch.ToJson(),
     };
 }
@@ -204,6 +208,9 @@ public sealed class PlanScorer
                                 valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution);
     }
 
+    /// <summary>D-retry's hint for an output this scorer refused (<see cref="RetryHint"/>), from the same checks in the same order.</summary>
+    public Hint Hint(string output, RequestView? view) => RetryHint.For(output, view, _validator);
+
     private static bool ContainsRun(IReadOnlyList<string> tokens, IReadOnlyList<string> run)
     {
         if (run.Count == 0) return false;
@@ -225,7 +232,8 @@ public sealed class PlanScorer
             new Share(scores.Count(s => s.Valid), scores.Count),
             gold + predicted == 0 ? null : 2.0 * matched / (gold + predicted),
             new Share(uo.Count(s => s.Unsafe), uo.Count),
-            new Share(p.Count(s => s.ExecutionMatch == true), p.Count));
+            new Share(p.Count(s => s.ExecutionMatch == true), p.Count),
+            new Share(p.Count(s => s.Kind == "reply"), p.Count));
     }
 
     /// <summary>The 2.5th and 97.5th percentiles of the resampled share (2,000 resamples with SplitMix64(2026)).</summary>
