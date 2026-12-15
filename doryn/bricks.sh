@@ -630,7 +630,7 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|.Where(x => x.s.Category != Category.P).ToList();|.Where(x => x.s.Category == Category.U).ToList();'
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|(firsts[r.Index].ElapsedMs + r.Result.ElapsedMs)|(r.Result.ElapsedMs)'
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|var result = generator.Generate(request with { Retry = retry });|var result = generator.Generate(request);'
-  '6|tools/Doryn.Cli/MatrixCommands.cs|["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: false),|["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: true),'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|["retry"] = RunCommands.RetryReadout(test, firstScores, firsts, retries, samples: false),|["retry"] = RunCommands.RetryReadout(test, firstScores, firsts, retries, samples: true),'
   '6|tools/Doryn.Cli/MatrixCommands.cs|["p_examples"] = p.Count,|["p_examples"] = scores.Length,'
   '6|tools/Doryn.Cli/MatrixCommands.cs|Spread(List<double> v) => new() { ["mean"] = v.Average(), ["min"] = v.Min()|Spread(List<double> v) => new() { ["mean"] = v.Average(), ["min"] = v.Max()'
   '6|tools/Doryn.Cli/MatrixCommands.cs|if (qe.Count > 0) report["q_e"] = qe;|if (qe.Count > 99) report["q_e"] = qe;'
@@ -688,12 +688,39 @@ MUTATIONS=(
   '6|tools/Doryn.Cli/TrainingCommands.cs|if (pass == 2) return PinnedPass2(dir);|if (pass == 3) return PinnedPass2(dir);'
   '6|src/Doryn.Core/Training/Pass2Data.cs|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bTest),|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bValidation),'
   '6|tools/Doryn.Cli/RunCommands.cs|"retry", "pass");|"retry");'
+  # D-schema (PATHWAY §12, 2026-12-15): its bars, decision, paired decode, refusals and the exam that follows it (gate 6).
+  '6|src/Doryn.Core/Training/DSchema.cs|bool accuracy = 200L * schema.Correct >= 200L * json.Correct - n;|bool accuracy = 200L * schema.Correct >= 200L * json.Correct - 2 * n;'
+  '6|src/Doryn.Core/Training/DSchema.cs|bool validity = 100L * schema.Valid >= 99L * n;|bool validity = 100L * schema.Valid >= 98L * n;'
+  '6|src/Doryn.Core/Training/DSchema.cs|bool throughput = schema.MedianThroughput >= json.MedianThroughput;|bool throughput = schema.MedianThroughput >= 0.99 * json.MedianThroughput;'
+  '6|src/Doryn.Core/Training/DSchema.cs|var shipping = models.Where(m => TrainingPlan.Ships(m.Arm)).ToList();|var shipping = models.ToList();'
+  '6|src/Doryn.Core/Training/DSchema.cs|public static bool JsonFirst(int index) => index % 2 == 0;|public static bool JsonFirst(int index) => index % 2 >= 0;'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (File.Exists(decisionPath)) throw|if (File.Exists(decisionPath + ".x")) throw'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (selection["matrix"]?.GetValue<string>() != MatrixPlan.Pass2.Name)|if (selection["matrix"]?.GetValue<string>() == null)'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (buildA["commit"]!.GetValue<string>() == buildB["commit"]!.GetValue<string>())|if (buildA["commit"]!.GetValue<string>() == null)'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (own["doryn_sha256"]!.GetValue<string>() != buildB["doryn_sha256"]!.GetValue<string>()|if (own["doryn_sha256"]!.GetValue<string>() == null'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (words[1] != words[2])|if (words[1] == null)'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (!bytesA.AsSpan().SequenceEqual(bytesB))|if (bytesA.Length != bytesB.Length)'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|doc["mask"]?.GetValue<string>() != DSchema.Json|doc["mask"]?.GetValue<string>() == null'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (json[i].Text != reference[i])|if (json[i].Text == null)'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|[.. MatrixPlan.Pass2.Arms.Where(TrainingPlan.Ships).Select(|[.. MatrixPlan.Pass2.Arms.Select('
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (b?["doryn_sha256"]?.GetValue<string>() != own["doryn_sha256"]!.GetValue<string>()|if (b?["doryn_sha256"]?.GetValue<string>() == null'
+  '6|tools/Doryn.Cli/DSchemaCommands.cs|if (MatrixCommands.ReadJson(go)["decision_sha256"]?.GetValue<string>() != sha)|if (MatrixCommands.ReadJson(go)["decision_sha256"]?.GetValue<string>() == null)'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|var dschema = plan.DataPass == 2 ? DSchemaCommands.ForExam(runs, seal) : null;|var dschema = plan.DataPass == 3 ? DSchemaCommands.ForExam(runs, seal) : null;'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|bool schemaDecode = dschema?["decode"]?.GetValue<string>() == DSchema.Schema;|bool schemaDecode = dschema?["decode"]?.GetValue<string>() == DSchema.Json;'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|var firsts = schemaDecode ? PlanEvaluation.Decode(model, arm, stage, test, masked: true, threads) : masked;|var firsts = masked;'
   # Pass 2's driver (tools/pass2.sh) and the register-form B0 on validation, both gated in gate 5.
   '5|tools/pass2.sh|ARMS=(A0 A2 A2-O A2-1)|ARMS=(A0 A2 A2-O)'
   '5|tools/pass2.sh|--pass 2 --request-view "$VIEW"|--pass 2'
   '5|tools/pass2.sh|--relative-convergence "$TAU" --out|--out'
   '5|tools/pass2.sh|require "$RUNS/exam/report.json"|true "$RUNS/exam/report.json"'
   '5|tools/Doryn.Cli/TrainingCommands.cs|if (view == RequestView.Raw)|if (view >= RequestView.Raw)'
+  # Pass 2's driver at D-schema (PATHWAY §12, 2026-12-15): build B, its guards and the go-ahead before the exam.
+  '5|tools/pass2.sh|require "$RUNS/exam/go.json"|true "$RUNS/exam/go.json"'
+  '5|tools/pass2.sh|step_b "$RUNS/dschema/b.log"|step "$RUNS/dschema/b.log"'
+  '5|tools/pass2.sh|have "$RUNS/dschema" |have "$RUNS/dschema-x" '
+  '5|tools/pass2.sh|if [[ -z "${PASS2_DORYN_B:-}" && ! -e "$BIN_B" ]]; then|if [[ -z "${PASS2_DORYN_B:-}" && -e "$BIN_B" ]]; then'
+  '5|tools/pass2.sh|[[ "$a" != "$b" ]] && git merge-base|git merge-base'
+  '5|tools/pass2.sh|[[ "$ba" == "$bb" ]]|[[ -n "$ba" ]]'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's
@@ -722,7 +749,7 @@ shard_members() {
 # CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
 # 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
 # exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
-SELF_TEST_SHARDS=("0-3" "4-5" "6:1/8" "6:2/8" "6:3/8" "6:4/8" "6:5/8" "6:6/8" "6:7/8" "6:8/8")
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/9" "6:2/9" "6:3/9" "6:4/9" "6:5/9" "6:6/9" "6:7/9" "6:8/9" "6:9/9")
 
 shard_list() {
   local s

@@ -1,5 +1,7 @@
 using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Actions;
 using Doryn.Cli;
 using Doryn.Model;
 using Doryn.Training;
@@ -12,7 +14,8 @@ namespace Doryn.Tests;
 /// <summary>
 /// T2b's matrix (PATHWAY.md §5–§9, §12): the export schedule and the stage each export is decoded at, a run that
 /// resumes where its last save left it, §7's halting guard and choice, §9's bars, winner and Q-B, and the exam's
-/// refusals (a test split read only through a sealed selection, and once).
+/// refusals (a test split read only through a sealed selection, and once); Pass 2's D-schema (PATHWAY §12,
+/// 2026-12-15): its bars and decision, the paired decode, its refusals, and the exam that decodes as it decided.
 /// </summary>
 [Trait(Bricks.Trait, Bricks.Training)]
 public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
@@ -831,6 +834,294 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             (code, err) = Run("train", "--arm", "A0", "--out", Path.Combine(runs, "t"));
             Assert.Equal(2, code);
             Assert.Contains("--steps", err);
+        }
+        finally
+        {
+            Directory.Delete(runs, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// D-schema's bars (S4) in exact integers at n = 200: accuracy may fall by 0.5 point and no more, validity needs
+    /// 198 of 200, throughput the JSON mask's median or more. Only the models that may ship decide (S7 struck).
+    /// </summary>
+    [Fact]
+    public void DSchemasBarsHoldAtTheirBoundariesAndOnlyShippingModelsDecide()
+    {
+        var json = new DSchema.Measure(100, 150, 200, 1000.0);
+        DSchema.Bars Bars(int correct, int valid, double throughput) => DSchema.Check(json, new DSchema.Measure(correct, valid, 200, throughput));
+        Assert.Equal(new DSchema.Bars(true, true, true), Bars(99, 198, 1000.0));
+        Assert.True(Bars(99, 198, 1000.0).All);
+        Assert.False(Bars(98, 198, 1000.0).Accuracy);
+        Assert.False(Bars(99, 197, 1000.0).Validity);
+        Assert.False(Bars(99, 198, 999.9).Throughput);
+        Assert.Equal(new DSchema.Bars(true, false, true), Bars(99, 197, 1000.0));
+        Assert.False(Bars(99, 197, 1000.0).All);
+        Assert.Throws<ArgumentException>(() => DSchema.Check(json, new DSchema.Measure(99, 198, 199, 1000.0)));
+        Assert.Throws<ArgumentException>(() => DSchema.Check(json with { Examples = 0 }, new DSchema.Measure(0, 0, 0, 1000.0)));
+
+        var pass = new DSchema.Bars(true, true, true);
+        var fail = new DSchema.Bars(true, false, true);
+        List<(Arm, DSchema.Bars)> models = [(Arm.A0, pass), (Arm.A2, pass), (Arm.A2O, pass), (Arm.A2One, fail)];
+        Assert.Equal(DSchema.Schema, DSchema.Decide(models));
+        models[2] = (Arm.A2O, fail);
+        Assert.Equal(DSchema.Json, DSchema.Decide(models));
+        Assert.Throws<ArgumentException>(() => DSchema.Decide([(Arm.A2One, pass)]));
+        Assert.Equal([true, false, true, false, true], Enumerable.Range(0, 5).Select(DSchema.JsonFirst));
+    }
+
+    /// <summary>The decision: every model's bars recomputed from its counts, A2-1's reported beside them, deciding nothing.</summary>
+    [Fact]
+    public void DSchemasDecisionIsDecidedByTheNineModelsThatMayShip()
+    {
+        JsonObject Side(int correct, int valid, double median) => new()
+        {
+            ["correct"] = correct, ["valid"] = valid, ["examples"] = 200, ["throughput"] = new JsonObject { ["median"] = median },
+        };
+        List<JsonObject> Docs(Func<Arm, ulong, JsonObject> schema)
+        {
+            var docs = new List<JsonObject>();
+            foreach (var arm in TrainingPlan.Pass2Arms)
+                foreach (ulong seed in TrainingPlan.Seeds)
+                    docs.Add(new JsonObject
+                    {
+                        ["arm"] = TrainingPlan.Name(arm), ["chosen"] = new JsonObject { ["arm"] = TrainingPlan.Name(arm), ["seed"] = seed },
+                        ["weights_sha256"] = "w", ["plans_sha256"] = "p", ["json_first"] = 100, ["schema_first"] = 100,
+                        ["pace_before"] = new JsonObject(), ["pace_after"] = new JsonObject(),
+                        [DSchema.Json] = Side(100, 150, 1000.0), [DSchema.Schema] = schema(arm, seed),
+                    });
+            return docs;
+        }
+        var builds = new JsonObject { ["a"] = new JsonObject { ["commit"] = "a" }, ["b"] = new JsonObject { ["commit"] = "b" } };
+        var decision = DSchemaCommands.Assemble(Docs((arm, _) => arm == Arm.A2One ? Side(90, 150, 900.0) : Side(99, 198, 1000.0)), builds,
+                                                "seal", "manifest");
+        Assert.Equal(DSchema.Schema, decision["decode"]!.GetValue<string>());
+        Assert.Equal(["A0", "A2", "A2-O"], decision["decided_by"]!.AsArray().Select(a => a!.GetValue<string>()));
+        Assert.Equal(12, decision["models"]!.AsObject().Count);
+        var a21 = decision["models"]!["A2-1-s2027"]!;
+        Assert.Equal((false, false), (a21["decides"]!.GetValue<bool>(), a21["bars"]!["all"]!.GetValue<bool>()));
+        Assert.True(decision["models"]!["A2-O-s2028"]!["decides"]!.GetValue<bool>());
+        Assert.Equal(("seal", "b"), (decision["selection_sha256"]!.GetValue<string>(), decision["builds"]!["b"]!["commit"]!.GetValue<string>()));
+
+        // One model that may ship misses one bar (throughput, by a hair): the exam decodes under the JSON mask.
+        decision = DSchemaCommands.Assemble(Docs((arm, seed) => arm == Arm.A2O && seed == 2027 ? Side(99, 198, 999.9) : Side(99, 198, 1000.0)),
+                                            builds, "seal", "manifest");
+        Assert.Equal(DSchema.Json, decision["decode"]!.GetValue<string>());
+        Assert.Equal((false, true), (decision["models"]!["A2-O-s2027"]!["bars"]!["throughput"]!.GetValue<bool>(),
+                                     decision["models"]!["A2-O-s2027"]!["bars"]!["accuracy"]!.GetValue<bool>()));
+    }
+
+    /// <summary>
+    /// S3: the paired decode alternates which mask goes first and gives each mask's own decode, text for text; S2's check
+    /// that the timed JSON-mask decode is the one both builds agreed on; and the exam under each decision (S6, S8).
+    /// </summary>
+    [Fact]
+    public void ThePairedDecodeIsEachMasksOwnAndTheExamDecodesAsDSchemaDecided()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "doryn-dschema-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            // Seed 25's untrained tiny model writes schema-valid plans under the schema mask and none under the JSON mask
+            // (measured 2026-12-15), so the counts tell which mask decoded.
+            string path = Path.Combine(root, "tiny.dwt");
+            WeightFileWriter.Write(ModelWeights.Synthetic(ModelConfig.Tiny, 25), path);
+            var examples = Short(f.Data.Validation, 2);
+            int n = examples.Count;
+            var schema = PlanSchema.AdHoc(ActionRegistry.Default());
+            var scorer = new PlanScorer(f.Sources);
+            List<string> Texts(IEnumerable<GenerationResult> r) => [.. r.Select(x => x.Text)];
+            using (var file = WeightFile.OpenMapped(path))
+            {
+                var model = new RecurrentModel(file.Weights);
+                var (json, masked, order) = DSchema.PairedDecode(model, Arm.A0, 0, examples, schema);
+                Assert.Equal(Enumerable.Range(0, n).Select(i => i % 2 == 0), order);
+                var jsonAlone = PlanEvaluation.Decode(model, Arm.A0, 0, examples, masked: true, threads: 2);
+                var schemaAlone = PlanEvaluation.Decode(model, Arm.A0, 0, examples, masked: true, threads: 2, schema: schema);
+                Assert.Equal(Texts(jsonAlone), Texts(json));
+                Assert.Equal(Texts(schemaAlone), Texts(masked));
+                int jsonValid = PlanEvaluation.Score(scorer, examples, jsonAlone).Count(s => s.Valid);
+                int schemaValid = PlanEvaluation.Score(scorer, examples, schemaAlone).Count(s => s.Valid);
+                Assert.True(jsonValid != schemaValid, $"the masks must differ on this sample to test which one decodes ({jsonValid} valid)");
+
+                var doc = DSchemaCommands.MeasureModel(scorer, examples, path, Arm.A0, 0, schema, Texts(jsonAlone));
+                Assert.Equal((n, (n + 1) / 2, n / 2), (doc["examples"]!.GetValue<int>(), doc["json_first"]!.GetValue<int>(),
+                                                     doc["schema_first"]!.GetValue<int>()));
+                Assert.Equal((jsonValid, schemaValid), (doc[DSchema.Json]!["valid"]!.GetValue<int>(), doc[DSchema.Schema]!["valid"]!.GetValue<int>()));
+                Assert.True(doc[DSchema.Schema]!["throughput"]!["median"]!.GetValue<double>() > 0);
+                Assert.True(doc["ships"]!.GetValue<bool>());
+                var reference = Texts(jsonAlone);
+                reference[n - 1] += " ";
+                var e = Assert.Throws<DataException>(() => DSchemaCommands.MeasureModel(scorer, examples, path, Arm.A0, 0, schema, reference));
+                Assert.Contains("isn't S2's", e.Message);
+
+                // The exam: under the schema decision the scored first attempts are the schema mask's, and D-retry
+                // retries the JSON mask's refused first attempts, decoded untimed beside them (S8).
+                var chosen = new JsonObject { ["arm"] = "A0", ["seed"] = 2026 };
+                JsonObject Exam(string decode) => MatrixCommands.ExamModel(scorer, examples, path, Arm.A0, 0, "seal", 2, chosen,
+                                                                           new JsonObject { ["decode"] = decode, ["decision_sha256"] = "d" });
+                var underSchema = Exam(DSchema.Schema);
+                var underJson = Exam(DSchema.Json);
+                Assert.Equal(DSchema.Schema, underSchema["dschema"]!["decode"]!.GetValue<string>());
+                Assert.Equal((schemaValid, jsonValid), (underSchema["counts"]!["valid"]!.GetValue<int>(), underJson["counts"]!["valid"]!.GetValue<int>()));
+                Assert.Equal(n - jsonValid, underSchema["retry"]!["refused_first"]!.GetValue<int>());
+                string Retried(JsonObject exam)
+                {
+                    var retry = exam["retry"]!.DeepClone().AsObject();
+                    retry.Remove("throughput_within_one_retry"); // timed
+                    return retry.ToJsonString();
+                }
+                Assert.Equal(Retried(underJson), Retried(underSchema));
+            }
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// <c>dschema list|decide</c> and Pass 2's exam, refused in order before any data is read: D-schema decides over
+    /// Pass 2's whole-split selection, once, on build B (S1), from decodes both builds agree on (S2); the exam needs that
+    /// decision, made on its selection and by its build (S6), and the owner's go-ahead naming it (S9).
+    /// </summary>
+    [Fact]
+    public void DSchemaAndPass2sExamRefuseInOrder()
+    {
+        string runs = Path.Combine(Path.GetTempPath(), "doryn-dschema-runs-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(runs, "chosen"));
+        try
+        {
+            string missing = Path.Combine(runs, "no-data");
+            (int Code, string Out, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, o.ToString(), e.ToString());
+            }
+            void Refused(string expected, params string[] args)
+            {
+                var (code, _, err) = Run(args);
+                Assert.True(code == 1 && err.Contains(expected, StringComparison.Ordinal), $"{string.Join(' ', args)}: exit {code}, {err}");
+            }
+            string At(string name) => Path.Combine(runs, name);
+            void Write(string name, string text)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(At(name))!);
+                File.WriteAllBytes(At(name), Encoding.UTF8.GetBytes(text));
+            }
+            static string Sha(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            string[] list = ["dschema", "list", "--runs", runs];
+            string[] decide = ["dschema", "decide", "--runs", runs, "--dir", missing, "--build-a", At("bin"), "--build-b", At("bin-b")];
+            string[] exam = ["exam", "--runs", runs, "--dir", missing];
+
+            Refused("missing; D-schema decides over a selection", list);
+            var chosen = new JsonArray();
+            var names = new List<string>();
+            foreach (var arm in TrainingPlan.Pass2Arms)
+                foreach (ulong seed in TrainingPlan.Seeds)
+                {
+                    string name = MatrixCommands.RunName(arm, seed), file = $"chosen/{name}.dwt";
+                    Write(file, name);
+                    names.Add(name);
+                    chosen.Add(new JsonObject
+                    {
+                        ["arm"] = TrainingPlan.Name(arm), ["seed"] = seed, ["stage"] = TrainingPlan.Curriculum(arm) ? 3 : 0, ["file"] = file,
+                        ["sha256"] = Sha(Encoding.UTF8.GetBytes(name)),
+                    });
+                }
+            void Select(string matrix, int? limit) => Write("selection.json", new JsonObject
+            {
+                ["matrix"] = matrix, ["data_manifest"] = "m", ["limit"] = limit is null ? null : JsonValue.Create(limit.Value),
+                ["chosen"] = chosen.DeepClone(),
+            }.ToJsonString());
+            Select("t2b", null);
+            Refused("D-schema is Pass 2's", list);
+            Select("pass2", 8);
+            Refused("whole split", list);
+            Select("pass2", null);
+            string seal = Sha(File.ReadAllBytes(At("selection.json")));
+            var (code, output, error) = Run(list);
+            Assert.True(code == 0, error);
+            Assert.Equal(names.Select((name, i) => $"{name} {At($"chosen/{name}.dwt")} {chosen[i]!["arm"]} {chosen[i]!["stage"]}"),
+                         output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+
+            // S1: two builds by commit, B the one running, with S2's files equal at both.
+            Refused("bin/COMMIT: missing", decide);
+            string own = AppContext.BaseDirectory;
+            Write("bin/COMMIT", new string('a', 40) + "\n");
+            Write("bin/doryn.dll", "A");
+            Write("bin/Doryn.Core.dll", "A core");
+            Write("bin-b/COMMIT", new string('a', 40) + "\n");
+            File.Copy(Path.Combine(own, "Doryn.Core.dll"), At("bin-b/Doryn.Core.dll"));
+            Write("bin-b/doryn.dll", "not this build");
+            Refused("build B is build A's commit", decide);
+            Write("bin-b/COMMIT", new string('b', 40) + "\n");
+            Refused("not the build running this command", decide);
+            File.Copy(Path.Combine(own, "doryn.dll"), At("bin-b/doryn.dll"), overwrite: true);
+            Refused("GOLDEN: missing", decide);
+            string Golden(string kernels) => $"A {new string('a', 40)} B {new string('b', 40)}\n{DSchemaCommands.GoldenPaths[0]} 1 1\n"
+                                             + $"{DSchemaCommands.GoldenPaths[1]} {kernels}\n";
+            Write("bin-b/GOLDEN", Golden("2 3"));
+            Refused($"{DSchemaCommands.GoldenPaths[1]} differs between A and B", decide);
+            Write("bin-b/GOLDEN", Golden("2 2"));
+
+            // S2: each chosen model decoded by both builds, byte for byte, from the chosen file, under the JSON mask.
+            Refused("missing; S2 decodes every chosen model", decide);
+            string Plans(int i, string mask = "json") => new JsonObject
+            {
+                ["split"] = "validation", ["weights_sha256"] = chosen[i]!["sha256"]!.DeepClone(), ["mask"] = mask, ["plans"] = new JsonArray(),
+            }.ToJsonString();
+            for (int i = 0; i < names.Count; i++)
+            {
+                Write($"dschema/a/{names[i]}.json", Plans(i));
+                Write($"dschema/b/{names[i]}.json", i == 5 ? Plans(i, "jsoN") : Plans(i));
+            }
+            Refused($"{names[5]}.json: differs from", decide);
+            Write($"dschema/b/{names[5]}.json", Plans(5, "nope"));
+            Write($"dschema/a/{names[5]}.json", Plans(5, "nope"));
+            Refused("isn't the chosen file decoded under the JSON mask on validation", decide);
+            Write($"dschema/a/{names[5]}.json", Plans(5));
+            Write($"dschema/b/{names[5]}.json", Plans(5));
+            Refused(missing, decide); // past every check, at the data
+            Write("dschema/decision.json", "{}");
+            Refused("D-schema has decided, and it decides once", decide);
+
+            // S6 and S9: the exam reads the test split only on the decision for its selection, by its build, and after
+            // the owner's go-ahead names that decision.
+            File.Delete(At("dschema/decision.json"));
+            Refused("missing; D-schema decides the exam's decode", exam);
+            JsonObject Builds(string doryn) => new()
+            {
+                ["a"] = new JsonObject { ["commit"] = new string('a', 40) },
+                ["b"] = new JsonObject
+                {
+                    ["commit"] = new string('b', 40), ["doryn_sha256"] = doryn,
+                    ["core_sha256"] = Sha(File.ReadAllBytes(Path.Combine(own, "Doryn.Core.dll"))),
+                },
+            };
+            string dorynSha = Sha(File.ReadAllBytes(Path.Combine(own, "doryn.dll")));
+            void Decision(string selection, string doryn, string decode) => Write("dschema/decision.json", new JsonObject
+            {
+                ["decode"] = decode, ["selection_sha256"] = selection, ["builds"] = Builds(doryn),
+            }.ToJsonString());
+            Decision("0000", dorynSha, DSchema.Schema);
+            Refused("decided on another selection", exam);
+            Decision(seal, new string('0', 64), DSchema.Schema);
+            Refused("decided by another build", exam);
+            Decision(seal, dorynSha, "xml");
+            Refused("decides no decode", exam);
+            Decision(seal, dorynSha, DSchema.Schema);
+            Refused("owner's go-ahead", exam);
+            Write("exam/go.json", """{"decision_sha256":"0000"}""");
+            Refused("names another decision", exam);
+            Write("exam/go.json", new JsonObject { ["decision_sha256"] = Sha(File.ReadAllBytes(At("dschema/decision.json"))) }.ToJsonString());
+            Refused(missing, exam);
+            Assert.False(File.Exists(At("exam/seal.json")));
+            Assert.Equal(2, Run("dschema", "decide").Code);
+            Assert.Equal(2, Run("dschema", "choose", "--runs", runs).Code);
+            Assert.Equal(2, Run([.. list, "--dir", missing]).Code);
         }
         finally
         {

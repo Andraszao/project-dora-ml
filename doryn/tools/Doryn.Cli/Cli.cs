@@ -46,6 +46,8 @@ public static class Cli
           score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
           select --runs DIR [--matrix t2b|pass2] [--threads T] [--limit n]
                                          section 7: one checkpoint per arm and seed of the matrix on validation; seals selection.json
+          dschema list|decide --runs DIR [--build-a DIR] [--build-b DIR]
+                                         Pass 2's D-schema on build B: list the chosen models; decide the exam's mask once
           exam --runs DIR [--threads T]  the test split, read once: the selection's chosen models and B0, sections 8 and 9;
                                          exports the winner, or the best arm that may ship (never A2-1)
           probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]   after the exam: A2's thought on validation (section 12, report only)
@@ -56,7 +58,7 @@ public static class Cli
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "exam", "probe-a2", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "dschema", "exam", "probe-a2", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -87,6 +89,7 @@ public static class Cli
                 "eval" => RunCommands.Eval(args, stdout),
                 "score" => MatrixCommands.Score(args, stdout),
                 "select" => MatrixCommands.Select(args, stdout),
+                "dschema" => DSchemaCommands.Run(args, stdout),
                 "exam" => MatrixCommands.Exam(args, stdout),
                 "probe-a2" => ProbeCommands.ProbeA2(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
