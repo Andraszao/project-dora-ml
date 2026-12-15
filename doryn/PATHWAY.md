@@ -971,3 +971,44 @@ Entries are dated, say what changed and why, and say whether any score had been 
     training instances are all direct as well. Every other point of the entry above stands.
   - **Reports.** `by_tag` pools every category, so its indirect side reads P, U and K's 778 instances per split and
     its direct side the other 1,422, all of O's 240 among them.
+- **2026-12-15, Pass 2: D-schema, as it will be built.** Written after Pass 2's driver started the matrix from `main`
+  at `2a10af2` (`runs/pass2/bin/COMMIT`, 16:02 UTC), and before any Pass 2 export was scored. The owner locked
+  `PATHWAY_NEXT.md` §14's items S1 to S6, S8 and S9 on 2026-12-15 and struck S7. The rule of 2026-12-12 stands:
+  every chosen model is decoded under both masks on the fresh validation split before the exam, the schema mask
+  ships only if it meets three bars, and the exam's first attempt uses the shipped decode. This entry fixes how.
+  - **Two builds (S1).** Build A is `runs/pass2/bin` (`2a10af2`): it trains, scores and selects, and nothing
+    rebuilds it. Build B is a later commit on `main` that holds the D-schema brick, gated and merged while the matrix
+    trains, built once from a clean tree into `runs/pass2/bin-dschema` with its own `COMMIT`. B runs D-schema, the
+    exam and `probe-a2`; every earlier stage, a resume included, stays on A.
+  - **B decodes as A does (S2).** Before anything is measured, A and B each decode every chosen model under the JSON
+    mask on the whole validation split (`eval --plans`, untimed, every core), and the two plan files must be equal
+    byte for byte. `Golden.cs` and `KernelProbe.cs` (which holds `KernelProbe.Expected`) must be equal at A and B.
+    Any difference stops D-schema before it writes anything.
+  - **Paired decodes (S3).** For each chosen model, on one thread, B decodes every validation request under both
+    masks back to back: the JSON mask first on even indices, the schema mask first on odd ones. The schema mask is
+    B-16's, with forced runs batched. Nothing else runs beside it, and the machine's pace is recorded before and
+    after each model.
+  - **The bars (S4), over the nine models that may ship (S7 struck).** With n the split's size and first attempts
+    scored against the raw examples: accuracy holds when `200 × correct(schema) ≥ 200 × correct(json) − n`; schema
+    validity when `100 × valid(schema) ≥ 99 × n`; throughput when the schema mask's median of §8's per-request plan
+    throughput is at least the JSON mask's, unrounded. The schema mask ships only if all three hold for each of A0,
+    A2 and A2-O's chosen models. A2-1's three are decoded, measured and recorded the same way, as information only:
+    they never decide the mask.
+  - **`runs/pass2/dschema/decision.json` (S5).** Written once and last, and never overwritten: D-schema refuses to
+    start once it exists. It records the rule's date, both commits, the SHA-256 of each build's `doryn.dll` and
+    `Doryn.Core.dll`, the selection's and the data manifest's hashes, S2's plan-file hashes, each model's counts,
+    throughputs and paces under both masks, each bar, and `"decode": "schema"` or `"json"`.
+  - **The exam on B (S6).** It requires the decision, refuses one made on another selection or by another build of
+    B, decodes first attempts under the decided mask one request at a time on one thread, and records the decode,
+    both commits and the decision's SHA-256 in `exam/report.json` and in each model's report.
+  - **D-retry (S8).** With `"schema"`, the exam also decodes JSON-mask first attempts, untimed and on every core,
+    and D-retry retries those, so Q-E's readout stays under the JSON mask. §9 reads only the shipped decode's first
+    attempt. With `"json"` nothing changes.
+  - **A stop before the test read (S9).** After the decision, the driver stops with exit code 3 until
+    `runs/pass2/exam/go.json` exists. Only the owner's go-ahead creates it, holding the decision's SHA-256, and the
+    exam refuses to start without it. The decision is reported to the owner before the test split is read.
+  - **Gates.** The brick's tests and planted bugs go in gate 6 (the bars, S2's check, the decision and the exam)
+    and gate 5 (the driver). The slowest gate 6 shard took 75.7 minutes in branch CI run 49566751830, so gate 6
+    runs as nine shards, with `SELF_TEST_SHARDS` and the workflow's matrix changed together.
+  - **What doesn't change.** The arms, seeds, budget, data, selection, §9's bars and the exam's two B0s. This entry
+    is Markdown only and ran gate 0 and `./bricks.sh --docs`.

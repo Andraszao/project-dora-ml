@@ -1139,7 +1139,12 @@ exactly or stop. The text below is written as it would enter `PATHWAY.md` §12, 
     training split, conflict and K included. No family splices an out-of-scope flag onto a P request.
   - **Gates.** Markdown only. It runs `./bricks.sh --docs` and gate 0.
 
-## 14. Draft §12 addendum: D-schema, as it will be built (draft, 2026-12-15)
+## 14. Draft §12 addendum: D-schema, as it will be built (locked on 2026-12-15, without S7)
+
+**Locked.** The owner locked this draft on 2026-12-15 as `PATHWAY.md` §12's entry of that date, which binds; the
+text below is the draft as reviewed. The owner locked S1 to S6, S8 and S9 and struck S7: only the nine models that
+may ship (A0, A2 and A2-O) decide the bars, and A2-1's paired numbers are recorded beside them as information. Gate
+6's new planted bugs run in a ninth shard.
 
 **Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written on 2026-12-15, after
 Pass 2's driver started the matrix from `main` at `2a10af2` (`runs/pass2/bin/COMMIT`) and before any Pass 2
