@@ -138,7 +138,8 @@ public sealed class Pass2DriverTests : IDisposable
     public void EveryPlannedCommandParses()
     {
         // With a data folder that doesn't exist, a command whose options all parse fails on the data (1), never on
-        // usage (2). The batch size has no option: train refuses one.
+        // usage (2). The batch size has no option: train refuses one. Every call here names the missing folder, so a
+        // CLI that stopped refusing unknown options fails fast on the data instead of training 2,600 steps in-process.
         string missing = Path.Combine(_dir, "no-data");
         foreach (string call in PlannedCalls())
         {
@@ -150,7 +151,7 @@ public sealed class Pass2DriverTests : IDisposable
         }
         var err = new StringWriter();
         Assert.Equal(2, CliApp.Run([.. PlannedCalls().First(c => c.StartsWith("train ", StringComparison.Ordinal)).Split(' '),
-                                    "--batch-size", "32"], new StringWriter(), err));
+                                    "--batch-size", "32", "--dir", missing], new StringWriter(), err));
         Assert.Contains("unknown option --batch-size", err.ToString(), StringComparison.Ordinal);
         Assert.False(Directory.Exists(Runs));
     }
