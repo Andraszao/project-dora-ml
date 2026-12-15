@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 370 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 375 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as ten shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -394,4 +394,6 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   in one, and a `form` field marks reversed, conflict and K examples. The unchanged prototype, run once on Pass 2's
   train and validation (`doryn/results/pass2/registers/`), agrees with the C# extractor except on exactly the
   `sum-scale*` and `rev-sum-scale*` plans whose summed number equals k (86 and 22). Nothing has been trained on it.
-  The others are open.
+  Pass 2's driver, `doryn/tools/pass2.sh` (gate 5, 2026-12-15), runs the data check, B0 in both views, the twelve
+  runs, the selection, the exam and `probe-a2` in order. It stops before the exam, because D-schema (§12,
+  2026-12-12) isn't built. The others are open.

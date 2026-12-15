@@ -29,7 +29,7 @@ CHECKS=(
   "recurrent model vs scalar reference; causality; cache = recompute; halting reasons; trace is a pure observer; a latent probe that only observes changes nothing, and a patch replaces only the state its iteration carries in; stateless requests; zero-allocation step; JSON mask; pinned generation hash, again without intrinsics"
   "weights round-trip bit for bit; every corrupted byte refused; version, size, name and shape rules; mapped model = in-memory model; AtomicFile flushes to disk before the rename"
   "schema subset, cycles, scopes, templates, dry runs, promotion harness; phrase examples and overlap refusal; output contracts; machine-authored policy; Tier 1 router latency"
-  "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained"
+  "CLI end to end: init-weights, verify, info, think --trace-latent, route, workflow verify/activate/run, run, serve (reload refuses overlaps), bench JSON; child pipes drained; Pass 2's driver: its plan, its guards and resumes with a stub doryn, and the register-form B0"
   "B-11 step T1 (PATHWAY.md): the leakage audit folds case and full-width forms, checks every window, compares short texts whole, keeps token boundaries and audits all three split pairs; Adam vs a double reference, bias correction, persistent moments, global-norm clipping, a learning rate that never rises, non-finite gradients refused, pinned bits; a tiny seeded run of each arm keeps pinned bits (B-19); all again without intrinsics"
   "every planted bug in MUTATIONS (gates 0-6) turns its own gate red; an unmutated control copy stays green"
 )
@@ -688,6 +688,12 @@ MUTATIONS=(
   '6|tools/Doryn.Cli/TrainingCommands.cs|if (pass == 2) return PinnedPass2(dir);|if (pass == 3) return PinnedPass2(dir);'
   '6|src/Doryn.Core/Training/Pass2Data.cs|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bTest),|["test_vs_t2b_test"] = Count("test", test, "t2b test", t2bValidation),'
   '6|tools/Doryn.Cli/RunCommands.cs|"retry", "pass");|"retry");'
+  # Pass 2's driver (tools/pass2.sh) and the register-form B0 on validation, both gated in gate 5.
+  '5|tools/pass2.sh|ARMS=(A0 A2 A2-O A2-1)|ARMS=(A0 A2 A2-O)'
+  '5|tools/pass2.sh|--pass 2 --request-view "$VIEW"|--pass 2'
+  '5|tools/pass2.sh|--relative-convergence "$TAU" --out|--out'
+  '5|tools/pass2.sh|require "$RUNS/exam/report.json"|true "$RUNS/exam/report.json"'
+  '5|tools/Doryn.Cli/TrainingCommands.cs|if (view == RequestView.Raw)|if (view >= RequestView.Raw)'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's

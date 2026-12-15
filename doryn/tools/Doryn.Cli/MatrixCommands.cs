@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 using Doryn.Automation.Json;
+using Doryn.Automation.Planning;
 using Doryn.Automation.Routing;
 using Doryn.Model;
 using Doryn.Training;
@@ -321,19 +322,12 @@ public static class MatrixCommands
             models.Add(ReadJson(path));
         }
 
-        var b0 = new TemplateRetrieval(new DataGenerator(sources), data.Train);
-        var b0Scores = test.Select(e => scorer.Score(e, b0.Answer(e.Request).Output)).ToList();
+        var b0Scores = TrainingCommands.B0Scores(sources, data.Train, scorer, test, RequestView.Raw);
         var (report, results, verdict) = Assemble(plan, models, b0Scores);
+        // PATHWAY §12, 2026-12-14: the register-form B0, a second baseline beside the raw B0 that bar 1 reads.
         if (plan.DataPass == 2)
-        {
-            // PATHWAY §12, 2026-12-14: the register-form B0, a second baseline beside the raw B0 that bar 1 reads.
-            var registers = new RegisterRetrieval(new DataGenerator(sources), data.Train);
-            report["b0_registers"] = PlanScorer.Report([.. test.Select(e =>
-            {
-                var (_, output, view) = registers.Answer(e.Request);
-                return scorer.Score(e, output, view);
-            })]);
-        }
+            report["b0_registers"] = PlanScorer.Report(TrainingCommands.B0Scores(sources, data.Train, scorer, test,
+                                                                                 RegisterRetrieval.View));
         report["selection_sha256"] = seal;
         report["data_manifest"] = DataManifest.ShortHash(manifest);
         report["test_examples"] = test.Count;
