@@ -88,7 +88,7 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 `./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 3 hours on 4
 cores, 2026-12-13), which plants 400 known bugs, one at a time, each in a scratch copy. Each bug must turn its own
 gate red, and an unmutated control copy must stay green. `./bricks.sh --self-test SHARD` plants one part of them
-(`--shards` lists CI's eleven parts); each part still runs its own unmutated control first. Gate 0 checks that the
+(`--shards` lists CI's twelve parts); each part still runs its own unmutated control first. Gate 0 checks that the
 counts in this table, the gate list and the figures the code defines (actions, vocabulary, context, thought steps)
 match the docs, and that SPEC's action table is the registry's. `./bricks.sh --variants` reruns gates 1–6's tests
 with tiered compilation off, tiered PGO off, server GC and a Debug build (2026-12-09: all five configurations green,
@@ -120,7 +120,10 @@ in this container, 2026-12-14). Seven shards of 30 would then take about 81 minu
 (2026-12-14) gate 6 runs as eight shards of 26 or 27 since, projected at about 76. Their first run (49222634157,
 `efe9a64`, 2026-12-14) planted all 370 of that commit's bugs in ten shards: gate 6's eight, of nearly equal size,
 took 45.6 to 76.0 minutes, because CI's runners differ, and the whole run took 76. D-schema's brick (2026-12-15)
-brings gate 6 to 228 and runs it as nine shards of 25 or 26, as the owner approved for it.
+brought gate 6 to 228 and ran it as nine shards of 25 or 26, as the owner approved for it. They took 46.6 to 73.6
+minutes on the branch (49594179130, `4e93bd5`) and 47.5 to 73.4 on main (49616836839, `ca666e7`), a wide spread for
+shards of nearly equal size, so gate 6 runs as ten shards of 22 or 23 since (2026-12-15), as the owner asked, before
+any later brick adds to it.
 
 ## Benchmark (`doryn bench --preset small`)
 
