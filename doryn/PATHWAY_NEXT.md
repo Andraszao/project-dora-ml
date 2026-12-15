@@ -1138,3 +1138,80 @@ exactly or stop. The text below is written as it would enter `PATHWAY.md` §12, 
     the test read and adoption are as in the entries of 2026-12-12 and 2026-12-13. B0 retrieves over Pass 2's
     training split, conflict and K included. No family splices an out-of-scope flag onto a P request.
   - **Gates.** Markdown only. It runs `./bricks.sh --docs` and gate 0.
+
+## 14. Draft §12 addendum: D-schema, as it will be built (draft, 2026-12-15)
+
+**Draft.** Nothing here binds until the owner locks it into `PATHWAY.md` §12. It was written on 2026-12-15, after
+Pass 2's driver started the matrix from `main` at `2a10af2` (`runs/pass2/bin/COMMIT`) and before any Pass 2
+export had been scored. It fills in what the entry of 2026-12-12 left to the D-schema brick, whose rule stays as
+written: every chosen model is decoded under both masks on the fresh validation split before the exam; the schema
+mask becomes the shipped decode only if, for every chosen model, its accuracy is no lower than the JSON mask's by
+more than 0.5 point, its schema validity is at least 0.99 and its median one-thread throughput is at least the JSON
+mask's; otherwise the JSON mask stays; the exam's first attempt uses the shipped decode. Each item, S1 to S9, is
+locked or struck on its own, and a struck item falls back as it says.
+
+- **S1. Two builds.** Build A is `runs/pass2/bin` (`2a10af2`). It trains, scores and selects, and nothing rebuilds
+  it. Build B is a later commit on `main` that holds this brick, gated (gates 0–6 locally, the full CI run green)
+  and merged while the matrix trains. `tools/pass2.sh build-dschema` builds it once, from a clean tree, into
+  `runs/pass2/bin-dschema` with its own `COMMIT`. B runs D-schema, the exam and `probe-a2`; the driver keeps A for
+  every earlier stage, so a resume never trains or scores on B. Struck: none of this brick runs, and the exam can't
+  decode under the schema mask, so the JSON mask stays by default and the report says D-schema wasn't run.
+- **S2. B decodes as A does.** Before D-schema measures anything, A and B each decode every chosen model under the
+  JSON mask on the whole validation split (`eval --plans`, as many threads as the machine has, untimed). The two
+  plan files must be equal byte for byte. Neither holds a timing, and a greedy stateless decode doesn't depend on
+  the thread count. Beside it, `Golden.cs` and `KernelProbe.Expected` must be equal at A and B (`git diff`, empty),
+  so B-19's pinned hashes held at both commits. Any difference stops D-schema before it writes anything; no bar is
+  read across builds that decode differently. Struck: B's JSON-mask decodes are trusted without the comparison.
+- **S3. The decodes, paired.** For each chosen model, one thread, B decodes every validation request under both
+  masks back to back, the JSON mask first on even indices and the schema mask first on odd ones. The schema mask
+  is B-16's, with forced runs batched (its default). Nothing else runs: the driver has stopped at its exit-3 guard,
+  and no gate or build runs beside it. `SpeedBudget.Measure()`'s pace is recorded before and after each model.
+  Pairing matters here: on T2b's validation, the batched schema mask led the JSON mask's median by only +1.3% on
+  A0 s2026 (§0.3), a margin that drift between two unpaired passes could reverse. Struck: the two masks are decoded
+  one whole pass after the other, JSON first, as the exam times one pass.
+- **S4. The three bars, as numbers.**
+  - **Accuracy.** First attempts, every category, by `PlanScorer` against the raw example: correct over examples.
+    The bar holds when `200 × correct(schema) ≥ 200 × correct(json) − n`, with n the split's size: exact integers,
+    so 0.5 point is never a rounding question.
+  - **Schema validity.** `PlanMetrics.SchemaValidity` under the schema mask, over every example: `100 × valid ≥
+    99 × n`.
+  - **Throughput.** §8's per-request plan throughput (`PlanEvaluation.Throughput`: the plan's bytes over the wall
+    time from the request to the finished plan), median over the split, one thread. The bar holds when the schema
+    mask's median is at least the JSON mask's, unrounded.
+  - **Who counts.** Every chosen model, A2-1's three included (S7).
+- **S5. `runs/pass2/dschema/decision.json`.** Written once, last, through `AtomicFile`, and never overwritten:
+  D-schema refuses to start once it exists, as the exam does once its report exists. It holds the rule's date; A's
+  and B's commits and the SHA-256 of each build's `doryn.dll` and `Doryn.Core.dll`; the selection's and the data
+  manifest's hashes; S2's plan-file hashes per model; per model and mask the counts, the median, p10 and p90
+  throughput and the paces; each bar per model; and `"decode": "schema"` or `"json"`. A2-1's models are marked as
+  not shipping, beside their bars.
+- **S6. The exam on B.** The exam requires `decision.json`, refuses one whose selection hash isn't the seal's or
+  whose B commit isn't its own build's, and decodes first attempts under the decided mask, one request at a time
+  on one thread, as now. `exam/report.json` and each model's report record the decode, both commits and
+  `decision.json`'s SHA-256. The unmasked decode stays reported only. With `"json"`, the exam decodes as A's would.
+- **S7. A2-1 counts toward the bars.** A2-1 never ships, but the exam decodes all twelve models with one decode,
+  and Q-B compares A2-1 with A2 under it, so the rule's "every chosen model" is read literally. Struck: only the
+  nine models that may ship decide; A2-1 is decoded under whatever they decide, and its bars are reported only.
+- **S8. D-retry when the schema mask ships.** Q-E's readout is defined under the JSON mask, where 0.2–4.1% of
+  T2b's first plans were refused; under the schema mask 0–0.8% were (§0.3), too few to read. So with `"schema"`,
+  the exam also decodes JSON-mask first attempts, untimed and on as many threads as the machine has, and D-retry
+  retries those as it does today. §9 still reads only the shipped decode's first attempt. With `"json"` nothing
+  changes. Struck (option b): D-retry retries the schema-mask first attempts under the JSON mask, and the report
+  says the attempts mix masks. Option (c), a retry under the schema mask, is not offered: `eval` refuses it today,
+  and building it would change Q-E's question after T2b's readout was taken.
+- **S9. A stop before the test read.** The driver runs S2 to S5 and then stops with exit code 3 at a second
+  guard, `runs/pass2/exam/go.json`, which only the owner's go-ahead creates (by hand, holding the decision's
+  SHA-256). The decision and its numbers are reported to the owner first; the exam, the one read of the test
+  split, runs only after. Struck: the exam follows the decision without a stop.
+- **Placement and cost.** The bars are a pure function in `src/Doryn.Core/Training/` over the counts and the
+  throughputs, tested in gate 6 with tiny models, as `select` and the exam are; the driver's new stages are tested
+  in gate 5 with its stub, as now. Planted bugs: one for each bar's comparison, S2's comparison, the refusal to
+  overwrite the decision, the exam's check of the decision, and the driver's two new stages. In branch CI run
+  49566751830 the slowest gate 6 shard took 75.7 minutes, so by §13's rule (D8) gate 6 runs as nine shards, with
+  `SELF_TEST_SHARDS` and the workflow's matrix changed together. Wall time is unchanged: the shards run at once.
+- **Time.** D-schema decodes twelve models twice on 2,200 requests, one thread. T2b's exam decoded 1,220 requests
+  in 326–407 seconds a model on one thread (`results/t2b/exam/`), so this is about 10–13 minutes a model and mask,
+  or four to five hours for all twelve, after the matrix. S2's 24 decodes on four cores add about one to two hours.
+  The brick measures one model before the matrix ends and states its estimate.
+- **What doesn't change.** The arms, seeds, budget, data, selection, §9's bars and the exam's B0s.
+- **Gates.** Markdown only. It runs `./bricks.sh --docs` and gate 0.
