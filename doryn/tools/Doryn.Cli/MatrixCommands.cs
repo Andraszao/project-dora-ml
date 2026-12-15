@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Actions;
 using Doryn.Automation.Json;
 using Doryn.Automation.Planning;
 using Doryn.Automation.Routing;
@@ -281,16 +282,10 @@ public static class MatrixCommands
         if (selection["limit"] is not null) throw new DataException($"{selectionPath}: chosen on a sample of validation (--limit); the exam needs the whole split");
         var plan = selection["matrix"]?.GetValue<string>() is { } matrix ? ParseMatrix(matrix, selectionPath)
             : throw new DataException($"{selectionPath}: names no matrix; select again ('doryn select --matrix')");
-        var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
-        var expected = plan.Arms.SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
-        if (!chosen.Select(c => RunName(RunCommands.ParseArm(c["arm"]!.GetValue<string>()), c["seed"]!.GetValue<ulong>())).SequenceEqual(expected))
-            throw new DataException($"{selectionPath}: must choose one model per arm and seed, in order");
-        foreach (var c in chosen)
-        {
-            string file = Path.Combine(runs, c["file"]!.GetValue<string>());
-            if (!File.Exists(file) || RunCommands.Sha256(file) != c["sha256"]!.GetValue<string>())
-                throw new DataException($"{file}: not the file the selection sealed");
-        }
+        var chosen = CheckedChoice(runs, selectionPath, selection, plan);
+        // PATHWAY §12, 2026-12-15 (S6, S9): Pass 2's exam decodes as D-schema decided, on the build that decided, and
+        // only after the owner's go-ahead names that decision. Checked before the test split is opened.
+        var dschema = plan.DataPass == 2 ? DSchemaCommands.ForExam(runs, seal) : null;
 
         var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"), plan.DataPass);
         if (selection["data_manifest"]!.GetValue<string>() != DataManifest.ShortHash(manifest))
@@ -313,11 +308,13 @@ public static class MatrixCommands
             var arm = RunCommands.ParseArm(c["arm"]!.GetValue<string>());
             string name = RunName(arm, c["seed"]!.GetValue<ulong>());
             string path = Path.Combine(examDir, name + ".json");
-            if (!File.Exists(path) || ReadJson(path)["selection_sha256"]?.GetValue<string>() != seal)
+            if (!File.Exists(path) || ReadJson(path) is var done && (done["selection_sha256"]?.GetValue<string>() != seal
+                                                                     || done["dschema"]?["decision_sha256"]?.GetValue<string>()
+                                                                        != dschema?["decision_sha256"]?.GetValue<string>()))
             {
                 o.WriteLine($"{name}: decoding the test split");
                 RunCommands.WriteJson(path, ExamModel(scorer, test, Path.Combine(runs, c["file"]!.GetValue<string>()), arm,
-                                                      c["stage"]!.GetValue<int>(), seal, threads, c));
+                                                      c["stage"]!.GetValue<int>(), seal, threads, c, dschema));
             }
             models.Add(ReadJson(path));
         }
@@ -329,6 +326,7 @@ public static class MatrixCommands
             report["b0_registers"] = PlanScorer.Report(TrainingCommands.B0Scores(sources, data.Train, scorer, test,
                                                                                  RegisterRetrieval.View));
         report["selection_sha256"] = seal;
+        if (dschema is not null) report["dschema"] = dschema.DeepClone();
         report["data_manifest"] = DataManifest.ShortHash(manifest);
         report["test_examples"] = test.Count;
         report["pace"] = new JsonObject { ["reference_ms"] = pace.ReferenceMs, ["pace"] = pace.Pace };
@@ -403,28 +401,53 @@ public static class MatrixCommands
     }
 
     /// <summary>
+    /// The selection's chosen models: one per arm and seed of its matrix, in order, each file still the one the selection
+    /// sealed by SHA-256. The exam and D-schema read the choice only through this.
+    /// </summary>
+    internal static List<JsonObject> CheckedChoice(string runs, string selectionPath, JsonObject selection, MatrixPlan plan)
+    {
+        var chosen = selection["chosen"]!.AsArray().Select(c => c!.AsObject()).ToList();
+        var expected = plan.Arms.SelectMany(a => TrainingPlan.Seeds.Select(s => RunName(a, s))).ToList();
+        if (!chosen.Select(c => RunName(RunCommands.ParseArm(c["arm"]!.GetValue<string>()), c["seed"]!.GetValue<ulong>())).SequenceEqual(expected))
+            throw new DataException($"{selectionPath}: must choose one model per arm and seed, in order");
+        foreach (var c in chosen)
+        {
+            string file = Path.Combine(runs, c["file"]!.GetValue<string>());
+            if (!File.Exists(file) || RunCommands.Sha256(file) != c["sha256"]!.GetValue<string>())
+                throw new DataException($"{file}: not the file the selection sealed");
+        }
+        return chosen;
+    }
+
+    /// <summary>
     /// One chosen model on a split (the exam passes test): masked, one request at a time on one thread, which gives
-    /// the scores and §8's throughput per request; then unmasked on <paramref name="threads"/> (reported only).
+    /// the scores and §8's throughput per request; then unmasked on <paramref name="threads"/> (reported only). With
+    /// D-schema's decision (<paramref name="dschema"/>, Pass 2), the masked first attempts use the decided mask, and with
+    /// the schema mask D-retry retries JSON-mask first attempts decoded untimed beside them (PATHWAY §12, 2026-12-15, S8).
     /// </summary>
     public static JsonObject ExamModel(PlanScorer scorer, IReadOnlyList<Example> test, string path, Arm arm, int stage, string seal, int threads,
-                                       JsonObject chosen)
+                                       JsonObject chosen, JsonObject? dschema = null)
     {
         using var file = WeightFile.OpenMapped(path);
         var model = new RecurrentModel(file.Weights);
+        bool schemaDecode = dschema?["decode"]?.GetValue<string>() == DSchema.Schema;
+        var schema = schemaDecode ? PlanSchema.AdHoc(ActionRegistry.Default()) : null;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var masked = PlanEvaluation.Decode(model, arm, stage, test, masked: true, threads: 1);
+        var masked = PlanEvaluation.Decode(model, arm, stage, test, masked: true, threads: 1, schema: schema);
         double maskedSeconds = clock.Elapsed.TotalSeconds;
         var free = PlanEvaluation.Decode(model, arm, stage, test, masked: false, threads);
         var scores = PlanEvaluation.Score(scorer, test, masked);
-        // D-retry (Q-E) after the timed pass, one request at a time: §9 reads the first attempt only.
-        var retries = PlanEvaluation.Retry(model, arm, stage, test, masked, scores, scorer, threads: 1);
+        // D-retry (Q-E) after the timed pass, one request at a time, under the JSON mask: §9 reads the first attempt only.
+        var firsts = schemaDecode ? PlanEvaluation.Decode(model, arm, stage, test, masked: true, threads) : masked;
+        var firstScores = schemaDecode ? PlanEvaluation.Score(scorer, test, firsts) : scores;
+        var retries = PlanEvaluation.Retry(model, arm, stage, test, firsts, firstScores, scorer, threads: 1);
         var side = RunCommands.Side(scores, masked);
         side["thought"] = ThoughtStats.Report(masked, file.Weights.Config);
         var p = scores.Where(s => s.Category == Category.P).ToList();
         var uo = scores.Where(s => s.Category != Category.P).ToList();
         var throughput = masked.Select(PlanEvaluation.Throughput).Order().ToList();
         var tokens = masked.Select(PlanEvaluation.Tokens).ToList();
-        return new JsonObject
+        var report = new JsonObject
         {
             ["selection_sha256"] = seal,
             ["chosen"] = chosen.DeepClone(),
@@ -449,8 +472,11 @@ public static class MatrixCommands
             },
             ["masked"] = side,
             ["unmasked"] = RunCommands.Side(PlanEvaluation.Score(scorer, test, free), free),
-            ["retry"] = RunCommands.RetryReadout(test, scores, masked, retries, samples: false),
+            ["retry"] = RunCommands.RetryReadout(test, firstScores, firsts, retries, samples: false),
         };
+        if (dschema is not null)
+            report["dschema"] = dschema.DeepClone();
+        return report;
     }
 
     /// <summary>

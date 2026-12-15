@@ -56,7 +56,8 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              ThoughtProbe (B-14: PATHWAY §12's analyses of A2's thought, their readings and the states export;
              ProbeModel and ThoughtDirection: Q-I's readout of a chosen A2 or A2-O checkpoint at its stage);
              RetryHint (D-retry's hint, Q-E; PlanEvaluation.Retry and RetryReport decode and report the retry);
-             Pass2Data (PATHWAY §12, 2026-12-14: Pass 2's splits on top of T2b's, and Pass2Manifest)
+             Pass2Data (PATHWAY §12, 2026-12-14: Pass 2's splits on top of T2b's, and Pass2Manifest);
+             DSchema (PATHWAY §12, 2026-12-15: D-schema's bars, decision and paired decode)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
   pass2/                 Pass 2's four sources (29 new families, `p2.` pools, cue words) and its data_manifest.json;
                          its splits go to generated/pass2/. `doryn data write|check --pass 2`
@@ -64,10 +65,12 @@ results/                 T2b's reports (t2b/), the post-T2b measurements (post-t
                          unchanged register prototype's run on Pass 2's train and validation, which gate 6 reads
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
-                         ProbeCommands: probe-a2, after the exam)
+                         ProbeCommands: probe-a2, after the exam; DSchemaCommands: dschema list|decide, Pass 2's
+                         exam's check of the decision and the go-ahead)
 tools/t2b.sh             T2b's driver (PATHWAY §12): train and score 3 arms × 3 seeds in runs/t2b/, select, the one exam
-tools/pass2.sh           Pass 2's driver: B0 in both views, train and score 4 arms × 3 seeds in runs/pass2/, select;
-                         it stops before the exam until D-schema decides (not built). Gate 5 tests it with a stub doryn
+tools/pass2.sh           Pass 2's driver: B0 in both views, train and score 4 arms × 3 seeds in runs/pass2/, select
+                         (build A, `build`); D-schema on build B (`build-dschema`), then the exam and probe-a2 on B once
+                         exam/go.json, the owner's go-ahead, exists. Gate 5 tests it with stubs for both builds
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>*.dwt, the pinned files of each shipped weight-format minor (1.1 has two, view 0
                          and view 1); gate 3 pins each SHA-256. Never edit one
@@ -212,7 +215,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 375 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 400 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
