@@ -749,7 +749,7 @@ shard_members() {
 # CI splits gate 7 into these shards, one job each, because the whole self-test came within 11 minutes of its job's
 # 90-minute limit (2026-12-12). Together they plant every bug in MUTATIONS exactly once, and the workflow's matrix lists
 # exactly these: gate 0's shards_check proves both. A bare ./bricks.sh plants every bug in one run, as before.
-SELF_TEST_SHARDS=("0-3" "4-5" "6:1/9" "6:2/9" "6:3/9" "6:4/9" "6:5/9" "6:6/9" "6:7/9" "6:8/9" "6:9/9")
+SELF_TEST_SHARDS=("0-3" "4-5" "6:1/10" "6:2/10" "6:3/10" "6:4/10" "6:5/10" "6:6/10" "6:7/10" "6:8/10" "6:9/10" "6:10/10")
 
 shard_list() {
   local s

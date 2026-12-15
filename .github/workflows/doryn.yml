@@ -112,15 +112,16 @@ jobs:
     # shards plant every bug exactly once (B-19). The whole self-test took 79 minutes in one job (2026-12-12), 11 short
     # of the limit below, which is why it is split. Gate 6's three shards, 45 bugs each, took up to 64.5 minutes on
     # f4b0ca1 and 77.4 on 8f59846 (2026-12-13); D-retry's brick brought gate 6 to 160 bugs, so it ran as five, 32 each,
-    # which took 57.4 to 71.1 minutes on d455b47 (2026-12-14), about 23 to 28 of them the control. The readout brick
-    # brought gate 6 to 178 bugs, so it runs as seven, 25 or 26 each.
+    # which took 57.4 to 71.1 minutes on d455b47 (2026-12-14), about 23 to 28 of them the control. Later bricks added
+    # shards as gate 6 grew: its nine shards of 25 or 26 bugs took 47.5 to 73.4 minutes on ca666e7 (2026-12-15), so
+    # it runs as ten, 22 or 23 each (README.md "What is tested" has the history).
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: "Gate 7 shard ${{ matrix.shard }}"
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0-3", "4-5", "6:1/9", "6:2/9", "6:3/9", "6:4/9", "6:5/9", "6:6/9", "6:7/9", "6:8/9", "6:9/9"]
+        shard: ["0-3", "4-5", "6:1/10", "6:2/10", "6:3/10", "6:4/10", "6:5/10", "6:6/10", "6:7/10", "6:8/10", "6:9/10", "6:10/10"]
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
