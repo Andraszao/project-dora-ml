@@ -66,6 +66,8 @@ tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, Automat
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
                          ProbeCommands: probe-a2, after the exam)
 tools/t2b.sh             T2b's driver (PATHWAY §12): train and score 3 arms × 3 seeds in runs/t2b/, select, the one exam
+tools/pass2.sh           Pass 2's driver: B0 in both views, train and score 4 arms × 3 seeds in runs/pass2/, select;
+                         it stops before the exam until D-schema decides (not built). Gate 5 tests it with a stub doryn
 tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (gate 0 enforces it)
   Fixtures/              format-1.<m>*.dwt, the pinned files of each shipped weight-format minor (1.1 has two, view 0
                          and view 1); gate 3 pins each SHA-256. Never edit one
@@ -210,7 +212,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 370 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 375 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

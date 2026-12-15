@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Planning;
 using Doryn.Training;
 
 namespace Doryn.Cli;
@@ -114,21 +115,26 @@ public static class TrainingCommands
         };
     }
 
-    /// <summary><c>baseline</c>: B0, template retrieval (PATHWAY §6), scored by §8's rules on one split.</summary>
+    /// <summary>
+    /// <c>baseline</c>: B0, template retrieval (PATHWAY §6), scored by §8's rules on one split. With
+    /// <c>--request-view 1</c>, the register-form B0 (PATHWAY §12, 2026-12-14), which the exam reports beside B0 on
+    /// test. <c>--limit n</c> scores a fixed sample (a smoke test; B0 on the whole split takes about a minute).
+    /// </summary>
     public static int Baseline(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "split", "out", "pass");
+        args.Expect(0, 0, "dir", "split", "out", "pass", "request-view", "limit");
         string dir = args.Option("dir", "data");
         var split = HeldSplit(args);
+        int view = args.Int("request-view", RequestView.Raw, RequestView.Raw, RegisterRetrieval.View);
         var (sources, data, manifest) = PinnedData(dir, Pass(args));
-        var generator = new DataGenerator(sources);
-        var b0 = new TemplateRetrieval(generator, data.Train);
-        var scorer = new PlanScorer(sources);
+        var examples = data.Of(split);
+        if (args.Has("limit")) examples = RunCommands.ValidationSample(examples, args.Int("limit", examples.Count, 1, examples.Count));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var scores = data.Of(split).Select(e => scorer.Score(e, b0.Answer(e.Request).Output)).ToList();
+        var scores = B0Scores(sources, data.Train, new PlanScorer(sources), examples, view);
         var report = new JsonObject
         {
-            ["arm"] = "B0",
+            ["arm"] = view == RequestView.Raw ? "B0" : "B0-registers",
+            ["request_view"] = view,
             ["split"] = SplitNames.Of(split),
             ["data_manifest"] = DataManifest.ShortHash(manifest),
             ["examples"] = scores.Count,
@@ -139,5 +145,28 @@ public static class TrainingCommands
         if (outPath is not null) Doryn.IO.AtomicFile.Write(outPath, Encoding.UTF8.GetBytes(Doryn.Automation.Json.JsonValues.ToIndented(report) + "\n"));
         Cli.WriteJson(o, report);
         return 0;
+    }
+
+    /// <summary>
+    /// B0's score on each example, retrieving over <paramref name="train"/>: in request view 0, B0 (PATHWAY §6), which
+    /// bar 1 reads; in view 1, the register-form B0 (PATHWAY §12, 2026-12-14), each answer scored in the view it read.
+    /// <c>baseline</c> and the exam both score B0 here.
+    /// </summary>
+    internal static List<ExampleScore> B0Scores(DataSources sources, IReadOnlyList<Example> train, PlanScorer scorer,
+                                                IReadOnlyList<Example> examples, int view)
+    {
+        var generator = new DataGenerator(sources);
+        if (view == RequestView.Raw)
+        {
+            var b0 = new TemplateRetrieval(generator, train);
+            return [.. examples.Select(e => scorer.Score(e, b0.Answer(e.Request).Output))];
+        }
+        if (view != RegisterRetrieval.View) throw new UsageException($"B0 retrieves in request view 0 or {RegisterRetrieval.View}, not {view}");
+        var registers = new RegisterRetrieval(generator, train);
+        return [.. examples.Select(e =>
+        {
+            var (_, output, read) = registers.Answer(e.Request);
+            return scorer.Score(e, output, read);
+        })];
     }
 }
