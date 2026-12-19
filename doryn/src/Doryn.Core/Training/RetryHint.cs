@@ -80,7 +80,10 @@ public static class RetryHint
         {
             int n = int.Parse(step.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) + 1;
             owner = $"step {n}";
-            if (json?["steps"] is JsonArray steps && n <= steps.Count && steps[n - 1]?["action"] is JsonValue a && JsonValues.TypeOf(a) == "string")
+            // The plan failed the schema, so nothing in it has a shape yet: a step can be a string, number, array or
+            // null, and indexing one by a key throws. Look up only what is an object; else the hint names no action.
+            if (json is JsonObject root && root["steps"] is JsonArray steps && n <= steps.Count
+                && steps[n - 1] is JsonObject at && at["action"] is JsonValue a && JsonValues.TypeOf(a) == "string")
                 written = a.GetValue<string>();
             string after = problem[step.Length..];
             string? field = new[] { "id", "action", "params" }.FirstOrDefault(f => after.StartsWith($".{f}: ", StringComparison.Ordinal));

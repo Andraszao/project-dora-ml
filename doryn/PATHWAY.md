@@ -1012,3 +1012,30 @@ Entries are dated, say what changed and why, and say whether any score had been 
     runs as nine shards, with `SELF_TEST_SHARDS` and the workflow's matrix changed together.
   - **What doesn't change.** The arms, seeds, budget, data, selection, §9's bars and the exam's two B0s. This entry
     is Markdown only and ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-19, Pass 2: the selection's validation readouts come from build B (a deviation from S1).** Written after
+  the twelve runs trained and every export was scored on build A (`2a10af2`), and before any selection was sealed:
+  no `selection.json` exists, and the test split hasn't been read. The owner approved it on 2026-12-19.
+  - **What happened.** The driver started `select --matrix pass2` on build A at 14:17 UTC on 2026-12-19. At 14:23 it
+    stopped with exit code 134 while D-retry ran on its first chosen model, A0-s2026, on validation
+    (`runs/pass2/select.log`): a refused first plan had a step that wasn't a JSON object, `RetryHint.cs:83` indexed
+    that step by `action`, and System.Text.Json threw. Only `chosen/A0-s2026.dwt` had been written. Scoring doesn't
+    retry, so no score report is affected; the exam retries the same way, so it needs the fix too.
+  - **The fix.** `44e26e6` reads a step's `action` only when the step is an object, so such a plan's hint is "step N
+    must be an object" and names no action. Wherever the old code returned a hint, the new code returns the same one.
+    Gates 0–6 passed, the new planted bug (gate 6) was caught, and branch CI run 50504299404 passed all 18 jobs. The
+    fix and this entry reach `main` in one merge commit, and build B is built from it by `tools/pass2.sh
+    build-dschema`; `runs/pass2/bin-dschema/COMMIT` records its SHA.
+  - **What changes.** Before the driver is relaunched, `select --runs runs/pass2 --matrix pass2` runs once by hand on
+    build B, its output appended to `select.log`. It writes `chosen/`, `validation/` (each chosen model decoded on
+    validation masked, unmasked and with D-retry) and `selection.json`. Then `select` runs on build A, by hand and
+    again in the driver, as S1 has it: each `validation/` report names its weights' SHA-256 and holds D-retry's
+    readout, so build A decodes nothing, and from the same score reports it must write the same `selection.json`,
+    byte for byte. If it doesn't, the driver isn't relaunched and the owner is told.
+  - **What holds.** §7's choice reads only the score reports build A wrote; `select`'s code, the weight writer and
+    the halting guard are the same at A and B. Build A (`runs/pass2/bin`) isn't rebuilt or touched, and nothing is
+    trained or scored again. S2 still compares A's and B's JSON-mask decodes of each chosen model byte for byte. The
+    driver still stops with exit code 3 until the owner's `exam/go.json` exists. The arms, seeds, data, bars,
+    D-schema and the exam don't change.
+  - **Reports.** The validation readouts in `validation/*.json` (masked, unmasked and Q-E's retry) are build B's.
+    Q-E is reported only, and its hint is the same at validation and at the exam. This entry is Markdown only and
+    ran gate 0 and `./bricks.sh --docs`.
