@@ -174,6 +174,15 @@ public class RetryHintTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         { Steps("""{"action":"file.read","params":{"path":"zqxj.txt"}}"""), "scope",
           "step 1's action needs a scope; a plan may use only json, math, schedule, text actions" },
         { """{"kind":"workflow","workflow":{"zqxj":1}}""", "workflow", "the workflow draft fails the schema check" },
+        // A step that isn't an object (select crashed on one, 2026-12-19): the hint says so and names no action.
+        { Steps("\"zqxj\""), "schema", "step 1 must be an object" },
+        { Steps("5"), "schema", "step 1 must be an object" },
+        { Steps("[\"zqxj\"]"), "schema", "step 1 must be an object" },
+        { Steps("null"), "schema", "step 1 must be an object" },
+        { Steps("""{"action":"text.upper","params":{"text":"a"}}""", "\"zqxj\""), "schema", "step 2 must be an object" },
+        { """["zqxj"]""", "schema", "the plan must be a reply, actions or workflow object" },
+        { "5", "schema", "the plan must be a reply, actions or workflow object" },
+        { "null", "schema", "the plan must be a reply, actions or workflow object" },
     };
 
     [Theory]

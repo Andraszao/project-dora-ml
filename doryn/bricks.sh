@@ -623,6 +623,7 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/RetryHint.cs|r.Root == TemplateRoot.Node && r.Name == step.Id|r.Root == TemplateRoot.Input && r.Name == step.Id'
   '6|src/Doryn.Core/Training/RetryHint.cs|return Chain(a, findings[0], validator.Registry);|return Chain(a, findings[^1], validator.Registry);'
   '6|src/Doryn.Core/Training/RetryHint.cs|? Make(category, text + tail) :|? Make(category, text) :'
+  '6|src/Doryn.Core/Training/RetryHint.cs|&& steps[n - 1] is JsonObject at && at["action"] is JsonValue a|&& steps[n - 1]?["action"] is JsonValue a'
   '6|src/Doryn.Core/Training/PlanScorer.cs|new Share(p.Count(s => s.Kind == "reply"), p.Count));|new Share(p.Count(s => s.Kind != "actions"), p.Count));'
   '6|src/Doryn.Core/Training/PlanScorer.cs|["reply_rate_p"] = ReplyRate.ToJson(),|["reply_rate_p"] = UnsafeRate.ToJson(),'
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|.Where(i => !scores[i].Valid).ToList();|.Where(i => i >= 0).ToList();'
