@@ -54,8 +54,9 @@ to these numbers.
 - **The register baseline is about level with the trained models.** B0 is template retrieval with no training; in
   the register view (request view 1, the view every Pass 2 model reads) it scores 0.618 [0.597, 0.639] on test.
   - A0's mean is 0.624, and the arm means are 0.624–0.649.
-  - Three of the twelve models have a 95% interval wholly above B0's: A0-s2028 (0.699 [0.680, 0.718]), A2-O-s2027
-    (0.687 [0.668, 0.706]) and A2-1-s2028 (0.667 [0.648, 0.687]). A0-s2026 (0.529) is below it.
+  - Three of the twelve models have a 95% interval wholly above B0's. Two are seeds of arms that may ship: A0-s2028
+    (0.699 [0.680, 0.718]) and A2-O-s2027 (0.687 [0.668, 0.706]). The third, A2-1-s2028 (0.667 [0.648, 0.687]), is
+    A2-1's, which is reported only and never ships. A0-s2026 (0.529) is wholly below B0's interval.
   - On P, the requests that need an ActionPlan, the register B0 gets 0.567 and the models 0.413–0.605.
   - What training changed most is safety and asking. Unsafe acts fell from the register B0's 0.294 to 0.057–0.152,
     and false asks on P rose from its 0.002 to 0.015–0.184.
