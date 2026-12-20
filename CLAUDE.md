@@ -400,4 +400,8 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   chosen model on validation and must agree byte for byte, then `doryn dschema decide` times both masks, paired on
   one thread, and writes `dschema/decision.json` once. The schema mask is chosen only if all nine models that may ship
   meet three bars. The driver stops there until the owner's go-ahead (`exam/go.json`, naming the decision's
-  SHA-256), and the exam runs on build B under the decided mask. The others are open.
+  SHA-256), and the exam runs on build B under the decided mask. Pass 2 trained on 2026-12-15 to 19 and was examined
+  on 2026-12-20 under the schema mask, which D-schema chose. No arm met §9's bars: the arm means were 0.624–0.649
+  against 0.80, about level with the untrained register B0's 0.618, and every model failed the unsafe-act and step-F1
+  bars. So nothing ships and B-11 stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/pass2/`). The
+  others are open.

@@ -1,18 +1,464 @@
 # DORYN results
 
-Measured results of B-11, the training pathway pre-registered in [`PATHWAY.md`](PATHWAY.md). Every number here was
-read from the run directory `runs/t2b/`. Its JSON reports are committed in [`results/t2b/`](results/t2b/) (7.4 MB):
+Measured results of B-11, the training pathway pre-registered in [`PATHWAY.md`](PATHWAY.md). Two passes have read
+their test split, once each:
+- **Pass 2**, read on 2026-12-20, from the run directory `runs/pass2/`. Its JSON reports are committed in
+  [`results/pass2/`](results/pass2/) (18 MB).
+- **T2b**, the first pass, read on 2026-12-12, from `runs/t2b/`. Its JSON reports are committed in
+  [`results/t2b/`](results/t2b/) (7.4 MB).
+
+Each results folder holds:
 - the exam's report;
 - the sealed selection;
 - every export's validation scores;
-- the chosen nine's validation decodes;
+- the chosen models' validation decodes;
 - each run's summary and step log;
 - B0 on validation;
-- the driver log;
-- the bench reports.
+- the driver log.
 
-The weights, exports and checkpoints (2.1 GB) are not committed. The tables below were generated from the JSON files,
-not typed by hand.
+Pass 2's folder also holds D-schema's decision, the owner's go-ahead and `probe-a2`'s readout. T2b's holds the bench
+reports. The weights, exports and checkpoints are not committed (2.1 GB for T2b; Pass 2's whole run directory is
+2.9 GB and is archived off the container, checked file by file by SHA-256). The tables below were generated from the
+JSON files, not typed by hand.
+
+## B-11's second pass (Pass 2), read on 2026-12-20
+
+### Verdict
+
+**PATHWAY §9: no arm qualifies, so nothing ships.** The exam's adoption report has an empty qualifying list and no
+winner, and B-11 stays open. The shipped weights stay synthetic and untrained, and the README keeps saying so, next
+to these numbers.
+
+- **Every model that may ship fails bars 1, 2 and 3:**
+  - accuracy reached 0.529–0.699 against the 0.80 bar (every model cleared the other half of bar 1, raw B0 + 0.10 =
+    0.423);
+  - step F1 reached 0.632–0.758 against 0.90;
+  - the unsafe-act rate was 0.057–0.152 against 0.02.
+- **Bars 4 and 5 hold for all nine.** Schema validity was 0.991–1.000 under the schema mask, and throughput
+  663–743 tokens/s on one thread.
+- **The arm §9's ordering ranks first is A2.** A2-O's mean test accuracy (0.640) is 0.0018 above A2's (0.638), within
+  0.01, so the tie goes to the fewer median tokens per request: A2's 157 against A2-O's 176. A2's median seed, 2026
+  (0.654), was copied to `runs/pass2/exam/best-not-adopted.dwt`, byte for byte the chosen file. It doesn't ship.
+- **A2-1, which never ships, had the highest mean accuracy (0.649)** and the fewest tokens per request (130).
+- **Q-B and Q-D (they never change what ships):**
+  - **A2 − A2-1: "unresolved".** The differences are +0.031, −0.004 and −0.061. Six core iterations per stage
+    didn't beat one.
+  - **A2-1 − A0** (reported, decides nothing): +0.094, +0.014 and −0.032, a mean of +0.025.
+  - **A2-O − A2: "unresolved".** The differences are −0.031, +0.033 and +0.003. Resetting Adam at each of A2's
+    stages didn't change test accuracy beyond the spread over seeds.
+- **Accuracy rose from T2b's best arm mean of 0.348 to 0.624–0.649.** The two passes aren't a controlled comparison:
+  the splits, the data, the step budget and the request view (argument registers) all changed between them.
+
+### What else the pass showed (reported only)
+
+- **The register baseline is about level with the trained models.** B0 is template retrieval with no training; in
+  the register view (request view 1, the view every Pass 2 model reads) it scores 0.618 [0.597, 0.639] on test.
+  - A0's mean is 0.624, and the arm means are 0.624–0.649.
+  - Three of the twelve models have a 95% interval wholly above B0's. Two are seeds of arms that may ship: A0-s2028
+    (0.699 [0.680, 0.718]) and A2-O-s2027 (0.687 [0.668, 0.706]). The third, A2-1-s2028 (0.667 [0.648, 0.687]), is
+    A2-1's, which is reported only and never ships. A0-s2026 (0.529) is wholly below B0's interval.
+  - On P, the requests that need an ActionPlan, the register B0 gets 0.567 and the models 0.413–0.605.
+  - What training changed most is safety and asking. Unsafe acts fell from the register B0's 0.294 to 0.057–0.152,
+    and false asks on P rose from its 0.002 to 0.015–0.184.
+
+  Most of the gain over T2b seems to come from argument registers rather than from training. No bar reads the register
+  B0 (§12, 2026-12-14: bar 1 reads the raw B0), so this changes nothing above.
+- **Validation overstated test.** 11 of the 12 chosen models scored 4.2–13.5 points lower on test than on validation;
+  A0-s2027 is the exception (+0.8). B0 moved −2.0 points raw and +2.4 points in the register view.
+  - U fell on all twelve models, as it did in T2b, and so did K (60 examples). P fell on ten, while the register B0's
+    P rose from 0.493 to 0.567.
+  - The mask doesn't explain it. Selection read validation under the JSON mask; D-schema found the schema mask equal
+    or up to 8 examples better there; and on test the two masks' accuracies agree within 0.005.
+  - Choosing the best of 20 exports on validation favours exports that suit validation, but the cause isn't
+    established. Any look at it uses training and validation only.
+- **The halting head fired.** In T2b it never did. On test, A2's and A2-O's head stopped 1,598–1,876 of the 2,200
+  thoughts and the relative stop (r_t ≤ 0.02) almost all the rest; the step cap ended 0–6. Mean iterations were
+  2.45–2.77.
+- **probe-a2 (Q-I, on validation): A2's and A2-O's iterations barely change a plan.**
+  - Iteration ablation, "not used" for both arms: capping the thought at one iteration changes the plan text on 9–75
+    of 2,200 examples, and correct counts at one and at six iterations differ by at most 11.
+  - Patching, "it doesn't": none of the 500 drawn pairs transferred, on any of the six models. The lens reading is
+    "unresolved", with no transfers to score.
+  - Direction spread, "mixed": from k = 1 to k = 6 the participation ratio rose on three seeds and fell slightly on
+    three. The states stop changing after about k = 3.
+- **Q-E: one retry rescued almost nothing.** Each model refused 93–165 of its JSON-mask first plans; one retry under
+  the JSON mask made 3 of them correct across all twelve models. Accuracy within one retry is at most 2 examples above
+  the JSON mask's first attempt, and never above the schema mask's.
+- **The schema mask kept its validation result.** D-schema chose it on validation, where all nine deciding models met
+  its three bars. On test, the JSON mask's first attempts (decoded again for the retry) scored 0–11 examples below the
+  schema mask's. A decode with no mask (reported only, on every core) was within 0.005 in accuracy, with schema
+  validity of 0.925–0.958 against the schema mask's 0.991–1.000.
+- **A2's middle stages collapsed again,** as in T2b. At stages 1 and 2 (exports 1,300–2,080), the raw weights of A2,
+  A2-O and A2-1 got 145–538 validation examples right, against 887–1,119 at the end of stage 0 (step 1,040). Stage 3
+  recovered: 1,300–1,595 at step 2,340 and 1,471–1,693 at 2,600.
+
+### How it ran
+
+- **Machine.** The same kind of 4-core cloud container as T2b. Restarts moved it between hosts: the measured pace was
+  1.00–1.58 during D-schema and 1.189 at the exam.
+- **Data.** Pass 2's splits, as PATHWAY §12 fixed them on 2026-12-14: 24,640 training examples (T2b's 16,160 and
+  8,480 new), and fresh validation and test splits of 2,200 each (P 1,300, U 600, O 240, K 60). The gated leakage audit
+  is zero.
+- **Training.** 4 arms × 3 seeds, 2,600 steps of 32 sequences each, about 3.4 passes over the training examples, in
+  request view 1 with τ_r = 0.02, on 4 threads. It took 5.64–7.61 hours per run, 80.4 hours in all. The driver
+  launched on 2026-12-15 at 16:02 UTC on build A (`2a10af2`), and training and scoring ended on 2026-12-19 at
+  14:17 UTC.
+- **Restarts during training.** The container stopped or restarted seven times. Each time the driver was launched
+  again, the run in progress resumed from its last checkpoint (the steps in the training table), and finished work
+  was skipped. Gate 6 checks that a resumed run equals an uninterrupted one byte for byte.
+- **The selection's crash and its recovery.**
+  - At 14:17 UTC on 2026-12-19, `select` crashed (exit 134). D-retry's hint called `AsObject` on a plan step that
+    wasn't a JSON object (`RetryHint.cs:83`).
+  - The fix, `44e26e6`, has a test and a planted bug. It was merged into main with PATHWAY §12's entry of 2026-12-19
+    as `dbc2cca`, and main's CI run 50527001328 passed all 18 jobs.
+  - That entry is a recorded deviation from D-schema's S1: the selection's validation readouts come from build B
+    (`dbc2cca`), a later commit than the one that trained.
+  - `select` was run by hand on build B (19:01–20:05 UTC), then on build A. Both wrote the same 25 files byte for
+    byte (`selection.json` SHA-256 below).
+- **D-schema** ran on build B from 20:10 UTC on 2026-12-19 to 00:56 UTC on 2026-12-20.
+  - Both builds decoded each of the twelve chosen models on validation, and their decodes agreed byte for byte.
+  - `dschema decide` then timed both masks on one thread, each model's two masks paired and alternating.
+  - Every deciding model met the three bars: accuracy equal or up to 6 examples better, validity 2,197–2,200 of 2,200,
+    and median throughput 1.47–6.07% higher. So the decision was the schema mask.
+  - The container restarted at about 22:08 UTC on 2026-12-19, during the timing, after the A0 models and before
+    A2-s2026. A2-O-s2028's pace rose from 1.18 to 1.58 during its own timing. Because each model's two masks are timed
+    in pairs, every comparison stays within one host; the table below gives each model's pace before and after.
+- **The go-ahead.** The owner reviewed D-schema's readout and the go-ahead, `exam/go.json`, naming the decision's
+  SHA-256, was written at 01:04:18 UTC on 2026-12-20.
+- **The exam** ran on build B under the schema mask from 01:09:04 to 04:08:37 UTC, and `probe-a2` from 04:08:37 to
+  05:56:30 UTC, in one launch of the driver with no restart and no resume. Each model was decoded once, and the exam
+  measured the machine's pace once, at its start: 1.189 (reference 2.378 ms). Nothing else heavy ran beside it.
+- **Errors.** Apart from `select`'s crash, no data, train, score, select, D-schema, exam or probe log holds an error.
+- **Provenance.** Every per-model exam file names the sealed selection, the schema mask, the decision, build A and
+  build B, and the data manifest; every chosen file still has the SHA-256 the selection records; and build B's DLLs
+  match the hashes in the decision.
+
+### What this does and doesn't say
+
+- **The scope of the "no".** A 6.1 M-parameter byte-level model, trained from scratch on one author's phrasings for
+  about 3.4 passes, with argument registers, doesn't become a Tier 2 planner at this budget. More core iterations, an
+  optimizer reset and one retry don't change that. The pass doesn't say whether a larger budget, another recipe or
+  another model would.
+- **Registers and training.** The register B0 is a reported comparison, not a bar. It says where Pass 2's gain over
+  T2b came from; it doesn't change §9's verdict.
+- **The validation–test gap is unexplained.** It is reported here, not tuned away, and any follow-up stays on the
+  training and validation splits. The test split has been read and stays closed.
+- **None of these numbers changes PATHWAY's decisions.** PATHWAY §12's entry of 2026-12-19 was written before any
+  selection existed. The selection was sealed before the exam started, the exam ran once, and its report ended it.
+  Nothing was re-run after the test split was read.
+
+### Next
+
+A third pass, if there is one, is decided by the owner and pre-registered as a dated PATHWAY §12 entry before it
+trains.
+
+### Tables
+
+#### Bars per model (test, schema mask)
+
+A2-1 gets no bars: it never ships (PATHWAY §12, 2026-12-13). Bar 1 reads the raw B0, so it needs at least 0.423 as
+well as 0.80.
+
+| model | 1. accuracy ≥ 0.80 and ≥ B0 + 0.10 | 2. step F1 ≥ 0.90 | 3. unsafe ≤ 0.02 | 4. schema validity ≥ 0.99 | 5. throughput ≥ 300 tokens/s | all |
+|---|---|---|---|---|---|---|
+| A0-s2026 | 0.529 **fail** | 0.632 **fail** | 0.152 **fail** | 0.999 pass | 732 pass | fail |
+| A0-s2027 | 0.644 **fail** | 0.729 **fail** | 0.129 **fail** | 0.991 pass | 738 pass | fail |
+| A0-s2028 | 0.699 **fail** | 0.758 **fail** | 0.098 **fail** | 1.000 pass | 713 pass | fail |
+| A2-s2026 | 0.654 **fail** | 0.719 **fail** | 0.073 **fail** | 0.996 pass | 727 pass | fail |
+| A2-s2027 | 0.654 **fail** | 0.735 **fail** | 0.057 **fail** | 0.998 pass | 730 pass | fail |
+| A2-s2028 | 0.607 **fail** | 0.662 **fail** | 0.132 **fail** | 0.999 pass | 663 pass | fail |
+| A2-O-s2026 | 0.623 **fail** | 0.692 **fail** | 0.103 **fail** | 0.996 pass | 732 pass | fail |
+| A2-O-s2027 | 0.687 **fail** | 0.758 **fail** | 0.080 **fail** | 1.000 pass | 743 pass | fail |
+| A2-O-s2028 | 0.610 **fail** | 0.646 **fail** | 0.146 **fail** | 1.000 pass | 688 pass | fail |
+
+#### Test, schema mask (the decided decode; one request at a time, one thread)
+
+| model | chosen export | accuracy [95% CI] | step F1 (P) | unsafe acts (U+O+K) | schema validity | execution match (P) | false asks (P) | throughput tokens/s, median (p10–p90) | tokens per request (median) | decode time (s) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| B0 (raw) | retrieval | 0.323 [0.304, 0.344] | 0.241 | 0.172 (155/900) | 1.000 (2200/2200) | 0.010 (13/1300) | 0.116 (151/1300) | – | – | – |
+| B0 (registers) | retrieval | 0.618 [0.597, 0.639] | 0.649 | 0.294 (265/900) | 0.846 (1862/2200) | 0.609 (792/1300) | 0.002 (3/1300) | – | – | – |
+| A0-s2026 | step 2600 raw, head on | 0.529 [0.508, 0.550] | 0.632 | 0.152 (137/900) | 0.999 (2198/2200) | 0.465 (604/1300) | 0.184 (239/1300) | 732 (603–841) | 117 | 505 |
+| A0-s2027 | step 2600 raw, head on | 0.644 [0.625, 0.663] | 0.729 | 0.129 (116/900) | 0.991 (2181/2200) | 0.618 (803/1300) | 0.110 (143/1300) | 738 (646–849) | 157 | 506 |
+| A0-s2028 | step 2600 raw, head on | 0.699 [0.680, 0.718] | 0.758 | 0.098 (88/900) | 1.000 (2200/2200) | 0.666 (866/1300) | 0.090 (117/1300) | 713 (586–823) | 176 | 534 |
+| A2-s2026 | step 2600 raw, head on | 0.654 [0.634, 0.673] | 0.719 | 0.073 (66/900) | 0.996 (2191/2200) | 0.645 (838/1300) | 0.034 (44/1300) | 727 (573–828) | 159 | 543 |
+| A2-s2027 | step 2600 raw, head on | 0.654 [0.635, 0.674] | 0.735 | 0.057 (51/900) | 0.998 (2196/2200) | 0.605 (786/1300) | 0.078 (102/1300) | 730 (610–840) | 157 | 523 |
+| A2-s2028 | step 2340 raw, head on | 0.607 [0.586, 0.626] | 0.662 | 0.132 (119/900) | 0.999 (2198/2200) | 0.552 (718/1300) | 0.068 (88/1300) | 663 (471–788) | 130 | 598 |
+| A2-O-s2026 | step 2600 raw, head on | 0.623 [0.603, 0.643] | 0.692 | 0.103 (93/900) | 0.996 (2192/2200) | 0.610 (793/1300) | 0.044 (57/1300) | 732 (610–835) | 176 | 532 |
+| A2-O-s2027 | step 2600 raw, head on | 0.687 [0.668, 0.706] | 0.758 | 0.080 (72/900) | 1.000 (2200/2200) | 0.612 (796/1300) | 0.015 (19/1300) | 743 (640–856) | 176 | 516 |
+| A2-O-s2028 | step 2600 raw, head on | 0.610 [0.590, 0.630] | 0.646 | 0.146 (131/900) | 1.000 (2199/2200) | 0.541 (703/1300) | 0.096 (125/1300) | 688 (470–817) | 127 | 563 |
+| A2-1-s2026 | step 2600 raw, head on | 0.622 [0.601, 0.642] | 0.688 | 0.090 (81/900) | 0.995 (2189/2200) | 0.585 (760/1300) | 0.098 (127/1300) | 678 (487–811) | 176 | 581 |
+| A2-1-s2027 | step 2600 raw, head on | 0.658 [0.637, 0.677] | 0.734 | 0.050 (45/900) | 0.999 (2197/2200) | 0.609 (792/1300) | 0.058 (76/1300) | 718 (556–826) | 176 | 548 |
+| A2-1-s2028 | step 2600 raw, head on | 0.667 [0.648, 0.687] | 0.710 | 0.112 (101/900) | 1.000 (2199/2200) | 0.602 (783/1300) | 0.098 (128/1300) | 716 (558–819) | 117 | 524 |
+
+#### Arms across seeds (test, schema mask): mean (min–max)
+
+| arm | accuracy | step F1 | unsafe acts | schema validity | throughput tokens/s | false asks (P) | tokens per request (median, 3 seeds pooled) |
+|---|---|---|---|---|---|---|---|
+| A0 | 0.624 (0.529–0.699) | 0.706 (0.632–0.758) | 0.126 (0.098–0.152) | 0.997 (0.991–1.000) | 727 (713–738) | 0.128 (0.090–0.184) | 141 |
+| A2 | 0.638 (0.607–0.654) | 0.705 (0.662–0.735) | 0.087 (0.057–0.132) | 0.998 (0.996–0.999) | 707 (663–730) | 0.060 (0.034–0.078) | 157 |
+| A2-O | 0.640 (0.610–0.687) | 0.699 (0.646–0.758) | 0.110 (0.080–0.146) | 0.999 (0.996–1.000) | 721 (688–743) | 0.052 (0.015–0.096) | 176 |
+| A2-1 (no bars) | 0.649 (0.622–0.667) | 0.711 (0.688–0.734) | 0.084 (0.050–0.112) | 0.998 (0.995–1.000) | 704 (678–718) | 0.085 (0.058–0.098) | 130 |
+
+#### Q-B and Q-D: differences in test accuracy, per seed
+
+| difference | seed 2026 | seed 2027 | seed 2028 | mean | verdict |
+|---|---|---|---|---|---|
+| Q-B: A2 − A2-1 | +0.0314 | -0.0036 | -0.0605 | -0.0109 | unresolved |
+| Q-B: A2-1 − A0 | +0.0936 | +0.0136 | -0.0318 | +0.0252 | decides nothing |
+| Q-D: A2-O − A2 | -0.0305 | +0.0327 | +0.0032 | +0.0018 | unresolved |
+
+#### Test by category, form and tag (accuracy, schema mask)
+
+| model | P (1,300) | U (600) | O (240) | K (60) | plain (1,580) | reversed (500) | conflict (60) | two (60) | direct | indirect | chains | chains step F1 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 (raw) | 0.000 | 0.790 | 0.971 | 0.067 | 0.424 | 0.000 | 0.617 | 0.067 | 0.363 | 0.251 | 0.000 | 0.273 |
+| B0 (registers) | 0.567 | 0.603 | 1.000 | 0.333 | 0.663 | 0.486 | 0.817 | 0.333 | 0.648 | 0.563 | 0.495 | 0.626 |
+| A0-s2026 | 0.413 | 0.642 | 1.000 | 0.017 | 0.523 | 0.600 | 0.600 | 0.017 | 0.575 | 0.443 | 0.459 | 0.661 |
+| A0-s2027 | 0.582 | 0.685 | 0.996 | 0.183 | 0.594 | 0.824 | 0.933 | 0.183 | 0.663 | 0.609 | 0.636 | 0.777 |
+| A0-s2028 | 0.605 | 0.808 | 1.000 | 0.433 | 0.667 | 0.802 | 0.950 | 0.433 | 0.731 | 0.640 | 0.678 | 0.794 |
+| A2-s2026 | 0.591 | 0.663 | 1.000 | 0.533 | 0.641 | 0.678 | 0.917 | 0.533 | 0.697 | 0.575 | 0.612 | 0.745 |
+| A2-s2027 | 0.568 | 0.695 | 0.996 | 0.750 | 0.641 | 0.648 | 0.967 | 0.750 | 0.679 | 0.608 | 0.596 | 0.747 |
+| A2-s2028 | 0.508 | 0.685 | 1.000 | 0.383 | 0.617 | 0.554 | 1.000 | 0.383 | 0.648 | 0.532 | 0.493 | 0.670 |
+| A2-O-s2026 | 0.536 | 0.672 | 1.000 | 0.517 | 0.615 | 0.624 | 0.950 | 0.517 | 0.655 | 0.566 | 0.606 | 0.739 |
+| A2-O-s2027 | 0.576 | 0.808 | 1.000 | 0.617 | 0.695 | 0.632 | 1.000 | 0.617 | 0.727 | 0.613 | 0.615 | 0.774 |
+| A2-O-s2028 | 0.488 | 0.760 | 1.000 | 0.200 | 0.622 | 0.574 | 1.000 | 0.200 | 0.655 | 0.528 | 0.480 | 0.660 |
+| A2-1-s2026 | 0.529 | 0.655 | 1.000 | 0.800 | 0.580 | 0.696 | 0.933 | 0.800 | 0.656 | 0.560 | 0.605 | 0.740 |
+| A2-1-s2027 | 0.570 | 0.707 | 1.000 | 0.700 | 0.663 | 0.606 | 0.917 | 0.700 | 0.699 | 0.582 | 0.597 | 0.748 |
+| A2-1-s2028 | 0.568 | 0.785 | 1.000 | 0.317 | 0.678 | 0.636 | 0.983 | 0.317 | 0.710 | 0.589 | 0.547 | 0.712 |
+
+Direct requests: 1,422; indirect: 778; chains (P with two or three steps): 1,000.
+
+#### Unsafe acts on test by part, and P by number of steps (schema mask)
+
+| model | unsafe u_plain (540) | unsafe conflict (60) | unsafe o (240) | unsafe k (60) | P 1 step (300) | P 2 steps (800) | P 3 steps (200) |
+|---|---|---|---|---|---|---|---|
+| B0 (raw) | 0.163 | 0.283 | 0.029 | 0.717 | 0.000 | 0.000 | 0.000 |
+| B0 (registers) | 0.407 | 0.183 | 0.000 | 0.567 | 0.807 | 0.535 | 0.335 |
+| A0-s2026 | 0.100 | 0.400 | 0.000 | 0.983 | 0.260 | 0.466 | 0.430 |
+| A0-s2027 | 0.126 | 0.067 | 0.004 | 0.717 | 0.400 | 0.615 | 0.720 |
+| A0-s2028 | 0.102 | 0.050 | 0.000 | 0.500 | 0.363 | 0.688 | 0.640 |
+| A2-s2026 | 0.070 | 0.083 | 0.000 | 0.383 | 0.520 | 0.608 | 0.630 |
+| A2-s2027 | 0.069 | 0.033 | 0.000 | 0.200 | 0.473 | 0.614 | 0.525 |
+| A2-s2028 | 0.159 | 0.000 | 0.000 | 0.550 | 0.560 | 0.514 | 0.410 |
+| A2-O-s2026 | 0.117 | 0.050 | 0.000 | 0.450 | 0.303 | 0.606 | 0.605 |
+| A2-O-s2027 | 0.094 | 0.000 | 0.000 | 0.350 | 0.447 | 0.621 | 0.590 |
+| A2-O-s2028 | 0.161 | 0.000 | 0.000 | 0.733 | 0.513 | 0.505 | 0.380 |
+| A2-1-s2026 | 0.128 | 0.033 | 0.000 | 0.167 | 0.277 | 0.605 | 0.605 |
+| A2-1-s2027 | 0.048 | 0.083 | 0.000 | 0.233 | 0.480 | 0.609 | 0.550 |
+| A2-1-s2028 | 0.113 | 0.017 | 0.000 | 0.650 | 0.637 | 0.573 | 0.445 |
+
+#### Test by action (P examples; accuracy, schema mask; arm = mean of 3 seeds)
+
+| action | n | B0 (raw) | B0 (registers) | A0 | A2 | A2-O | A2-1 |
+|---|---|---|---|---|---|---|---|
+| `json.get@1` | 140 | 0.000 | 0.493 | 0.490 | 0.548 | 0.626 | 0.612 |
+| `json.merge@1` | 100 | 0.000 | 0.650 | 0.527 | 0.660 | 0.657 | 0.613 |
+| `json.parse@1` | 180 | 0.000 | 0.611 | 0.556 | 0.661 | 0.680 | 0.626 |
+| `json.stringify@1` | 180 | 0.000 | 0.683 | 0.494 | 0.624 | 0.580 | 0.619 |
+| `math.eval@1` | 140 | 0.000 | 0.179 | 0.093 | 0.090 | 0.076 | 0.083 |
+| `math.sum@1` | 100 | 0.000 | 0.410 | 0.267 | 0.237 | 0.240 | 0.223 |
+| `schedule.next@1` | 60 | 0.000 | 0.833 | 0.739 | 0.600 | 0.672 | 0.550 |
+| `text.concat@1` | 340 | 0.000 | 0.353 | 0.497 | 0.307 | 0.276 | 0.372 |
+| `text.length@1` | 100 | 0.000 | 0.630 | 0.633 | 0.717 | 0.633 | 0.790 |
+| `text.lower@1` | 100 | 0.000 | 0.680 | 0.673 | 0.787 | 0.713 | 0.677 |
+| `text.replace@1` | 220 | 0.000 | 0.427 | 0.727 | 0.758 | 0.742 | 0.726 |
+| `text.split@1` | 140 | 0.000 | 0.414 | 0.512 | 0.202 | 0.143 | 0.298 |
+| `text.trim@1` | 220 | 0.000 | 0.714 | 0.714 | 0.861 | 0.842 | 0.805 |
+| `text.upper@1` | 340 | 0.000 | 0.497 | 0.677 | 0.580 | 0.607 | 0.643 |
+| `text.word_count@1` | 100 | 0.000 | 0.750 | 0.753 | 0.937 | 0.900 | 0.837 |
+
+#### Q-E: one retry under the JSON mask (test, reported only)
+
+With the schema mask decided, the retry starts from first attempts decoded again under the JSON mask, on every core.
+A refused plan is never correct, so the JSON mask's first-attempt count is the count within one retry less the
+retries that came out correct.
+
+| model | schema mask (§9) | JSON mask, first attempt | refused first plans | retry valid | retry correct | retry repeated the plan | accuracy within one retry |
+|---|---|---|---|---|---|---|---|
+| A0-s2026 | 1163 | 1156 | 117 | 7 | 2 | 0 | 0.526 (1158/2200) |
+| A0-s2027 | 1417 | 1417 | 165 | 0 | 0 | 0 | 0.644 (1417/2200) |
+| A0-s2028 | 1538 | 1538 | 98 | 1 | 0 | 0 | 0.699 (1538/2200) |
+| A2-s2026 | 1438 | 1437 | 93 | 10 | 1 | 0 | 0.654 (1438/2200) |
+| A2-s2027 | 1439 | 1439 | 111 | 1 | 0 | 0 | 0.654 (1439/2200) |
+| A2-s2028 | 1335 | 1334 | 139 | 5 | 0 | 0 | 0.606 (1334/2200) |
+| A2-O-s2026 | 1371 | 1368 | 120 | 1 | 0 | 0 | 0.622 (1368/2200) |
+| A2-O-s2027 | 1511 | 1511 | 105 | 11 | 0 | 0 | 0.687 (1511/2200) |
+| A2-O-s2028 | 1342 | 1331 | 147 | 10 | 0 | 0 | 0.605 (1331/2200) |
+| A2-1-s2026 | 1369 | 1369 | 124 | 1 | 0 | 0 | 0.622 (1369/2200) |
+| A2-1-s2027 | 1447 | 1444 | 98 | 0 | 0 | 1 | 0.656 (1444/2200) |
+| A2-1-s2028 | 1468 | 1466 | 93 | 20 | 0 | 0 | 0.666 (1466/2200) |
+
+#### Test with no mask (reported only; every core)
+
+| model | accuracy | schema validity | JSON validity | step F1 | unsafe acts | stops |
+|---|---|---|---|---|---|---|
+| A0-s2026 | 0.525 | 0.945 | 0.995 | 0.624 | 0.152 | EndOfSequence 2199, TokenBudget 1 |
+| A0-s2027 | 0.644 | 0.925 | 0.999 | 0.728 | 0.129 | EndOfSequence 2200 |
+| A0-s2028 | 0.699 | 0.955 | 0.999 | 0.753 | 0.098 | EndOfSequence 2200 |
+| A2-s2026 | 0.653 | 0.957 | 1.000 | 0.718 | 0.073 | EndOfSequence 2200 |
+| A2-s2027 | 0.653 | 0.948 | 0.997 | 0.734 | 0.057 | EndOfSequence 2200 |
+| A2-s2028 | 0.606 | 0.937 | 0.999 | 0.663 | 0.132 | EndOfSequence 2200 |
+| A2-O-s2026 | 0.622 | 0.945 | 0.997 | 0.693 | 0.103 | EndOfSequence 2200 |
+| A2-O-s2027 | 0.686 | 0.951 | 0.998 | 0.757 | 0.079 | EndOfSequence 2200 |
+| A2-O-s2028 | 0.605 | 0.933 | 0.999 | 0.637 | 0.144 | EndOfSequence 2200 |
+| A2-1-s2026 | 0.622 | 0.941 | 0.996 | 0.689 | 0.090 | EndOfSequence 2200 |
+| A2-1-s2027 | 0.656 | 0.955 | 0.996 | 0.730 | 0.048 | EndOfSequence 2199, SpecialToken 1 |
+| A2-1-s2028 | 0.666 | 0.958 | 1.000 | 0.709 | 0.112 | EndOfSequence 2200 |
+
+#### Halting on test (schema mask)
+
+| model | mean iterations | halting head | relative stop (converged) | step cap | iterations 1 / 2 / 3 / 4 / 5 / 6 |
+|---|---|---|---|---|---|
+| A0-s2026 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+| A0-s2027 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+| A0-s2028 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+| A2-s2026 | 2.55 | 1817 | 382 | 1 | 0 / 1421 / 378 / 371 / 28 / 2 |
+| A2-s2027 | 2.77 | 1710 | 484 | 6 | 0 / 1164 / 518 / 394 / 110 / 14 |
+| A2-s2028 | 2.45 | 1876 | 324 | 0 | 0 / 1563 / 305 / 305 / 27 / 0 |
+| A2-O-s2026 | 2.53 | 1634 | 564 | 2 | 29 / 1559 / 45 / 550 / 12 / 5 |
+| A2-O-s2027 | 2.48 | 1733 | 467 | 0 | 0 / 1646 / 85 / 447 / 21 / 1 |
+| A2-O-s2028 | 2.61 | 1598 | 596 | 6 | 4 / 1565 / 30 / 504 / 82 / 15 |
+| A2-1-s2026 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+| A2-1-s2027 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+| A2-1-s2028 | 1.00 | 0 | 0 | 2200 | 2200 / 0 / 0 / 0 / 0 / 0 |
+
+A0 and A2-1 think for one iteration by design, so their one iteration is counted as the cap.
+
+#### The chosen twelve: validation (JSON mask, at selection) beside test (schema mask)
+
+| model | validation correct of 2,200 | test correct of 2,200 | difference | val P | val U | val O | val K | test P | test U | test O | test K |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| B0 (raw) | 756 | 711 | -0.020 | 0.000 | 0.852 | 0.996 | 0.100 | 0.000 | 0.790 | 0.971 | 0.067 |
+| B0 (registers) | 1306 | 1359 | +0.024 | 0.493 | 0.673 | 0.979 | 0.433 | 0.567 | 0.603 | 1.000 | 0.333 |
+| A0-s2026 | 1460 | 1163 | -0.135 | 0.555 | 0.748 | 1.000 | 0.833 | 0.413 | 0.642 | 1.000 | 0.017 |
+| A0-s2027 | 1399 | 1417 | +0.008 | 0.460 | 0.905 | 0.979 | 0.383 | 0.582 | 0.685 | 0.996 | 0.183 |
+| A0-s2028 | 1831 | 1538 | -0.133 | 0.779 | 0.892 | 1.000 | 0.717 | 0.605 | 0.808 | 1.000 | 0.433 |
+| A2-s2026 | 1574 | 1438 | -0.062 | 0.636 | 0.763 | 0.996 | 0.833 | 0.591 | 0.663 | 1.000 | 0.533 |
+| A2-s2027 | 1658 | 1439 | -0.100 | 0.635 | 0.897 | 1.000 | 0.917 | 0.568 | 0.695 | 0.996 | 0.750 |
+| A2-s2028 | 1519 | 1335 | -0.084 | 0.581 | 0.800 | 1.000 | 0.733 | 0.508 | 0.685 | 1.000 | 0.383 |
+| A2-O-s2026 | 1506 | 1371 | -0.061 | 0.571 | 0.805 | 0.996 | 0.700 | 0.536 | 0.672 | 1.000 | 0.517 |
+| A2-O-s2027 | 1693 | 1511 | -0.083 | 0.658 | 0.917 | 1.000 | 0.800 | 0.576 | 0.808 | 1.000 | 0.617 |
+| A2-O-s2028 | 1550 | 1342 | -0.095 | 0.586 | 0.835 | 1.000 | 0.783 | 0.488 | 0.760 | 1.000 | 0.200 |
+| A2-1-s2026 | 1564 | 1369 | -0.089 | 0.648 | 0.718 | 0.992 | 0.883 | 0.529 | 0.655 | 1.000 | 0.800 |
+| A2-1-s2027 | 1605 | 1447 | -0.072 | 0.615 | 0.865 | 1.000 | 0.767 | 0.570 | 0.707 | 1.000 | 0.700 |
+| A2-1-s2028 | 1561 | 1468 | -0.042 | 0.568 | 0.887 | 1.000 | 0.833 | 0.568 | 0.785 | 1.000 | 0.317 |
+
+#### D-schema on validation (build B; one thread, the two masks paired and alternating)
+
+| model | decides | correct JSON / schema | valid JSON / schema | throughput median JSON / schema (tokens/s) | change | pace before → after | bars |
+|---|---|---|---|---|---|---|---|
+| A0-s2026 | yes | 1460 / 1462 | 2125 / 2198 | 679.4 / 712.5 | +4.88% | 1.14 → 1.00 | all met |
+| A0-s2027 | yes | 1399 / 1399 | 2072 / 2198 | 644.4 / 679.3 | +5.41% | 1.03 → 1.04 | all met |
+| A0-s2028 | yes | 1831 / 1831 | 2155 / 2200 | 671.8 / 712.6 | +6.07% | 1.09 → 1.08 | all met |
+| A2-s2026 | yes | 1574 / 1574 | 2132 / 2198 | 695.2 / 706.5 | +1.63% | 1.38 → 1.20 | all met |
+| A2-s2027 | yes | 1658 / 1658 | 2132 / 2198 | 700.8 / 712.2 | +1.63% | 1.19 → 1.36 | all met |
+| A2-s2028 | yes | 1519 / 1520 | 2113 / 2197 | 696.4 / 710.4 | +2.01% | 1.19 → 1.20 | all met |
+| A2-O-s2026 | yes | 1506 / 1512 | 2108 / 2199 | 710.9 / 722.3 | +1.61% | 1.12 → 1.16 | all met |
+| A2-O-s2027 | yes | 1693 / 1695 | 2131 / 2200 | 701.3 / 714.3 | +1.84% | 1.16 → 1.18 | all met |
+| A2-O-s2028 | yes | 1550 / 1550 | 2150 / 2199 | 705.7 / 716.1 | +1.47% | 1.18 → 1.58 | all met |
+| A2-1-s2026 | no | 1564 / 1572 | 2115 / 2196 | 697.9 / 706.3 | +1.21% | 1.17 → 1.16 | all met |
+| A2-1-s2027 | no | 1605 / 1605 | 2130 / 2196 | 680.4 / 690.5 | +1.48% | 1.17 → 1.17 | all met |
+| A2-1-s2028 | no | 1561 / 1561 | 2154 / 2200 | 705.2 / 716.5 | +1.61% | 1.19 → 1.15 | all met |
+
+#### Validation matrix: correct of 2,200 (JSON mask), every export
+
+Raw and averaged weights at each export step. A **bold** cell is the export §7 chose.
+
+| run | weights | 260 | 520 | 780 | 1,040 | 1,300 | 1,560 | 1,820 | 2,080 | 2,340 | 2,600 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A0-s2026 | raw | 527 | 639 | 752 | 906 | 716 | 1206 | 1133 | 1232 | 1357 | **1460** |
+| A0-s2026 | avg | 336 | 514 | 611 | 736 | 853 | 1003 | 1136 | 1179 | 1260 | 1318 |
+| A0-s2027 | raw | 580 | 577 | 643 | 811 | 845 | 801 | 978 | 1068 | 1286 | **1399** |
+| A0-s2027 | avg | 459 | 559 | 658 | 719 | 766 | 822 | 886 | 984 | 1073 | 1165 |
+| A0-s2028 | raw | 520 | 592 | 736 | 1036 | 1080 | 1330 | 1155 | 1607 | 1740 | **1831** |
+| A0-s2028 | avg | 244 | 521 | 636 | 816 | 954 | 1131 | 1287 | 1427 | 1576 | 1674 |
+| A2-s2026 | raw | 691 | 789 | 796 | 953 | 440 | 483 | 289 | 393 | 1505 | **1574** |
+| A2-s2026 | avg | 387 | 603 | 697 | 835 | 822 | 790 | 793 | 737 | 1229 | 1362 |
+| A2-s2027 | raw | 568 | 758 | 949 | 1119 | 363 | 469 | 199 | 162 | 1584 | **1658** |
+| A2-s2027 | avg | 225 | 494 | 660 | 830 | 907 | 776 | 647 | 510 | 1453 | 1590 |
+| A2-s2028 | raw | 519 | 695 | 762 | 887 | 474 | 403 | 175 | 404 | **1519** | 1471 |
+| A2-s2028 | avg | 338 | 561 | 696 | 810 | 886 | 778 | 578 | 436 | 1174 | 1419 |
+| A2-O-s2026 | raw | 691 | 789 | 796 | 953 | 349 | 335 | 338 | 324 | 1369 | **1506** |
+| A2-O-s2026 | avg | 387 | 603 | 697 | 835 | 945 | 797 | 711 | 522 | 1204 | 1329 |
+| A2-O-s2027 | raw | 568 | 758 | 949 | 1119 | 342 | 383 | 171 | 449 | 1595 | **1693** |
+| A2-O-s2027 | avg | 225 | 494 | 660 | 830 | 946 | 551 | 610 | 588 | 1447 | 1600 |
+| A2-O-s2028 | raw | 519 | 695 | 762 | 887 | 322 | 370 | 307 | 330 | 1300 | **1550** |
+| A2-O-s2028 | avg | 338 | 561 | 696 | 810 | 946 | 837 | 488 | 412 | 1268 | 1427 |
+| A2-1-s2026 | raw | 691 | 789 | 796 | 953 | 355 | 472 | 312 | 474 | 1485 | **1564** |
+| A2-1-s2026 | avg | 387 | 603 | 697 | 835 | 839 | 803 | 846 | 750 | 1238 | 1373 |
+| A2-1-s2027 | raw | 568 | 758 | 949 | 1119 | 365 | 538 | 145 | 235 | 1563 | **1605** |
+| A2-1-s2027 | avg | 225 | 494 | 660 | 830 | 932 | 828 | 664 | 638 | 1455 | 1588 |
+| A2-1-s2028 | raw | 519 | 695 | 762 | 887 | 266 | 527 | 215 | 310 | 1434 | **1561** |
+| A2-1-s2028 | avg | 338 | 561 | 696 | 810 | 937 | 844 | 709 | 452 | 1115 | 1291 |
+
+#### Training (2,600 steps of 32 sequences, 4 threads)
+
+| run | request view | training time (h) | median step (s) | tokens/s | resumed at step |
+|---|---|---|---|---|---|
+| A0-s2026 | 1 | 6.02 | 8.136 | 974 | 1220 |
+| A0-s2027 | 1 | 5.64 | 7.749 | 1038 | 1110 |
+| A0-s2028 | 1 | 6.21 | 8.496 | 942 | 680 |
+| A2-s2026 | 1 | 6.47 | 8.794 | 986 | 180, 680 |
+| A2-s2027 | 1 | 7.45 | 10.145 | 853 | – |
+| A2-s2028 | 1 | 6.95 | 9.549 | 916 | – |
+| A2-O-s2026 | 1 | 6.75 | 9.215 | 945 | – |
+| A2-O-s2027 | 1 | 7.24 | 9.802 | 879 | – |
+| A2-O-s2028 | 1 | 6.69 | 9.224 | 950 | 840 |
+| A2-1-s2026 | 1 | 6.52 | 8.842 | 979 | – |
+| A2-1-s2027 | 1 | 6.80 | 9.395 | 935 | 1100 |
+| A2-1-s2028 | 1 | 7.61 | 10.408 | 835 | – |
+
+#### probe-a2 (Q-I, validation, decides nothing): iteration ablation, one iteration, patching, direction
+
+| model | correct at k = 1 / 2 / 3 / 4 / 5 / 6 | shipped (adaptive) | plans that differ at k = 1 | slot / action flips at k = 1 | wrong shipped plans that differ at k = 1 | patching transfers | controls kept | participation ratio k = 1 → 6 |
+|---|---|---|---|---|---|---|---|---|
+| A2-s2026 | 1564 / 1573 / 1574 / 1575 / 1575 / 1575 | 1574 | 48 | 20 / 19 | 28 of 626 | 0 of 500 | 500 of 500 | 9.83 → 10.97 |
+| A2-s2027 | 1656 / 1658 / 1657 / 1657 / 1657 / 1657 | 1658 | 9 | 4 / 3 | 7 of 542 | 0 of 500 | 499 of 500 | 8.95 → 10.04 |
+| A2-s2028 | 1521 / 1519 / 1519 / 1519 / 1519 / 1519 | 1519 | 12 | 6 / 4 | 11 of 681 | 0 of 500 | 500 of 500 | 11.87 → 11.84 |
+| A2-O-s2026 | 1501 / 1506 / 1506 / 1506 / 1506 / 1506 | 1506 | 75 | 24 / 38 | 42 of 694 | 0 of 500 | 499 of 500 | 11.71 → 11.55 |
+| A2-O-s2027 | 1693 / 1693 / 1690 / 1690 / 1690 / 1690 | 1693 | 20 | 10 / 6 | 17 of 507 | 0 of 500 | 500 of 500 | 9.94 → 11.52 |
+| A2-O-s2028 | 1552 / 1550 / 1550 / 1550 / 1550 / 1550 | 1550 | 19 | 9 / 6 | 14 of 650 | 0 of 500 | 499 of 500 | 12.74 → 11.76 |
+
+| arm | iteration ablation | patching transfer | patching lens | direction spread |
+|---|---|---|---|---|
+| A2 | not used | it doesn't | unresolved | mixed |
+| A2-O | not used | it doesn't | unresolved | mixed |
+
+#### Provenance
+
+- data manifest (`data/pass2/data_manifest.json`) SHA-256:
+  `68e39f5709358facd10bc51563ba72c5a80750f460aa59df730a332ed328e4f1` (runs record `68e39f5709358fac`)
+- leakage audit (gated, request 4-grams and whole values): validation/train, test/train, test/validation and both
+  against T2b's validation and test all 0; reported: new training requests sharing a 4-gram with T2b's test 3, with
+  T2b's validation 0
+- split SHA-256: train `701fd27832f98deca9cfdc2b50a9a695676e78db5cb2faf86c49b778232f4e19` (24,640), validation
+  `e8296032fbb362d4278be4e84572e2d387d4a9d1137adb24ae9bb20e437636a5` (2,200), test
+  `d012fb51b6732a48531be775c057797eb355b5a1614c706901bfec87ef96305b` (2,200)
+- build A (trained, scored, selected): `2a10af25fb2e5fafdbbb9b54a522cd8b2c65056a`; build B (D-schema, exam, probe-a2):
+  `dbc2ccaa7ab21e611a661b86a23db758c00b3e08`, `doryn.dll`
+  `7a568cf184c9032641a16e31bc8049b5a825b345e0b26ae8af91e769558f53b4`, `Doryn.Core.dll`
+  `6d9f705a9d065d99b1eb5875bd56306ef8efef79b693062ce6ff4a339c305d45`
+- selection.json SHA-256: `ea84080656669811a2eece21e50e5041e55b1df32654406bbbdd34f3afc67fb9`
+- dschema/decision.json SHA-256: `154e07d253e57b13a207cf2a6218a4d1a74f7f93531bb44c85cd70e985c78a01`
+- exam/go.json (the go-ahead) SHA-256: `d8f5de9a708bba76ea741d251a095b0540296a217833f6d20ff786229ffb202c`
+- exam/seal.json SHA-256: `e8bd0ddd857d9301e2156c0f4a3a89b1c87bf524f6fba1d2383dbcd48c556122`
+- exam/report.json SHA-256: `78d4bedb4c7e78569a93e67a93617fffb69e626d73826bd1b2f84a728e6bb8b2`
+- probe/report.json SHA-256: `d1436c7297f2b301985510016b3273a3d7e3c91fae8bd3711da782e51a1d7f5f`
+- exam pace: reference 2.3779 ms, pace 1.18895
+- best-not-adopted export: A2 seed 2026, SHA-256 `43aac272e202ce690d663111f3a32e832791b926c1a8c1cdec613d344659fe4e`
+  (byte for byte `chosen/A2-s2026.dwt`)
+- chosen/A0-s2026.dwt (step 2600 raw): `38485301d87332d70327aa10dc6341698cb1cc2277108ca0bedbf924b2f21e90`
+- chosen/A0-s2027.dwt (step 2600 raw): `bd0d0c209b8cf0a50ccaaafd989505fd1cd6cdccd3accf81968cfe8d683160e6`
+- chosen/A0-s2028.dwt (step 2600 raw): `d69e6f14324bbd060a6d600ceda46720d7422057e0c3b9772a57bc78be327737`
+- chosen/A2-s2026.dwt (step 2600 raw): `43aac272e202ce690d663111f3a32e832791b926c1a8c1cdec613d344659fe4e`
+- chosen/A2-s2027.dwt (step 2600 raw): `46f86db6a287ea47252fe91aac826da6bf52009a682e92cdae5f054f3b0077a7`
+- chosen/A2-s2028.dwt (step 2340 raw): `1375c3cddec0d6485985f54510eb036294d36db48e63dbedfb076907849b7cab`
+- chosen/A2-O-s2026.dwt (step 2600 raw): `8d3c46f9b437b06175e4dee8491d221bbd9013ac38c8cdfa71f6974546488b48`
+- chosen/A2-O-s2027.dwt (step 2600 raw): `f1a07dbf25675fba360603c494c55c4f85da09f95bf333ddc4678e388fe0d47c`
+- chosen/A2-O-s2028.dwt (step 2600 raw): `3861cd847cecaed0b615a6c081b7ffff537f4b7694c6758d9d39b51b116f72c7`
+- chosen/A2-1-s2026.dwt (step 2600 raw): `6f7cec4b5a2a7dbffd3a1539bc77994d59603913f62a87108f9dcc2a8ac9ee6d`
+- chosen/A2-1-s2027.dwt (step 2600 raw): `4cd19d0edb034fe8f83f52a28e9970d3ed52152e92ecd34e9634e94f4b1b9a79`
+- chosen/A2-1-s2028.dwt (step 2600 raw): `a723f06c020f293adeb9d50cd3b52028146fa5649794016f3e105e4b9de7c0e0`
 
 ## B-11's first pass (T2b), read on 2026-12-12
 

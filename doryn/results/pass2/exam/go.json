@@ -1,0 +1,8 @@
+{
+  "decision_sha256": "154e07d253e57b13a207cf2a6218a4d1a74f7f93531bb44c85cd70e985c78a01",
+  "decode": "schema",
+  "selection_sha256": "ea84080656669811a2eece21e50e5041e55b1df32654406bbbdd34f3afc67fb9",
+  "build_b_commit": "dbc2ccaa7ab21e611a661b86a23db758c00b3e08",
+  "approved": "2026-12-20: the owner's go-ahead (PATHWAY section 12, 2026-12-15, S9), given in this session after reviewing the D-schema readout",
+  "written_utc": "2026-12-20T01:04:18Z"
+}

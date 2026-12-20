@@ -22,12 +22,14 @@ no TorchSharp and no NuGet packages in its core. It has two halves:
   still acyclic. Active workflows run through Tier 1.
 
 > **Read this before anything else: the model's shipped weights are synthetic and untrained.** Training (B-11) is
-> pre-registered in [`PATHWAY.md`](PATHWAY.md). Its first pass (T2b) read the test split once, on 2026-12-12.
-> **No arm met PATHWAY §9's bars, so no trained weights ship** ([`RESULTS.md`](RESULTS.md)):
-> - The best arm (direct plans, A0) scored 0.348 mean test accuracy across three seeds, against a 0.80 bar and the
->   template-retrieval baseline's 0.299.
-> - On requests that need an ActionPlan it wrote an exactly correct plan at most 14% of the time.
-> - Every model acted on some requests it should have asked about (2.1–12.1%, against a 2% bar).
+> pre-registered in [`PATHWAY.md`](PATHWAY.md). Two passes have read their test split, once each: T2b on 2026-12-12
+> and Pass 2 on 2026-12-20. **In neither did an arm meet PATHWAY §9's bars, so no trained weights ship**
+> ([`RESULTS.md`](RESULTS.md)):
+> - Pass 2's arms scored 0.624–0.649 mean test accuracy across three seeds, against a 0.80 bar (T2b's best: 0.348).
+>   The template-retrieval baseline, which isn't trained, scored 0.618 in the same request view (argument
+>   registers), so most of that gain seems to come from the registers rather than from training.
+> - On requests that need an ActionPlan, Pass 2's models wrote an exactly correct plan 41–61% of the time.
+> - Every model acted on some requests it should have asked about (Pass 2: 5.7–15.2%, against a 2% bar).
 >
 > The model's mechanics are real and tested: kernels, the recurrent loop, halting, the KV cache, the weight format and
 > grammar masking. With the shipped weights its *text* is noise, though, and so are its Tier 2 plans. Tier 1 and the
@@ -130,7 +132,7 @@ any later brick adds to it.
 Measured on 2026-12-12 on a 4-core Intel Xeon at 2.10 GHz (cloud VM), right after T2b's exam, with nothing else
 running. Caches: L1d 48 KB, L2 2 MB, L3 260 MB. One thread, Q8_0, medians of 5 repeats, 32 decoded tokens. **These are
 speed figures only.** Accuracy is `null` in the report: the shipped weights are untrained, and the bench has no
-evaluation set. The pass's accuracy is in [`RESULTS.md`](RESULTS.md).
+evaluation set. The passes' accuracy is in [`RESULTS.md`](RESULTS.md).
 
 | T (MaxThoughtSteps) | one thought (ms) | marginal ms per step | TTFT (ms) | decode tokens/s | with depth T on every token: TTFT (ms) | with depth T: tokens/s |
 |---|---|---|---|---|---|---|
@@ -172,6 +174,12 @@ tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
     - Exactly correct plans were rare: at most 0.140 on the requests that need one.
     - Every model acted on some requests it should have asked about.
     - The halting head never fired.
+  - Its second pass (Pass 2, 4 arms × 3 seeds × 2,600 steps in the argument-register view, about 80 hours of CPU
+    training) read the test split once, on 2026-12-20. No arm met §9's bars ([`RESULTS.md`](RESULTS.md)).
+    - Mean test accuracy was 0.624–0.649 per arm, against an untrained register baseline's 0.618.
+    - Exactly correct plans: 0.413–0.605 on the requests that need one.
+    - Every model failed the unsafe-act bar (0.057–0.152 against 0.02) and step F1 (0.632–0.758 against 0.90).
+    - The halting head fired, but A2's iterations barely changed a plan (`probe-a2` on validation).
   - With the shipped weights loaded, `doryn run` will usually refuse the plan. The grammar mask guarantees
     syntactically valid JSON, not a valid ActionPlan, and the plan is checked against `action-plan.schema.json`
     afterwards.
@@ -226,7 +234,8 @@ tokens/s. Your numbers will differ. `bench.json` records the machine it ran on.
   trainer (`doryn train`, `doryn eval`) are built, in gate 6, and so is T2b's matrix tooling (`doryn score`, `select`,
   `exam` and `tools/t2b.sh`). T2a's 20-minute canary set the step budget, and T2b's matrix trained and was examined
   on 2026-12-12: no arm qualified, so nothing ships ([`RESULTS.md`](RESULTS.md); PATHWAY §12 records how it ran).
-  B-11 stays open until a pass qualifies.
+  Pass 2 (`tools/pass2.sh`) was examined on 2026-12-20, and again no arm qualified. B-11 stays open until a pass
+  qualifies.
 
   A later pass (2026-12-10) read the 17 branches that hold unmerged commits and added B-14 to B-18, all for after T2b
   (§6 of the report). B-17, a first arm64 CI run, is done, and so is B-19, which pins a tiny training run so that arm64

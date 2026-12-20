@@ -1,0 +1,332 @@
+{
+  "arm": "A2",
+  "seed": 2027,
+  "step": 2600,
+  "weights": "raw",
+  "halting": "on",
+  "file": "chosen/A2-s2027.dwt",
+  "sha256": "46f86db6a287ea47252fe91aac826da6bf52009a682e92cdae5f054f3b0077a7",
+  "examples": 2200,
+  "stage": 3,
+  "iterations": 6,
+  "ablation": {
+    "examples": 2200,
+    "by_k": [
+      {
+        "correct": 1656,
+        "identical": 2124,
+        "slot_flip": 4,
+        "action_flip": 3,
+        "invalid": 69,
+        "k": 1
+      },
+      {
+        "correct": 1658,
+        "identical": 2128,
+        "slot_flip": 3,
+        "action_flip": 1,
+        "invalid": 68,
+        "k": 2
+      },
+      {
+        "correct": 1657,
+        "identical": 2132,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 68,
+        "k": 3
+      },
+      {
+        "correct": 1657,
+        "identical": 2132,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 68,
+        "k": 4
+      },
+      {
+        "correct": 1657,
+        "identical": 2132,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 68,
+        "k": 5
+      },
+      {
+        "correct": 1657,
+        "identical": 2132,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 68,
+        "k": 6
+      }
+    ],
+    "shipped": {
+      "correct": 1658,
+      "identical": 2129,
+      "slot_flip": 2,
+      "action_flip": 1,
+      "invalid": 68,
+      "iterations": "adaptive, 1 to 6: the halting head and the relative stop",
+      "relative_convergence": 0.02
+    },
+    "lens_against_cause": [
+      {
+        "iteration": 1,
+        "lens_tv_from_6": {
+          "min": 2.0742140187905174E-06,
+          "p10": 0.0030155303065424596,
+          "p50": 0.4324761920197865,
+          "p90": 0.9823155639071995,
+          "max": 0.9998855699482838
+        },
+        "state_distance_from_6": {
+          "min": 0.2154445661314356,
+          "p10": 0.3123562730163237,
+          "p50": 0.36288273223339534,
+          "p90": 0.45035900352272323,
+          "max": 0.7950607148349795
+        }
+      },
+      {
+        "iteration": 2,
+        "lens_tv_from_6": {
+          "min": 1.0724639746760602E-08,
+          "p10": 1.8724763185895623E-05,
+          "p50": 0.009040299342439174,
+          "p90": 0.19463325942703608,
+          "max": 0.9965315732237808
+        },
+        "state_distance_from_6": {
+          "min": 0.026532934851383586,
+          "p10": 0.0421614051761941,
+          "p50": 0.053904973022396815,
+          "p90": 0.10483359219884449,
+          "max": 0.40205581052538997
+        }
+      },
+      {
+        "iteration": 3,
+        "lens_tv_from_6": {
+          "min": 1.994782273992687E-09,
+          "p10": 2.8025261785882573E-06,
+          "p50": 0.001240515731657747,
+          "p90": 0.033452797573551254,
+          "max": 0.40072495020000304
+        },
+        "state_distance_from_6": {
+          "min": 0.0030430164210629787,
+          "p10": 0.005873184251970929,
+          "p50": 0.008806200400723949,
+          "p90": 0.024266233834042847,
+          "max": 0.25076547590965403
+        }
+      },
+      {
+        "iteration": 4,
+        "lens_tv_from_6": {
+          "min": 1.1430850712678633E-10,
+          "p10": 4.802650152232904E-07,
+          "p50": 0.00022856336950511004,
+          "p90": 0.007021104882113123,
+          "max": 0.18466476677324295
+        },
+        "state_distance_from_6": {
+          "min": 0.0003095902118068614,
+          "p10": 0.0007698767699343906,
+          "p50": 0.0013476553566751106,
+          "p90": 0.005414191274240465,
+          "max": 0.1330242562791117
+        }
+      },
+      {
+        "iteration": 5,
+        "lens_tv_from_6": {
+          "min": 1.3308422036365544E-11,
+          "p10": 1.279116594444625E-07,
+          "p50": 4.190461006109601E-05,
+          "p90": 0.0013485507693372155,
+          "max": 0.087920859025844
+        },
+        "state_distance_from_6": {
+          "min": 3.540059966588204E-05,
+          "p10": 0.00010431833174205372,
+          "p50": 0.00020280847544993622,
+          "p90": 0.0013958450584088628,
+          "max": 0.048865536591411234
+        }
+      },
+      {
+        "iteration": 6,
+        "lens_tv_from_6": {
+          "min": 0,
+          "p10": 0,
+          "p50": 0,
+          "p90": 0,
+          "max": 0
+        },
+        "state_distance_from_6": {
+          "min": 0,
+          "p10": 0,
+          "p50": 0,
+          "p90": 0,
+          "max": 0
+        }
+      }
+    ],
+    "flip_auc": [
+      {
+        "k": 1,
+        "flips": 7,
+        "identical": 2124,
+        "invalid_left_out": 69,
+        "lens_tv": 0.4942157654022061,
+        "state_distance": 0.5394135055152004
+      },
+      {
+        "k": 2,
+        "flips": 4,
+        "identical": 2128,
+        "invalid_left_out": 68,
+        "lens_tv": 0.3809915413533835,
+        "state_distance": 0.7948778195488722
+      },
+      {
+        "k": 3,
+        "flips": 0,
+        "identical": 2132,
+        "invalid_left_out": 68,
+        "lens_tv": null,
+        "state_distance": null
+      },
+      {
+        "k": 4,
+        "flips": 0,
+        "identical": 2132,
+        "invalid_left_out": 68,
+        "lens_tv": null,
+        "state_distance": null
+      },
+      {
+        "k": 5,
+        "flips": 0,
+        "identical": 2132,
+        "invalid_left_out": 68,
+        "lens_tv": null,
+        "state_distance": null
+      }
+    ]
+  },
+  "patching": {
+    "run": true,
+    "eligible": 824,
+    "pairs": {
+      "candidates": 656290,
+      "drawn": 500,
+      "transfer": 0,
+      "retained": 500,
+      "other": 0,
+      "transfer_rate": 0,
+      "parameters_of_transfers": {
+        "a": 0,
+        "b": 0,
+        "both": 0,
+        "neither": 0
+      }
+    },
+    "controls": {
+      "candidates": 11948,
+      "drawn": 500,
+      "retained": 499,
+      "not_retained": 1,
+      "not_retained_rate": 0.002
+    },
+    "lens_tv_at_6": {
+      "min": 2.311633172700662E-05,
+      "p10": 0.025451195672537518,
+      "p50": 0.906732985701047,
+      "p90": 0.9999435881021179,
+      "max": 0.99999997311039
+    },
+    "state_distance_h5": {
+      "min": 0.2907902959773332,
+      "p10": 0.5635975915290111,
+      "p50": 0.898569952975646,
+      "p90": 1.101154086595491,
+      "max": 1.3618133686615268
+    },
+    "auc": {
+      "lens_tv": null,
+      "state_distance": null
+    }
+  },
+  "direction": {
+    "examples": 2200,
+    "by_k": [
+      {
+        "k": 0,
+        "state": "e",
+        "mean_cosine": 0.7216763298602763,
+        "participation_ratio": 2.590197882472606,
+        "median_r": null
+      },
+      {
+        "k": 1,
+        "state": "h1",
+        "mean_cosine": 0.6632376988624266,
+        "participation_ratio": 8.950103601042214,
+        "median_r": 2.2841715559727604
+      },
+      {
+        "k": 2,
+        "state": "h2",
+        "mean_cosine": 0.6152834112425906,
+        "participation_ratio": 10.170929289773635,
+        "median_r": 0.3634707095231895
+      },
+      {
+        "k": 3,
+        "state": "h3",
+        "mean_cosine": 0.6116867131451479,
+        "participation_ratio": 10.064011196797017,
+        "median_r": 0.053886995340411664
+      },
+      {
+        "k": 4,
+        "state": "h4",
+        "mean_cosine": 0.6107695999561062,
+        "participation_ratio": 10.039009897130715,
+        "median_r": 0.008785904538186482
+      },
+      {
+        "k": 5,
+        "state": "h5",
+        "mean_cosine": 0.6107286176505172,
+        "participation_ratio": 10.038217200897435,
+        "median_r": 0.0013620609774314453
+      },
+      {
+        "k": 6,
+        "state": "h6",
+        "mean_cosine": 0.6106834787082644,
+        "participation_ratio": 10.037950950328247,
+        "median_r": 0.00020288415502848497
+      }
+    ]
+  },
+  "one_iteration": {
+    "applies": true,
+    "examples": 2200,
+    "differ": 9,
+    "agree": 2191,
+    "agree_correct": 1656,
+    "agree_accuracy": 0.7558192606115929,
+    "differ_correct_shipped": 2,
+    "differ_accuracy_shipped": 0.2222222222222222,
+    "differ_correct_one_iteration": 0,
+    "differ_accuracy_one_iteration": 0,
+    "wrong_shipped": 542,
+    "wrong_shipped_differ": 7,
+    "wrong_shipped_differ_share": 0.012915129151291513
+  }
+}

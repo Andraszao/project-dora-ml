@@ -10,8 +10,8 @@ DORYN ("son of DORA") is a **separate project** in this repo: a stateless, offli
    1.1 the relative r_t = ‖h_t − h_{t−1}‖₂ / ‖h_t‖₂ ≤ τ_r, SPEC §2) or the step cap stops it. `--trace-latent` shows the
    Logit Lens and p_halt per step. **The shipped weights are synthetic and untrained**: B-11 (training) is
    pre-registered in `PATHWAY.md`; steps T1, T2a's data and baseline, T3's gradients, T4's trainer and T2b's matrix
-   tooling exist. T2b's first pass was examined on 2026-12-12 and no arm met §9's bars (`RESULTS.md`), so nothing ships.
-   The mechanics are real and gated; the text is noise.
+   tooling exist. T2b's first pass was examined on 2026-12-12 and Pass 2 on 2026-12-20; in neither did an arm meet §9's
+   bars (`RESULTS.md`), so nothing ships. The mechanics are real and gated; the text is noise.
 2. **Neuro-symbolic automation.** Tier 1: a deterministic router (commands, raw JSON calls, phrase triggers of active
    workflows, exact decimal arithmetic), p99 well under 1 ms. Tier 2: the model in plan mode emits a grammar-masked
    JSON ActionPlan. Tier 3: a successful ad-hoc chain becomes a draft workflow. Workflows are JSON DAGs of 20
@@ -26,7 +26,8 @@ disagree, SPEC.md wins, and where SPEC.md and the code disagree, the code wins a
 
 ```
 SPEC.md  README.md  DORYN_MINING_REPORT.md (12-repo audit, backlog B-1..B-19)  PATHWAY.md (B-11)  bricks.sh  Doryn.sln
-RESULTS.md               B-11's measured results (T2b, 2026-12-12); results/t2b/ holds the JSON reports behind it
+RESULTS.md               B-11's measured results (Pass 2, 2026-12-20; T2b, 2026-12-12); results/pass2/ and
+                         results/t2b/ hold the JSON reports behind them
 PATHWAY_NEXT.md          B-18: the next pass's draft; its locked defaults are PATHWAY §12's entries of 2026-12-12,
                          2026-12-13 (A2-1, the post-selection thought readout, and its direction statistics,
                          one-iteration disagreement and false asks) and 2026-12-14 (Pass 2's data, as built)
@@ -61,8 +62,9 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
   pass2/                 Pass 2's four sources (29 new families, `p2.` pools, cue words) and its data_manifest.json;
                          its splits go to generated/pass2/. `doryn data write|check --pass 2`
-results/                 T2b's reports (t2b/), the post-T2b measurements (post-t2b/), and pass2/registers/: the
-                         unchanged register prototype's run on Pass 2's train and validation, which gate 6 reads
+results/                 T2b's reports (t2b/), the post-T2b measurements (post-t2b/), and Pass 2's reports (pass2/);
+                         pass2/registers/ is the unchanged register prototype's run on Pass 2's train and
+                         validation, which gate 6 reads
 tools/Doryn.Cli/         Brick 5: `doryn` (Args, Runtime, ModelCommands, AutomationCommands incl. `registry`, BenchCommand, Daemon;
                          TrainingCommands, RunCommands and MatrixCommands: data, baseline, train, eval, score, select, exam;
                          ProbeCommands: probe-a2, after the exam; DSchemaCommands: dschema list|decide, Pass 2's
@@ -124,7 +126,7 @@ workflows/draft/         six example workflows (the tests load them; keep their 
 - **Honesty about the model.** The shipped weights are untrained, so never report an accuracy, quality or "it
   understands" claim for them; the bench reports accuracy as `null` with its reason. Training (B-11) follows
   `PATHWAY.md`, the pre-registration: no number is published before its test split is read, once, under §9's rule.
-  T2b's numbers (`RESULTS.md`) are the only published ones, and they describe weights that don't ship.
+  T2b's and Pass 2's numbers (`RESULTS.md`) are the only published ones, and they describe weights that don't ship.
 - **Training (B-11).** Change `PATHWAY.md` only by a dated entry in its §12, never by editing a decision after a run
   has started. `AdamOptimizer` refuses a higher learning rate, and so a schedule with warmup: keep it that way. Its
   bias corrections are running products, not `Pow`. The trainer (T3, T4) must sum per-sample gradients in sample

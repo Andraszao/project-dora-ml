@@ -1,0 +1,332 @@
+{
+  "arm": "A2-O",
+  "seed": 2028,
+  "step": 2600,
+  "weights": "raw",
+  "halting": "on",
+  "file": "chosen/A2-O-s2028.dwt",
+  "sha256": "3861cd847cecaed0b615a6c081b7ffff537f4b7694c6758d9d39b51b116f72c7",
+  "examples": 2200,
+  "stage": 3,
+  "iterations": 6,
+  "ablation": {
+    "examples": 2200,
+    "by_k": [
+      {
+        "correct": 1552,
+        "identical": 2132,
+        "slot_flip": 9,
+        "action_flip": 6,
+        "invalid": 53,
+        "k": 1
+      },
+      {
+        "correct": 1550,
+        "identical": 2147,
+        "slot_flip": 0,
+        "action_flip": 2,
+        "invalid": 51,
+        "k": 2
+      },
+      {
+        "correct": 1550,
+        "identical": 2150,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 50,
+        "k": 3
+      },
+      {
+        "correct": 1550,
+        "identical": 2150,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 50,
+        "k": 4
+      },
+      {
+        "correct": 1550,
+        "identical": 2150,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 50,
+        "k": 5
+      },
+      {
+        "correct": 1550,
+        "identical": 2150,
+        "slot_flip": 0,
+        "action_flip": 0,
+        "invalid": 50,
+        "k": 6
+      }
+    ],
+    "shipped": {
+      "correct": 1550,
+      "identical": 2147,
+      "slot_flip": 0,
+      "action_flip": 2,
+      "invalid": 51,
+      "iterations": "adaptive, 1 to 6: the halting head and the relative stop",
+      "relative_convergence": 0.02
+    },
+    "lens_against_cause": [
+      {
+        "iteration": 1,
+        "lens_tv_from_6": {
+          "min": 3.971427659488908E-11,
+          "p10": 0.00047056009874146685,
+          "p50": 0.33154686575780923,
+          "p90": 0.9643869092580304,
+          "max": 0.9999920513702898
+        },
+        "state_distance_from_6": {
+          "min": 0.16518771036792482,
+          "p10": 0.24830257442878492,
+          "p50": 0.3138983960721972,
+          "p90": 0.40268288668759483,
+          "max": 0.7641932641216084
+        }
+      },
+      {
+        "iteration": 2,
+        "lens_tv_from_6": {
+          "min": 1.8082321395696802E-16,
+          "p10": 1.9927384762784097E-05,
+          "p50": 0.024118066177649257,
+          "p90": 0.24433770073275263,
+          "max": 0.7715171391709659
+        },
+        "state_distance_from_6": {
+          "min": 0.017622458733208557,
+          "p10": 0.030850762113855786,
+          "p50": 0.04894262790747554,
+          "p90": 0.09090558473329519,
+          "max": 0.4473487627408582
+        }
+      },
+      {
+        "iteration": 3,
+        "lens_tv_from_6": {
+          "min": 1.0553002115210195E-16,
+          "p10": 2.494809430192889E-06,
+          "p50": 0.003421167895515776,
+          "p90": 0.03773227572523126,
+          "max": 0.49970658572909793
+        },
+        "state_distance_from_6": {
+          "min": 0.0015399975714522167,
+          "p10": 0.0038760665745507955,
+          "p50": 0.007726252382049634,
+          "p90": 0.022676600214702577,
+          "max": 0.26198407333102264
+        }
+      },
+      {
+        "iteration": 4,
+        "lens_tv_from_6": {
+          "min": 2.235967202936448E-17,
+          "p10": 4.779698384400261E-07,
+          "p50": 0.0005021735011257777,
+          "p90": 0.007428195383640188,
+          "max": 0.1433462356710312
+        },
+        "state_distance_from_6": {
+          "min": 0.00012286449160355887,
+          "p10": 0.0004751321687659477,
+          "p50": 0.0012176897972105967,
+          "p90": 0.005094160471032361,
+          "max": 0.08771572547790935
+        }
+      },
+      {
+        "iteration": 5,
+        "lens_tv_from_6": {
+          "min": 1.5833202224588667E-18,
+          "p10": 8.814895086570895E-08,
+          "p50": 8.633805067640181E-05,
+          "p90": 0.0017874016656973454,
+          "max": 0.186741399304969
+        },
+        "state_distance_from_6": {
+          "min": 1.3176382891930032E-05,
+          "p10": 6.119614752335303E-05,
+          "p50": 0.0002045797336085901,
+          "p90": 0.0014189455779191403,
+          "max": 0.1411721734986225
+        }
+      },
+      {
+        "iteration": 6,
+        "lens_tv_from_6": {
+          "min": 0,
+          "p10": 0,
+          "p50": 0,
+          "p90": 0,
+          "max": 0
+        },
+        "state_distance_from_6": {
+          "min": 0,
+          "p10": 0,
+          "p50": 0,
+          "p90": 0,
+          "max": 0
+        }
+      }
+    ],
+    "flip_auc": [
+      {
+        "k": 1,
+        "flips": 15,
+        "identical": 2132,
+        "invalid_left_out": 53,
+        "lens_tv": 0.5000625390869293,
+        "state_distance": 0.6495934959349593
+      },
+      {
+        "k": 2,
+        "flips": 2,
+        "identical": 2147,
+        "invalid_left_out": 51,
+        "lens_tv": 0.7023754075454122,
+        "state_distance": 0.35235211923614346
+      },
+      {
+        "k": 3,
+        "flips": 0,
+        "identical": 2150,
+        "invalid_left_out": 50,
+        "lens_tv": null,
+        "state_distance": null
+      },
+      {
+        "k": 4,
+        "flips": 0,
+        "identical": 2150,
+        "invalid_left_out": 50,
+        "lens_tv": null,
+        "state_distance": null
+      },
+      {
+        "k": 5,
+        "flips": 0,
+        "identical": 2150,
+        "invalid_left_out": 50,
+        "lens_tv": null,
+        "state_distance": null
+      }
+    ]
+  },
+  "patching": {
+    "run": true,
+    "eligible": 762,
+    "pairs": {
+      "candidates": 560000,
+      "drawn": 500,
+      "transfer": 0,
+      "retained": 499,
+      "other": 1,
+      "transfer_rate": 0,
+      "parameters_of_transfers": {
+        "a": 0,
+        "b": 0,
+        "both": 0,
+        "neither": 0
+      }
+    },
+    "controls": {
+      "candidates": 11710,
+      "drawn": 500,
+      "retained": 499,
+      "not_retained": 1,
+      "not_retained_rate": 0.002
+    },
+    "lens_tv_at_6": {
+      "min": 6.599841543625973E-05,
+      "p10": 0.3591681016403204,
+      "p50": 0.9988166400956452,
+      "p90": 0.9999986839087889,
+      "max": 1.0000001045285847
+    },
+    "state_distance_h5": {
+      "min": 0.37528252749493374,
+      "p10": 0.7418339655496263,
+      "p50": 1.059612809646027,
+      "p90": 1.2460759039198672,
+      "max": 1.4533546157652524
+    },
+    "auc": {
+      "lens_tv": null,
+      "state_distance": null
+    }
+  },
+  "direction": {
+    "examples": 2200,
+    "by_k": [
+      {
+        "k": 0,
+        "state": "e",
+        "mean_cosine": 0.5634788843150395,
+        "participation_ratio": 9.470535267139311,
+        "median_r": null
+      },
+      {
+        "k": 1,
+        "state": "h1",
+        "mean_cosine": 0.49422872472705653,
+        "participation_ratio": 12.738430072323569,
+        "median_r": 1.9940623974999339
+      },
+      {
+        "k": 2,
+        "state": "h2",
+        "mean_cosine": 0.4443034240678106,
+        "participation_ratio": 11.812791836648584,
+        "median_r": 0.3243868338571916
+      },
+      {
+        "k": 3,
+        "state": "h3",
+        "mean_cosine": 0.4502839015700778,
+        "participation_ratio": 11.809718006028284,
+        "median_r": 0.051733430798128595
+      },
+      {
+        "k": 4,
+        "state": "h4",
+        "mean_cosine": 0.44921656756539446,
+        "participation_ratio": 11.74909193662517,
+        "median_r": 0.008144907558784508
+      },
+      {
+        "k": 5,
+        "state": "h5",
+        "mean_cosine": 0.44953893449156695,
+        "participation_ratio": 11.769124692224555,
+        "median_r": 0.0013081574688890364
+      },
+      {
+        "k": 6,
+        "state": "h6",
+        "mean_cosine": 0.4493977305274782,
+        "participation_ratio": 11.760905352641334,
+        "median_r": 0.00020488409443655435
+      }
+    ]
+  },
+  "one_iteration": {
+    "applies": true,
+    "examples": 2200,
+    "differ": 19,
+    "agree": 2181,
+    "agree_correct": 1545,
+    "agree_accuracy": 0.7083906464924347,
+    "differ_correct_shipped": 5,
+    "differ_accuracy_shipped": 0.2631578947368421,
+    "differ_correct_one_iteration": 7,
+    "differ_accuracy_one_iteration": 0.3684210526315789,
+    "wrong_shipped": 650,
+    "wrong_shipped_differ": 14,
+    "wrong_shipped_differ_share": 0.021538461538461538
+  }
+}
