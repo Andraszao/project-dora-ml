@@ -1,0 +1,228 @@
+driver launch 2026-12-15T16:02:28Z
+2026-12-15T16:02:28Z data check --pass 2
+2026-12-15T16:02:36Z baseline --pass 2 --split validation --out runs/pass2/b0/validation.json
+2026-12-15T16:03:39Z baseline --pass 2 --split validation --request-view 1 --out runs/pass2/b0/validation-registers.json
+2026-12-15T16:04:26Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+driver launch 2026-12-15T19:06:12Z
+2026-12-15T19:06:12Z data check --pass 2
+2026-12-15T19:06:19Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-15T22:12:08Z score --run runs/pass2/A0-s2026
+2026-12-15T22:57:31Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+driver launch 2026-12-15T23:24:25Z
+2026-12-15T23:24:25Z data check --pass 2
+2026-12-15T23:24:37Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-15T23:24:50Z score --run runs/pass2/A0-s2026
+2026-12-15T23:25:02Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+driver launch 2026-12-16T00:54:32Z
+2026-12-16T00:54:32Z data check --pass 2
+2026-12-16T00:54:39Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-16T00:54:47Z score --run runs/pass2/A0-s2026
+2026-12-16T00:54:57Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-16T05:33:16Z score --run runs/pass2/A2-s2026
+2026-12-16T06:48:11Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-16T13:37:20Z score --run runs/pass2/A2-O-s2026
+2026-12-16T14:52:11Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-16T21:27:03Z score --run runs/pass2/A2-1-s2026
+2026-12-16T22:26:46Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+driver launch 2026-12-17T00:46:31Z
+2026-12-17T00:46:31Z data check --pass 2
+2026-12-17T00:46:40Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-17T00:46:49Z score --run runs/pass2/A0-s2026
+2026-12-17T00:47:01Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-17T00:47:12Z score --run runs/pass2/A2-s2026
+2026-12-17T00:47:23Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-17T00:47:34Z score --run runs/pass2/A2-O-s2026
+2026-12-17T00:47:45Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-17T00:47:56Z score --run runs/pass2/A2-1-s2026
+2026-12-17T00:48:07Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-17T04:11:27Z score --run runs/pass2/A0-s2027
+2026-12-17T04:55:48Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-17T12:27:28Z score --run runs/pass2/A2-s2027
+2026-12-17T13:43:48Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-17T21:02:40Z score --run runs/pass2/A2-O-s2027
+2026-12-17T22:10:57Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+driver launch 2026-12-18T01:18:52Z
+2026-12-18T01:18:52Z data check --pass 2
+2026-12-18T01:19:01Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-18T01:19:11Z score --run runs/pass2/A0-s2026
+2026-12-18T01:19:23Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-18T01:19:32Z score --run runs/pass2/A2-s2026
+2026-12-18T01:19:43Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-18T01:19:55Z score --run runs/pass2/A2-O-s2026
+2026-12-18T01:20:06Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-18T01:20:17Z score --run runs/pass2/A2-1-s2026
+2026-12-18T01:20:29Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-18T01:20:41Z score --run runs/pass2/A0-s2027
+2026-12-18T01:20:52Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-18T01:21:03Z score --run runs/pass2/A2-s2027
+2026-12-18T01:21:14Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-18T01:21:25Z score --run runs/pass2/A2-O-s2027
+2026-12-18T01:21:37Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-18T05:07:25Z score --run runs/pass2/A2-1-s2027
+2026-12-18T06:12:32Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+driver launch 2026-12-18T07:57:19Z
+2026-12-18T07:57:19Z data check --pass 2
+2026-12-18T07:57:27Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-18T07:57:36Z score --run runs/pass2/A0-s2026
+2026-12-18T07:57:47Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-18T07:57:56Z score --run runs/pass2/A2-s2026
+2026-12-18T07:58:08Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-18T07:58:19Z score --run runs/pass2/A2-O-s2026
+2026-12-18T07:58:30Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-18T07:58:40Z score --run runs/pass2/A2-1-s2026
+2026-12-18T07:58:51Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-18T07:59:02Z score --run runs/pass2/A0-s2027
+2026-12-18T07:59:13Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-18T07:59:23Z score --run runs/pass2/A2-s2027
+2026-12-18T07:59:34Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-18T07:59:45Z score --run runs/pass2/A2-O-s2027
+2026-12-18T07:59:55Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-18T08:00:05Z score --run runs/pass2/A2-1-s2027
+2026-12-18T08:00:15Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+2026-12-18T12:32:53Z score --run runs/pass2/A0-s2028
+2026-12-18T13:24:02Z train --arm A2 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2028
+2026-12-18T20:24:49Z score --run runs/pass2/A2-s2028
+2026-12-18T21:31:36Z train --arm A2-O --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2028
+driver launch 2026-12-18T23:42:32Z
+2026-12-18T23:42:32Z data check --pass 2
+2026-12-18T23:42:42Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-18T23:42:52Z score --run runs/pass2/A0-s2026
+2026-12-18T23:43:04Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-18T23:43:14Z score --run runs/pass2/A2-s2026
+2026-12-18T23:43:26Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-18T23:43:37Z score --run runs/pass2/A2-O-s2026
+2026-12-18T23:43:49Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-18T23:44:00Z score --run runs/pass2/A2-1-s2026
+2026-12-18T23:44:11Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-18T23:44:23Z score --run runs/pass2/A0-s2027
+2026-12-18T23:44:34Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-18T23:44:46Z score --run runs/pass2/A2-s2027
+2026-12-18T23:44:57Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-18T23:45:09Z score --run runs/pass2/A2-O-s2027
+2026-12-18T23:45:21Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-18T23:45:32Z score --run runs/pass2/A2-1-s2027
+2026-12-18T23:45:43Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+2026-12-18T23:45:54Z score --run runs/pass2/A0-s2028
+2026-12-18T23:46:06Z train --arm A2 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2028
+2026-12-18T23:46:17Z score --run runs/pass2/A2-s2028
+2026-12-18T23:46:29Z train --arm A2-O --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2028
+2026-12-19T04:21:40Z score --run runs/pass2/A2-O-s2028
+2026-12-19T05:31:38Z train --arm A2-1 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2028
+2026-12-19T13:13:06Z score --run runs/pass2/A2-1-s2028
+2026-12-19T14:17:34Z select --runs runs/pass2 --matrix pass2
+driver exit 134
+manual 2026-12-19T19:01:45Z B dbc2ccaa7ab21e611a661b86a23db758c00b3e08, PATHWAY §12 2026-12-19: select --runs runs/pass2 --matrix pass2
+manual 2026-12-19T20:04:59Z B select exit 0
+manual 2026-12-19T20:05:16Z A 2a10af25fb2e5fafdbbb9b54a522cd8b2c65056a, PATHWAY §12 2026-12-19: select --runs runs/pass2 --matrix pass2
+manual 2026-12-19T20:05:27Z A select exit 0
+driver launch 2026-12-19T20:05:36Z
+2026-12-19T20:05:36Z data check --pass 2
+2026-12-19T20:05:45Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-19T20:05:55Z score --run runs/pass2/A0-s2026
+2026-12-19T20:06:06Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-19T20:06:18Z score --run runs/pass2/A2-s2026
+2026-12-19T20:06:29Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-19T20:06:39Z score --run runs/pass2/A2-O-s2026
+2026-12-19T20:06:51Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-19T20:07:01Z score --run runs/pass2/A2-1-s2026
+2026-12-19T20:07:12Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-19T20:07:23Z score --run runs/pass2/A0-s2027
+2026-12-19T20:07:34Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-19T20:07:45Z score --run runs/pass2/A2-s2027
+2026-12-19T20:07:56Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-19T20:08:07Z score --run runs/pass2/A2-O-s2027
+2026-12-19T20:08:19Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-19T20:08:29Z score --run runs/pass2/A2-1-s2027
+2026-12-19T20:08:40Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+2026-12-19T20:08:51Z score --run runs/pass2/A0-s2028
+2026-12-19T20:09:03Z train --arm A2 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2028
+2026-12-19T20:09:13Z score --run runs/pass2/A2-s2028
+2026-12-19T20:09:24Z train --arm A2-O --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2028
+2026-12-19T20:09:35Z score --run runs/pass2/A2-O-s2028
+2026-12-19T20:09:47Z train --arm A2-1 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2028
+2026-12-19T20:09:57Z score --run runs/pass2/A2-1-s2028
+2026-12-19T20:10:09Z select --runs runs/pass2 --matrix pass2
+2026-12-19T20:10:19Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2026.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/a/A0-s2026.json
+2026-12-19T20:12:49Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2026.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/b/A0-s2026.json
+2026-12-19T20:15:17Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2027.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/a/A0-s2027.json
+2026-12-19T20:17:47Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2027.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/b/A0-s2027.json
+2026-12-19T20:20:16Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2028.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/a/A0-s2028.json
+2026-12-19T20:22:44Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A0-s2028.dwt --arm A0 --stage 0 --plans runs/pass2/dschema/b/A0-s2028.json
+2026-12-19T20:25:11Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2026.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/a/A2-s2026.json
+2026-12-19T20:27:40Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2026.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/b/A2-s2026.json
+2026-12-19T20:30:09Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2027.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/a/A2-s2027.json
+2026-12-19T20:32:42Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2027.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/b/A2-s2027.json
+2026-12-19T20:35:14Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2028.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/a/A2-s2028.json
+2026-12-19T20:37:48Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-s2028.dwt --arm A2 --stage 3 --plans runs/pass2/dschema/b/A2-s2028.json
+2026-12-19T20:40:22Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2026.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/a/A2-O-s2026.json
+2026-12-19T20:42:55Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2026.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/b/A2-O-s2026.json
+2026-12-19T20:45:31Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2027.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/a/A2-O-s2027.json
+2026-12-19T20:48:03Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2027.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/b/A2-O-s2027.json
+2026-12-19T20:50:35Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2028.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/a/A2-O-s2028.json
+2026-12-19T20:53:05Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-O-s2028.dwt --arm A2-O --stage 3 --plans runs/pass2/dschema/b/A2-O-s2028.json
+2026-12-19T20:55:38Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2026.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/a/A2-1-s2026.json
+2026-12-19T20:58:12Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2026.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/b/A2-1-s2026.json
+2026-12-19T21:00:44Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2027.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/a/A2-1-s2027.json
+2026-12-19T21:03:16Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2027.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/b/A2-1-s2027.json
+2026-12-19T21:05:46Z eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2028.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/a/A2-1-s2028.json
+2026-12-19T21:08:13Z B: eval --pass 2 --split validation --decode masked --weights runs/pass2/chosen/A2-1-s2028.dwt --arm A2-1 --stage 3 --plans runs/pass2/dschema/b/A2-1-s2028.json
+2026-12-19T21:10:43Z B: dschema decide --runs runs/pass2
+driver launch 2026-12-19T22:09:37Z
+2026-12-19T22:09:37Z data check --pass 2
+2026-12-19T22:09:48Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-19T22:10:00Z score --run runs/pass2/A0-s2026
+2026-12-19T22:10:12Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-19T22:10:24Z score --run runs/pass2/A2-s2026
+2026-12-19T22:10:37Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-19T22:10:48Z score --run runs/pass2/A2-O-s2026
+2026-12-19T22:11:00Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-19T22:11:12Z score --run runs/pass2/A2-1-s2026
+2026-12-19T22:11:24Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-19T22:11:38Z score --run runs/pass2/A0-s2027
+2026-12-19T22:11:50Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-19T22:12:02Z score --run runs/pass2/A2-s2027
+2026-12-19T22:12:14Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-19T22:12:26Z score --run runs/pass2/A2-O-s2027
+2026-12-19T22:12:38Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-19T22:12:51Z score --run runs/pass2/A2-1-s2027
+2026-12-19T22:13:03Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+2026-12-19T22:13:14Z score --run runs/pass2/A0-s2028
+2026-12-19T22:13:27Z train --arm A2 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2028
+2026-12-19T22:13:38Z score --run runs/pass2/A2-s2028
+2026-12-19T22:13:51Z train --arm A2-O --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2028
+2026-12-19T22:14:02Z score --run runs/pass2/A2-O-s2028
+2026-12-19T22:14:13Z train --arm A2-1 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2028
+2026-12-19T22:14:24Z score --run runs/pass2/A2-1-s2028
+2026-12-19T22:14:36Z B: dschema decide --runs runs/pass2
+stopped: runs/pass2/exam/go.json doesn't exist. The exam reads the test split once, only after the owner's go-ahead (PATHWAY section 12, 2026-12-15, S9): report dschema/decision.json; the go-ahead writes exam/go.json with its SHA-256.
+driver exit 3
+driver launch 2026-12-20T01:04:19Z
+2026-12-20T01:04:19Z data check --pass 2
+2026-12-20T01:04:28Z train --arm A0 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2026
+2026-12-20T01:04:38Z score --run runs/pass2/A0-s2026
+2026-12-20T01:04:50Z train --arm A2 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2026
+2026-12-20T01:05:03Z score --run runs/pass2/A2-s2026
+2026-12-20T01:05:16Z train --arm A2-O --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2026
+2026-12-20T01:05:26Z score --run runs/pass2/A2-O-s2026
+2026-12-20T01:05:39Z train --arm A2-1 --seed 2026 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2026
+2026-12-20T01:05:50Z score --run runs/pass2/A2-1-s2026
+2026-12-20T01:06:02Z train --arm A0 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2027
+2026-12-20T01:06:13Z score --run runs/pass2/A0-s2027
+2026-12-20T01:06:26Z train --arm A2 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2027
+2026-12-20T01:06:36Z score --run runs/pass2/A2-s2027
+2026-12-20T01:06:49Z train --arm A2-O --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2027
+2026-12-20T01:07:00Z score --run runs/pass2/A2-O-s2027
+2026-12-20T01:07:12Z train --arm A2-1 --seed 2027 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2027
+2026-12-20T01:07:22Z score --run runs/pass2/A2-1-s2027
+2026-12-20T01:07:35Z train --arm A0 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A0-s2028
+2026-12-20T01:07:44Z score --run runs/pass2/A0-s2028
+2026-12-20T01:07:57Z train --arm A2 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-s2028
+2026-12-20T01:08:06Z score --run runs/pass2/A2-s2028
+2026-12-20T01:08:18Z train --arm A2-O --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-O-s2028
+2026-12-20T01:08:28Z score --run runs/pass2/A2-O-s2028
+2026-12-20T01:08:41Z train --arm A2-1 --seed 2028 --steps 2600 --pass 2 --request-view 1 --relative-convergence 0.02 --out runs/pass2/A2-1-s2028
+2026-12-20T01:08:52Z score --run runs/pass2/A2-1-s2028
+2026-12-20T01:09:04Z B: exam --runs runs/pass2
+2026-12-20T04:08:37Z B: probe-a2 --runs runs/pass2
+2026-12-20T05:56:30Z done
+driver exit 0

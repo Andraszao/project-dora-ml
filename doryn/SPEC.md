@@ -22,8 +22,11 @@ doryn/
   README.md                     what works, what doesn't, quickstart
   DORYN_MINING_REPORT.md        audit of the owner's 12 repositories: reusable assets, pitfalls, backlog B-1..B-19
   PATHWAY.md                    B-11's pre-registration: training and distillation (no pass has qualified)
-  RESULTS.md                    B-11's measured results: T2b, read 2026-12-12 (no arm met §9's bars)
+  RESULTS.md                    B-11's measured results: T2b, read 2026-12-12, and Pass 2, read 2026-12-20 (in
+                                neither did an arm meet §9's bars)
   results/t2b/                  T2b's JSON reports behind RESULTS.md (exam, selection, every export's validation scores)
+  results/pass2/                Pass 2's JSON reports behind RESULTS.md (the same, with D-schema's decision, the
+                                go-ahead and probe-a2's readout); registers/ is gate 6's prototype run
   Directory.Build.props         net8.0, C# 12, nullable, warnings as errors, deterministic builds
   Doryn.sln                     core + tests + CLI
   bricks.sh                     ordered gates; --self-test plants every bug in MUTATIONS, one per scratch copy,
@@ -688,7 +691,7 @@ command, workflow subcommand or option gets a "did you mean" when one is within 
   another selection or by another build, or without `DIR/exam/go.json`, the owner's go-ahead naming the decision's
   SHA-256. It decodes under the decided mask and records the decision's hash and both commits; under the schema
   mask, D-retry retries JSON-mask first attempts decoded untimed beside them.
-  T2b ran on 2026-12-10 to 12; no arm qualified, so the
+  T2b ran on 2026-12-10 to 12 and Pass 2 on 2026-12-15 to 20; in neither did an arm qualify, so the
   shipped weights stay synthetic (RESULTS.md). B-14: `doryn probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]`
   runs PATHWAY §12's two analyses of A2's thought and the thought-norm ratio, on validation only and only once
   `DIR/exam/report.json` exists. It is the only caller of `ILatentProbe`, the latent loop's seam (`Generator.Generate(…,
