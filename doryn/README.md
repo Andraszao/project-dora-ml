@@ -90,7 +90,7 @@ curl -s -X POST -H 'content-type: application/json' -d '{}' localhost:8765/v1/re
 `./bricks.sh 6` runs gates 0–6 in order. Plain `./bricks.sh` adds gate 7, the self-test (about 3 hours on 4
 cores, 2026-12-13), which plants 453 known bugs, one at a time, each in a scratch copy. Each bug must turn its own
 gate red, and an unmutated control copy must stay green. `./bricks.sh --self-test SHARD` plants one part of them
-(`--shards` lists CI's twelve parts); each part still runs its own unmutated control first. Gate 0 checks that the
+(`--shards` lists CI's fourteen parts); each part still runs its own unmutated control first. Gate 0 checks that the
 counts in this table, the gate list and the figures the code defines (actions, vocabulary, context, thought steps)
 match the docs, and that SPEC's action table is the registry's. `./bricks.sh --variants` reruns gates 1–6's tests
 with tiered compilation off, tiered PGO off, server GC and a Debug build (2026-12-09: all five configurations green,
@@ -124,8 +124,15 @@ in this container, 2026-12-14). Seven shards of 30 would then take about 81 minu
 took 45.6 to 76.0 minutes, because CI's runners differ, and the whole run took 76. D-schema's brick (2026-12-15)
 brought gate 6 to 228 and ran it as nine shards of 25 or 26, as the owner approved for it. They took 46.6 to 73.6
 minutes on the branch (49594179130, `4e93bd5`) and 47.5 to 73.4 on main (49616836839, `ca666e7`), a wide spread for
-shards of nearly equal size, so gate 6 runs as ten shards of 22 or 23 since (2026-12-15), as the owner asked, before
-any later brick adds to it.
+shards of nearly equal size, so gate 6 ran as ten shards of 22 or 23 (2026-12-15), as the owner asked, before any
+later brick added to it. Pass 3's Tier 3 brick (`afde0d1`, 2026-12-21) brought gate 6 to 280, 28 a shard, and its run
+(50816955226) hit the 90-minute limit: each shard's control took 44.4 minutes (Tier 1's, 23.7) and each planted bug
+about 165 seconds (Tier 1's, 83 to 100), because a schema-mask eval test decoded twice more with the guards on and the
+guards' tests compiled their cues again for each case. A test fix (2026-12-21) shares one build of the guards and moves
+the route's eval to its own class with one request, which brings gate 6 back to 1,532 seconds in this container, where
+`afde0d1` took 172 seconds and 35.8 minutes without intrinsics. Gate 6 runs as twelve shards of 23 or 24 since, under a
+120-minute limit, as the owner chose. If a later brick slows gate 6 again, building PlanScorer's guards only when a
+score first needs them is the next candidate.
 
 ## Benchmark (`doryn bench --preset small`)
 

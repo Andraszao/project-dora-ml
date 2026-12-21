@@ -114,16 +114,17 @@ jobs:
     # f4b0ca1 and 77.4 on 8f59846 (2026-12-13); D-retry's brick brought gate 6 to 160 bugs, so it ran as five, 32 each,
     # which took 57.4 to 71.1 minutes on d455b47 (2026-12-14), about 23 to 28 of them the control. Later bricks added
     # shards as gate 6 grew: its nine shards of 25 or 26 bugs took 47.5 to 73.4 minutes on ca666e7 (2026-12-15), so
-    # it runs as ten, 22 or 23 each (README.md "What is tested" has the history).
+    # it ran as ten, 22 or 23 each. Tier 3's ten shards of 28 hit the old 90-minute limit on afde0d1 (2026-12-21), so
+    # gate 6 runs as twelve, 23 or 24 each, under a 120-minute limit (README.md "What is tested" has the history).
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: "Gate 7 shard ${{ matrix.shard }}"
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0-3", "4-5", "6:1/10", "6:2/10", "6:3/10", "6:4/10", "6:5/10", "6:6/10", "6:7/10", "6:8/10", "6:9/10", "6:10/10"]
+        shard: ["0-3", "4-5", "6:1/12", "6:2/12", "6:3/12", "6:4/12", "6:5/12", "6:6/12", "6:7/12", "6:8/12", "6:9/12", "6:10/12", "6:11/12", "6:12/12"]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: doryn

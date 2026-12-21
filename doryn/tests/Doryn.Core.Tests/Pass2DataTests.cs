@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using Doryn.Automation.Actions;
 using Doryn.Automation.Json;
 using Doryn.Automation.Planning;
 using Doryn.Training;
@@ -23,9 +24,15 @@ public sealed class Pass2Fixture
         Generator = new DataGenerator(Sources);
         Set = Generator.GeneratePass2();
         Manifest = Pass2Manifest.Build(Sources, Set);
+        _guards = new(() => new PlanGuards(Sources.Roles, Sources.Families, ActionRegistry.Default()));
     }
 
     public DataSet Data => Set.Data;
+
+    private readonly Lazy<PlanGuards> _guards;
+
+    /// <summary>Tier 3's guards over these sources, built once: compiling every cue is what a build costs.</summary>
+    public PlanGuards Guards => _guards.Value;
 
     /// <summary>
     /// What this brick reads: the new families' training share and Pass 2's validation split. T2b's 16,160 training

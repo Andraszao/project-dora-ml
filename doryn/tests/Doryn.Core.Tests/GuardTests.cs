@@ -6,6 +6,7 @@ using Doryn.Automation.Planning;
 using Doryn.Model;
 using Doryn.Training;
 using Xunit;
+using CliApp = Doryn.Cli.Cli;
 
 namespace Doryn.Tests;
 
@@ -18,8 +19,10 @@ public class PlanGuardTests(Pass2Fixture f) : IClassFixture<Pass2Fixture>
 {
     private const string Prototype = "results/pass2/registers";
 
+    // The fixture's guards unless a test changes the lexicon: each build compiles every cue (PlanGuards is a query).
     private PlanGuards Guards(IReadOnlyDictionary<string, Role>? roles = null, IEnumerable<Family>? families = null) =>
-        new(roles ?? f.Sources.Roles, families ?? f.Sources.Families, ActionRegistry.Default());
+        roles is null && families is null ? f.Guards
+            : new(roles ?? f.Sources.Roles, families ?? f.Sources.Families, ActionRegistry.Default());
 
     private static IReadOnlyList<PlanStep> Steps(string plan) => ((ActionsPlan)ActionPlan.Parse(JsonValues.Parse(plan), out _)!).Steps;
 
@@ -435,5 +438,58 @@ public class PlanGuardTests(Pass2Fixture f) : IClassFixture<Pass2Fixture>
             Assert.Equal(scorer.Hint(firsts[o.Index].Text, firsts[o.Index].View), o.Hint);
         var report = PlanEvaluation.GuardRouteReport(scores, outcomes);
         Assert.Equal(outcomes.Length, I(report["routed_first"]!["all"]));
+    }
+}
+
+/// <summary>
+/// Tier 3's route as an <c>eval</c> readout (PATHWAY §12, 2026-12-21): <c>--guards on</c> adds it and changes no other
+/// number, and with <c>--retry on</c> too, the retry readout still reads only what validation refused. A class of its own,
+/// so its decodes run beside <see cref="MatrixTests"/>' and not after them.
+/// </summary>
+[Trait(Bricks.Trait, Bricks.Training)]
+public class GuardRouteEvalTests
+{
+    [Fact]
+    public void EvalWithGuardsOnAddsTheRouteAndChangesNoOtherNumber()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "doryn-route-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            (int Code, string Out) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                int code = CliApp.Run(args, o, new StringWriter());
+                return (code, o.ToString());
+            }
+            string weights = Path.Combine(dir, "w.dwt");
+            Assert.Equal(0, Run("init-weights", "--out", weights, "--preset", "small").Code);
+            // One request: the untrained weights' plan fails validation, so the route and the retry both decode it again.
+            string[] eval = ["eval", "--weights", weights, "--arm", "A0", "--split", "validation", "--limit", "1", "--decode", "masked",
+                             "--threads", "1", "--dir", DatasetFixture.Directory];
+            // --retry on changes no other number (MatrixTests), so its masked side stands for the run without either flag.
+            var retried = JsonNode.Parse(Run([.. eval, "--retry", "on"]).Out)!;
+            Assert.NotNull(retried["masked"]!["guards"]!["g2"]);
+            Assert.Null(retried["guard_route"]);
+
+            var routed = JsonNode.Parse(Run([.. eval, "--guards", "on"]).Out)!;
+            Assert.Equal(retried["masked"]!.ToJsonString(), routed["masked"]!.ToJsonString());
+            Assert.Null(routed["retry"]);
+            var route = routed["guard_route"]!;
+            Assert.Equal(1, route["routed_first"]!["all"]!.GetValue<int>());
+            Assert.Equal(retried["retry"]!["refused_first"]!.GetValue<int>(), route["routed_first"]!["validation"]!.GetValue<int>());
+            Assert.Equal(route["routed_first"]!["all"]!.GetValue<int>(), route["retried"]!.GetValue<int>() + route["skipped_context"]!.GetValue<int>());
+
+            var both = JsonNode.Parse(Run([.. eval, "--retry", "on", "--guards", "on"]).Out)!;
+            static string Untimed(JsonNode r) { var c = r.DeepClone().AsObject(); c.Remove("throughput_within_one_retry"); return c.ToJsonString(); }
+            Assert.Equal(Untimed(retried["retry"]!), Untimed(both["retry"]!));
+            Assert.Equal(route.ToJsonString(), both["guard_route"]!.ToJsonString());
+            Assert.Equal(2, Run([.. eval, "--mask", "schema", "--guards", "on"]).Code);
+            Assert.Equal(2, Run([.. eval, "--guards", "maybe"]).Code);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 }
