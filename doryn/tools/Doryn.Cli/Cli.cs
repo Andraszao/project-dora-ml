@@ -32,7 +32,8 @@ public static class Cli
         training (PATHWAY.md)
           data write|check [--dir data] [--pass 1|2]   regenerate the splits and data_manifest.json, or check the manifest;
                                          --pass 2: Pass 2's (data/pass2/, data/generated/pass2/), on top of T2b's
-          baseline [--split validation|train] [--dir data] [--pass 1|2] [--out FILE]   B0, template retrieval, scored by PATHWAY section 8
+          baseline [--split validation|train] [--dir data] [--pass 1|2] [--out FILE] [--reply-rule pass2|exact]
+                                         B0, template retrieval, scored by PATHWAY section 8
           train --arm A0|A1|A2|A2-O|A2-1 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
                 [--relative-convergence TAU] [--request-view 0|1] [--pass 1|2]
@@ -41,9 +42,12 @@ public static class Cli
                                          --request-view 1: format 1.1's argument registers, trained in register form
           eval --weights F.dwt --arm A0|A1|A2|A2-O|A2-1 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped] [--pass 1|2]
+                [--reply-rule pass2|exact]
                                          decode through the generator, scored by PATHWAY section 8, with the thought report;
-                                         --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time
-          score --run DIR [--threads T] [--limit n]   every export of a run on validation, at its stage (A2's last stage also with the head off)
+                                         --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time;
+                                         --reply-rule: the rule plain U and O accuracy follows (pass2 by default; both reported)
+          score --run DIR [--threads T] [--limit n] [--reply-rule pass2|exact]
+                                         every export of a run on validation, at its stage (A2's last stage also with the head off)
           select --runs DIR [--matrix t2b|pass2] [--threads T] [--limit n]
                                          section 7: one checkpoint per arm and seed of the matrix on validation; seals selection.json
           dschema list|decide --runs DIR [--build-a DIR] [--build-b DIR]

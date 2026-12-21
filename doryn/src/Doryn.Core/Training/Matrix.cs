@@ -156,6 +156,12 @@ public sealed record MatrixPlan(string Name, IReadOnlyList<Arm> Arms, IReadOnlyL
     /// <summary>The data the matrix reads: T2b's (1), or Pass 2's (2) for Pass 2's matrix (PATHWAY §12, 2026-12-14).</summary>
     public int DataPass => Name == Pass2.Name ? 2 : 1;
 
+    /// <summary>
+    /// The reply rule its §7 choice and §9 read: T2b and Pass 2 pre-registered Pass 2's, and keep it (PATHWAY §12,
+    /// 2026-12-21: Pass 2's record keeps its scorer). Pass 3's matrix will name the exact rule.
+    /// </summary>
+    public ReplyRule Rule { get; init; } = ReplyRule.Pass2;
+
     /// <summary>A matrix by its name on the command line and in <c>selection.json</c>: t2b or pass2.</summary>
     public static MatrixPlan Named(string name) => name switch
     {

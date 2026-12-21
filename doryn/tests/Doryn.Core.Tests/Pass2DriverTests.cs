@@ -378,12 +378,12 @@ public sealed class Pass2DriverTests : IDisposable
         // The same fixed sample of Pass 2's validation in both views: B0 copies literals it retrieved, so it fails P
         // where the literals differ; the register-form B0 copies registers by number (PATHWAY §12, 2026-12-14).
         string data = Path.Combine(ScaffoldTests.DorynRoot(), "data");
-        JsonNode Report(int view)
+        JsonNode Report(int view, string? rule = null)
         {
             var o = new StringWriter();
             var e = new StringWriter();
             int code = CliApp.Run(["baseline", "--pass", "2", "--split", "validation", "--request-view", $"{view}", "--limit", "40",
-                                   "--dir", data], o, e);
+                                   .. rule is null ? Array.Empty<string>() : ["--reply-rule", rule], "--dir", data], o, e);
             Assert.True(code == 0, e.ToString());
             return JsonNode.Parse(o.ToString())!;
         }
@@ -400,5 +400,16 @@ public sealed class Pass2DriverTests : IDisposable
 
         var err = new StringWriter();
         Assert.Equal(2, CliApp.Run(["baseline", "--pass", "2", "--split", "validation", "--request-view", "2", "--dir", data], new StringWriter(), err));
+
+        // B0 scored under each reply rule (Tier 1): Pass 2's unless told otherwise; the report names its rule and gives both.
+        Assert.Equal("pass2", registers["metrics"]!["reply_rule"]!.GetValue<string>());
+        var exact = Report(1, "exact");
+        Assert.Equal("exact", exact["metrics"]!["reply_rule"]!.GetValue<string>());
+        int Count(JsonNode r, string key) => r["metrics"]![key]!["count"]!.GetValue<int>();
+        Assert.Equal(Count(registers, "accuracy_exact_rule"), Count(exact, "schema_valid_plan_accuracy"));
+        Assert.Equal(Count(exact, "accuracy_pass2_rule"), Count(registers, "schema_valid_plan_accuracy"));
+        var bad = new StringWriter();
+        Assert.Equal(2, CliApp.Run(["baseline", "--pass", "2", "--split", "validation", "--reply-rule", "loose", "--dir", data], new StringWriter(), bad));
+        Assert.Contains("--reply-rule takes pass2 or exact, not 'loose'", bad.ToString());
     }
 }

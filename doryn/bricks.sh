@@ -722,6 +722,23 @@ MUTATIONS=(
   '5|tools/pass2.sh|if [[ -z "${PASS2_DORYN_B:-}" && ! -e "$BIN_B" ]]; then|if [[ -z "${PASS2_DORYN_B:-}" && -e "$BIN_B" ]]; then'
   '5|tools/pass2.sh|[[ "$a" != "$b" ]] && git merge-base|git merge-base'
   '5|tools/pass2.sh|[[ "$ba" == "$bb" ]]|[[ -n "$ba" ]]'
+  # Pass 3's Tier 1 (PATHWAY §12, 2026-12-21): the exact reply rule beside Pass 2's, extra steps as written, the worst
+  # structural class over classes of 60 or more, the frame bootstrap, and a matrix that reads one rule.
+  '6|src/Doryn.Core/Training/PlanScorer.cs|NormalizeReply(r.Text) == NormalizeReply(reply);|NormalizeReply(r.Text).Contains(NormalizeReply(reply), StringComparison.Ordinal);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|exact = ExactReply(plan, family.Reply!);|exact = example.Category == Category.U ? pass2 : ExactReply(plan, family.Reply!);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|exact = ExactReply(plan, family.Reply!);|exact = example.Category == Category.O ? pass2 : ExactReply(plan, family.Reply!);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|r.Text.Length <= MaxReplyChars && NormalizeReply(r.Text)|r.Text.Trim().Length <= MaxReplyChars && NormalizeReply(r.Text)'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|while (end > 0 && FinalPunctuation.Contains(sb[end - 1], StringComparison.Ordinal)) end--;|while (end > 0 && (FinalPunctuation + " ").Contains(sb[end - 1], StringComparison.Ordinal)) end--;'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|correct = Rule == ReplyRule.Exact ? exact : pass2;|correct = pass2;'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|AccuracyExact = Under(s => s.CorrectExact)|AccuracyExact = Under(s => s.CorrectPass2)'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|correct = valid && plan is ActionsPlan p && CanonicalPlan(p) == CanonicalPlan(gold);|correct = valid && plan is ActionsPlan p && CanonicalPlan(p) == CanonicalPlan(ExtraActions(gold.Steps, p.Steps) is null ? gold : p);'
+  '6|src/Doryn.Core/Training/PlanScorer.cs|if (!left.Remove(g.Action)) return null;|left.Remove(g.Action);'
+  '6|src/Doryn.Core/Training/ScoreReadouts.cs|var eligible = groups.Where(g => g.Count() >= floor)|var eligible = groups.Where(g => g.Count() >= 1)'
+  '6|src/Doryn.Core/Training/ScoreReadouts.cs|if (Lower(s.Share, worst.Share)) worst = s;|if (!Lower(worst.Share, s.Share)) worst = s;'
+  '6|src/Doryn.Core/Training/ScoreReadouts.cs|counts[p][rng.NextInt(counts[p].Length)]++;|counts[p][j]++;'
+  '6|src/Doryn.Core/Training/ScoreReadouts.cs|if (outcomes[lo]) hits++;|if (outcomes[rng.NextInt(n)]) hits++;'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|?? ReplyRules.Name(ReplyRule.Pass2)) != rule)|?? ReplyRules.Name(ReplyRule.Pass2)) == "none")'
+  '5|tools/Doryn.Cli/RunCommands.cs|args.Option("reply-rule", ReplyRules.Name(ReplyRule.Pass2));|args.Option("reply-rule", ReplyRules.Name(ReplyRule.Exact));'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's

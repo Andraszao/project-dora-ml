@@ -86,11 +86,12 @@ public static class RunCommands
     /// the split's order (the report keeps 8), with the masked text's verdict (valid, correct, execution match), for
     /// analyses of validation's failures. <c>--retry on</c> adds D-retry's readout (Q-E, <see cref="PlanEvaluation.Retry"/>):
     /// each refused masked plan decoded once more after its hint; JSON mask only, and it changes no other number.
+    /// <c>--reply-rule exact</c> scores plain U and O by the exact rule (PATHWAY §12, 2026-12-21); both rules are reported.
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans",
-                    "retry", "pass");
+                    "reply-rule", "retry", "pass");
         var schema = args.Option("mask", "json") switch
         {
             "json" => null,
@@ -105,6 +106,7 @@ public static class RunCommands
         };
         if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
         bool retry = ParseRetry(args.Option("retry", "off"));
+        var rule = ParseReplyRule(args);
         if (retry && schema is not null) throw new UsageException("--retry on runs under the JSON mask; drop --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
@@ -126,7 +128,7 @@ public static class RunCommands
         using var file = WeightFile.OpenMapped(path);
         var weights = haltingOff ? HaltingGuard.Disable(file.Weights) : file.Weights;
         var model = new RecurrentModel(weights);
-        var scorer = new PlanScorer(sources);
+        var scorer = new PlanScorer(sources, rule);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var masked = PlanEvaluation.Decode(model, arm, stage, examples, masked: true, threads, traceLatent: true, schema, batched);
         double maskedSeconds = clock.Elapsed.TotalSeconds;
@@ -211,6 +213,17 @@ public static class RunCommands
                 ["first"] = firsts[r.Index].Text, ["retry"] = r.Result?.Text, ["valid"] = r.Score?.Valid, ["correct"] = r.Score?.Correct,
             })]);
         return readout;
+    }
+
+    /// <summary>
+    /// <c>--reply-rule pass2|exact</c> (PATHWAY §12, 2026-12-21): the rule the report's accuracy follows for plain U and
+    /// O. Pass 2's by default, which T2b's and Pass 2's records and drivers use; every report gives both rules either way.
+    /// </summary>
+    internal static ReplyRule ParseReplyRule(Args args)
+    {
+        string name = args.Option("reply-rule", ReplyRules.Name(ReplyRule.Pass2));
+        try { return ReplyRules.Parse(name); }
+        catch (ArgumentException) { throw new UsageException($"--reply-rule takes pass2 or exact, not '{name}'"); }
     }
 
     internal static bool ParseRetry(string value) => value switch

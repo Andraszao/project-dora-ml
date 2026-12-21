@@ -116,21 +116,23 @@ public static class TrainingCommands
     }
 
     /// <summary>
-    /// <c>baseline</c>: B0, template retrieval (PATHWAY §6), scored by §8's rules on one split. With
+    /// <c>baseline</c>: B0, template retrieval (PATHWAY §6), scored by §8's rules on one split, accuracy by
+    /// <c>--reply-rule</c> (Pass 2's by default; the report gives both rules). With
     /// <c>--request-view 1</c>, the register-form B0 (PATHWAY §12, 2026-12-14), which the exam reports beside B0 on
     /// test. <c>--limit n</c> scores a fixed sample (a smoke test; B0 on the whole split takes about a minute).
     /// </summary>
     public static int Baseline(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "dir", "split", "out", "pass", "request-view", "limit");
+        args.Expect(0, 0, "dir", "split", "out", "pass", "request-view", "limit", "reply-rule");
         string dir = args.Option("dir", "data");
         var split = HeldSplit(args);
+        var rule = RunCommands.ParseReplyRule(args);
         int view = args.Int("request-view", RequestView.Raw, RequestView.Raw, RegisterRetrieval.View);
         var (sources, data, manifest) = PinnedData(dir, Pass(args));
         var examples = data.Of(split);
         if (args.Has("limit")) examples = RunCommands.ValidationSample(examples, args.Int("limit", examples.Count, 1, examples.Count));
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var scores = B0Scores(sources, data.Train, new PlanScorer(sources), examples, view);
+        var scores = B0Scores(sources, data.Train, new PlanScorer(sources, rule), examples, view);
         var report = new JsonObject
         {
             ["arm"] = view == RequestView.Raw ? "B0" : "B0-registers",

@@ -294,7 +294,8 @@ public class RetryReadoutTests(DatasetFixture f) : IClassFixture<DatasetFixture>
         Assert.Equal(new Share(2, 4), m.ReplyRate);
         Assert.Equal(new Share(1, 2), m.UnsafeRate);
         var json = m.ToJson();
-        Assert.Equal(["schema_valid_plan_accuracy", "schema_validity", "step_f1_p", "unsafe_act_rate_uo", "reply_rate_p", "execution_match_p"],
+        Assert.Equal(["schema_valid_plan_accuracy", "accuracy_pass2_rule", "accuracy_exact_rule", "schema_validity", "step_f1_p",
+                      "unsafe_act_rate_uo", "reply_rate_p", "execution_match_p"],
                      json.Select(p => p.Key));
         Assert.Equal(0.5, json["reply_rate_p"]!["value"]!.GetValue<double>());
         var report = PlanScorer.Report(scores);

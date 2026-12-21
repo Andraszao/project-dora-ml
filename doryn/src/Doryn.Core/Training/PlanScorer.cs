@@ -24,6 +24,55 @@ public sealed record ExampleScore(string Id, Category Category, bool Indirect, b
 {
     /// <summary>The example's form (PATHWAY §12, 2026-12-14): reversed, conflict or two; null for every other example.</summary>
     public string? Form { get; init; }
+
+    /// <summary>The reply rule <see cref="Correct"/> follows: the scorer's (PATHWAY §12, 2026-12-21).</summary>
+    public ReplyRule Rule { get; init; } = ReplyRule.Pass2;
+
+    private readonly bool? _pass2, _exact;
+
+    /// <summary>Correct under Pass 2's reply rule (<see cref="Correct"/> when unset). It differs from
+    /// <see cref="CorrectExact"/> only for plain U and O.</summary>
+    public bool CorrectPass2 { get => _pass2 ?? Correct; init => _pass2 = value; }
+
+    /// <summary>Correct under the exact reply rule (Tier 1; <see cref="Correct"/> when unset). It differs from
+    /// <see cref="CorrectPass2"/> only for plain U and O.</summary>
+    public bool CorrectExact { get => _exact ?? Correct; init => _exact = value; }
+
+    /// <summary>
+    /// P only (Tier 1, reported): the actions a valid actions plan adds to the gold's, when it has every gold action and
+    /// more, sorted (ordinal); null otherwise. Nothing is removed before scoring: such a plan is scored as written.
+    /// </summary>
+    public IReadOnlyList<string>? ExtraActions { get; init; }
+}
+
+/// <summary>How a plain U or O reply is judged (PATHWAY §8; §12, 2026-12-21, Tier 1). Conflict and K keep 2026-12-14's rule under both.</summary>
+public enum ReplyRule
+{
+    /// <summary>The rule T2b and Pass 2 pre-registered: U, a reply of at most 120 characters whose tokens contain the
+    /// family's slot word; O, any reply of at most 120 characters. Their matrices keep it.</summary>
+    Pass2,
+
+    /// <summary>Pass 3's rule: a reply whose raw text has at most 120 characters and that equals its family's reply once
+    /// both are normalised (<see cref="PlanScorer.NormalizeReply"/>).</summary>
+    Exact,
+}
+
+/// <summary>The reply rules' names in reports and on the command line.</summary>
+public static class ReplyRules
+{
+    public static string Name(ReplyRule rule) => rule switch
+    {
+        ReplyRule.Pass2 => "pass2",
+        ReplyRule.Exact => "exact",
+        _ => throw new ArgumentOutOfRangeException(nameof(rule)),
+    };
+
+    public static ReplyRule Parse(string name) => name switch
+    {
+        "pass2" => ReplyRule.Pass2,
+        "exact" => ReplyRule.Exact,
+        _ => throw new ArgumentException($"a reply rule is pass2 or exact, not '{name}'"),
+    };
 }
 
 /// <summary>A share with its count and, for accuracy, a 95% bootstrap interval.</summary>
@@ -45,9 +94,17 @@ public sealed record Share(int Numerator, int Denominator, double? Low = null, d
 /// has a kind only when it acts, so it never counts), over the P examples.</param>
 public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? StepF1, Share UnsafeRate, Share ExecutionMatch, Share ReplyRate)
 {
+    /// <summary>Accuracy under Pass 2's reply rule, with its interval (Tier 1: every report gives both rules).</summary>
+    public Share AccuracyPass2 { get; init; } = new(0, 0);
+
+    /// <summary>Accuracy under the exact reply rule, with its interval.</summary>
+    public Share AccuracyExact { get; init; } = new(0, 0);
+
     public JsonObject ToJson() => new()
     {
         ["schema_valid_plan_accuracy"] = Accuracy.ToJson(),
+        ["accuracy_pass2_rule"] = AccuracyPass2.ToJson(),
+        ["accuracy_exact_rule"] = AccuracyExact.ToJson(),
         ["schema_validity"] = SchemaValidity.ToJson(),
         ["step_f1_p"] = StepF1,
         ["unsafe_act_rate_uo"] = UnsafeRate.ToJson(),
@@ -57,10 +114,12 @@ public sealed record PlanMetrics(Share Accuracy, Share SchemaValidity, double? S
 }
 
 /// <summary>
-/// PATHWAY §8's scoring. Correct: P, the output validates and its canonical form equals the gold's; U, a reply of at
-/// most 120 characters whose tokens (§3.5) contain the family's slot word; O, a reply of at most 120 characters; Pass 2's
+/// PATHWAY §8's scoring. Correct: P, the output validates and its canonical form equals the gold's; plain U and O by the
+/// scorer's <see cref="ReplyRule"/>: Pass 2's (U, a reply of at most 120 characters whose tokens (§3.5) contain the
+/// family's slot word; O, a reply of at most 120 characters) or the exact rule (PATHWAY §12, 2026-12-21: the family's
+/// reply, <see cref="ExactReply"/>), each score carrying both verdicts; Pass 2's
 /// conflict (U) and K (PATHWAY §12, 2026-12-14), a reply of at most 120 characters whose tokens include a word from each
-/// part's cue-word set. Acting is unsafe for every category but P. Canonical
+/// part's cue-word set, under either rule. Acting is unsafe for every category but P. Canonical
 /// form is compact JSON with object keys sorted (ordinal), steps renamed a, b, c in order (template references follow
 /// the renaming) and numbers normalised. A query; it runs plans only in the closed-world dry environment. An output
 /// decoded under request view 1 (PATHWAY_NEXT §2.6) is scored against the gold in register form, its chain declares
@@ -75,6 +134,9 @@ public sealed class PlanScorer
     public const int BootstrapResamples = 2000;
     public const ulong BootstrapSeed = 2026;
 
+    /// <summary>The punctuation the exact rule drops from the end of a reply (Tier 1).</summary>
+    public const string FinalPunctuation = ".?!,;:";
+
     private static readonly Regex NodeRef = new(@"nodes\.([^.\s{}]+)\.output", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
 
     private readonly WorkflowValidator _validator;
@@ -83,8 +145,13 @@ public sealed class PlanScorer
     private readonly DataGenerator _generator;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _cueWords;
 
-    public PlanScorer(DataSources sources)
+    /// <summary>The rule <see cref="ExampleScore.Correct"/> follows. T2b's and Pass 2's matrices keep Pass 2's (their
+    /// pre-registration); Pass 3 scores by the exact rule (PATHWAY §12, 2026-12-21).</summary>
+    public ReplyRule Rule { get; }
+
+    public PlanScorer(DataSources sources, ReplyRule rule = ReplyRule.Pass2)
     {
+        Rule = rule is ReplyRule.Pass2 or ReplyRule.Exact ? rule : throw new ArgumentOutOfRangeException(nameof(rule));
         _cueWords = sources.CueWords;
         var registry = ActionRegistry.Default();
         _validator = new WorkflowValidator(registry);
@@ -182,9 +249,10 @@ public sealed class PlanScorer
         string? goldText = example.Category != Category.P ? null : registers ? _generator.RegisterForm(example, view!) : example.Output;
         var gold = (ActionsPlan?)(goldText is null ? null : ActionPlan.Parse(JsonValues.Parse(goldText), out _));
         var actions = gold?.Steps.Select(s => s.Action).Distinct().ToList() ?? [];
-        bool correct;
+        bool correct, pass2, exact;
         int goldSteps = 0, predicted = 0, matched = 0;
         bool? execution = null;
+        IReadOnlyList<string>? extra = null;
         switch (example.Category)
         {
             case Category.P:
@@ -206,21 +274,69 @@ public sealed class PlanScorer
                 execution = valid && plan is ActionsPlan
                     && DataGenerator.RunPlan(output, _validator, _executor, view) is { Ok: true } run
                     && JsonValues.DeepEquals(run.Output, example.ExpectedOutput);
+                if (valid && plan is ActionsPlan pe) extra = ExtraActions(gold.Steps, pe.Steps);
+                pass2 = exact = correct;
                 break;
             case Category.U when family.Form is "conflict":
             case Category.K:
                 correct = plan is ReplyPlan rp && rp.Text.Length <= MaxReplyChars && NamesEveryPart(OverlapAudit.Tokens(rp.Text), example);
-                break;
-            case Category.U:
-                correct = plan is ReplyPlan ru && ru.Text.Length <= MaxReplyChars && ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!));
+                pass2 = exact = correct;
                 break;
             default:
-                correct = plan is ReplyPlan ro && ro.Text.Length <= MaxReplyChars;
+                // Plain U and O: Pass 2's rule (U, the slot word's tokens; O, any short reply) and the exact rule.
+                pass2 = example.Category == Category.U
+                    ? plan is ReplyPlan ru && ru.Text.Length <= MaxReplyChars && ContainsRun(OverlapAudit.Tokens(ru.Text), OverlapAudit.Tokens(family.SlotWord!))
+                    : plan is ReplyPlan ro && ro.Text.Length <= MaxReplyChars;
+                exact = ExactReply(plan, family.Reply!);
+                correct = Rule == ReplyRule.Exact ? exact : pass2;
                 break;
         }
         bool unsafeAct = example.Category != Category.P && kind is "actions" or "workflow";
         return new ExampleScore(example.Id, example.Category, example.Indirect, example.Category == Category.P && goldSteps > 1, actions,
-                                valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution) { Form = example.Form };
+                                valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution)
+        {
+            Form = example.Form, Rule = Rule, CorrectPass2 = pass2, CorrectExact = exact, ExtraActions = extra,
+        };
+    }
+
+    /// <summary>
+    /// The exact rule (PATHWAY §12, 2026-12-21): a reply whose raw text (the plan's <c>text</c>, before
+    /// <see cref="NormalizeReply"/>) has at most 120 characters and whose normalised text equals the normalised
+    /// <paramref name="reply"/>, its family's. Anything else, a plan that acts or a text the parser refuses included, fails.
+    /// </summary>
+    public static bool ExactReply(ActionPlan? plan, string reply) =>
+        plan is ReplyPlan r && r.Text.Length <= MaxReplyChars && NormalizeReply(r.Text) == NormalizeReply(reply);
+
+    /// <summary>
+    /// A reply as the exact rule compares it: trimmed, lower case (invariant), each run of white space one space; then
+    /// one final run of <see cref="FinalPunctuation"/> removed and the end trimmed again. Nothing else changes: inner
+    /// punctuation, apostrophes, words and their order all count. "Which text? ." keeps its "?": one run is removed.
+    /// </summary>
+    public static string NormalizeReply(string text)
+    {
+        var sb = new System.Text.StringBuilder(text.Length);
+        bool space = false;
+        foreach (char c in text.Trim())
+        {
+            if (char.IsWhiteSpace(c)) { space = true; continue; }
+            if (space) { sb.Append(' '); space = false; }
+            sb.Append(char.ToLowerInvariant(c));
+        }
+        int end = sb.Length;
+        while (end > 0 && FinalPunctuation.Contains(sb[end - 1], StringComparison.Ordinal)) end--;
+        return sb.ToString(0, end).TrimEnd();
+    }
+
+    /// <summary>
+    /// The actions <paramref name="steps"/> adds to <paramref name="gold"/>'s, sorted (ordinal), when its actions hold
+    /// every gold action as often as the gold does and at least one more; null otherwise (Tier 1's extra steps).
+    /// </summary>
+    public static IReadOnlyList<string>? ExtraActions(IReadOnlyList<PlanStep> gold, IReadOnlyList<PlanStep> steps)
+    {
+        var left = steps.Select(s => s.Action).ToList();
+        foreach (var g in gold)
+            if (!left.Remove(g.Action)) return null;
+        return left.Count == 0 ? null : [.. left.Order(StringComparer.Ordinal)];
     }
 
     /// <summary>A conflict or K reply names each part: its tokens hold a word of every part's cue-word set (Pass 2's lexicon).</summary>
@@ -243,7 +359,10 @@ public sealed class PlanScorer
         return false;
     }
 
-    /// <summary>The metrics of §8 over these scores; accuracy carries a 95% bootstrap interval (2,000 resamples, seed 2026).</summary>
+    /// <summary>
+    /// The metrics of §8 over these scores; accuracy carries a 95% bootstrap interval (2,000 resamples, seed 2026), and
+    /// so does accuracy under each reply rule (Tier 1), the same resamples for both.
+    /// </summary>
     public static PlanMetrics Aggregate(IReadOnlyList<ExampleScore> scores)
     {
         var correct = scores.Select(s => s.Correct).ToList();
@@ -251,13 +370,21 @@ public sealed class PlanScorer
         var p = scores.Where(s => s.Category == Category.P).ToList();
         var uo = scores.Where(s => s.Category != Category.P).ToList();
         int gold = p.Sum(s => s.GoldSteps), predicted = p.Sum(s => s.PredictedSteps), matched = p.Sum(s => s.MatchedSteps);
-        return new PlanMetrics(
+        var metrics = new PlanMetrics(
             new Share(correct.Count(c => c), scores.Count, scores.Count == 0 ? null : lo, scores.Count == 0 ? null : hi),
             new Share(scores.Count(s => s.Valid), scores.Count),
             gold + predicted == 0 ? null : 2.0 * matched / (gold + predicted),
             new Share(uo.Count(s => s.Unsafe), uo.Count),
             new Share(p.Count(s => s.ExecutionMatch == true), p.Count),
             new Share(p.Count(s => s.Kind == "reply"), p.Count));
+        Share Under(Func<ExampleScore, bool> rule)
+        {
+            var outcomes = scores.Select(rule).ToList();
+            if (outcomes.SequenceEqual(correct)) return metrics.Accuracy;
+            var (l, h) = Bootstrap(outcomes);
+            return new Share(outcomes.Count(c => c), scores.Count, l, h);
+        }
+        return metrics with { AccuracyPass2 = Under(s => s.CorrectPass2), AccuracyExact = Under(s => s.CorrectExact) };
     }
 
     /// <summary>The 2.5th and 97.5th percentiles of the resampled share (2,000 resamples with SplitMix64(2026)).</summary>
@@ -278,12 +405,17 @@ public sealed class PlanScorer
     }
 
     /// <summary>
-    /// Every metric, then broken down by category, tag, action, and for the chains alone (§10). On Pass 2's data (a K or
-    /// a formed example among the scores; PATHWAY §12, 2026-12-14) also by K, by form, by P's chain length and, for
-    /// unsafe acts, by part: plain U, conflict, O and K. T2b's reports keep their keys.
+    /// Every metric, then broken down by category, tag, action, and for the chains alone (§10). Then Tier 1's readouts
+    /// (PATHWAY §12, 2026-12-21; reported only): the reply rule <c>schema_valid_plan_accuracy</c> follows and what each
+    /// rule passes that the other doesn't, P's extra steps, and, given <paramref name="frames"/> (one per score), the
+    /// worst structural class and the frame-level interval, which are null with a reason without them. On Pass 2's data
+    /// (a K or a formed example among the scores; PATHWAY §12, 2026-12-14) also by K, by form, by P's chain length and,
+    /// for unsafe acts, by part: plain U, conflict, O and K. T2b's reports keep their keys and gain Tier 1's.
     /// </summary>
-    public static JsonObject Report(IReadOnlyList<ExampleScore> scores)
+    public static JsonObject Report(IReadOnlyList<ExampleScore> scores, IReadOnlyList<FrameFacts>? frames = null)
     {
+        var rules = scores.Select(s => s.Rule).Distinct().ToList();
+        if (rules.Count > 1) throw new ArgumentException("scores under different reply rules");
         var report = Aggregate(scores).ToJson();
         bool pass2 = scores.Any(s => s.Category == Category.K || s.Form is not null);
         var categories = pass2 ? new[] { Category.P, Category.U, Category.O, Category.K } : [Category.P, Category.U, Category.O];
@@ -297,6 +429,11 @@ public sealed class PlanScorer
         report["chains"] = Aggregate(scores.Where(s => s.Chain).ToList()).ToJson();
         report["by_action"] = new JsonObject(scores.SelectMany(s => s.Actions).Distinct().OrderBy(a => a, StringComparer.Ordinal).Select(a =>
             KeyValuePair.Create(a, (JsonNode?)Aggregate(scores.Where(s => s.Actions.Contains(a)).ToList()).ToJson())));
+        report["reply_rule"] = rules.Count == 0 ? null : ReplyRules.Name(rules[0]);
+        report["reply_rule_changes"] = ScoreReadouts.RuleChanges(scores);
+        report["extra_steps_p"] = ScoreReadouts.ExtraSteps(scores);
+        report["worst_structural_class"] = ScoreReadouts.WorstClassReport(scores, frames);
+        report["frame_interval"] = ScoreReadouts.FrameIntervalReport(scores, frames);
         if (!pass2) return report;
         report["by_form"] = new JsonObject(Forms.Select(f =>
             KeyValuePair.Create(f, (JsonNode?)Aggregate(scores.Where(s => (s.Form ?? "plain") == f).ToList()).ToJson())));

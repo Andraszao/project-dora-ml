@@ -62,17 +62,19 @@ public static class MatrixCommands
     /// <summary>
     /// <c>score --run DIR</c>: every export of the run decoded masked on the whole validation split, at the stage of its
     /// last step; A2's last-stage exports also with the halting head off (§7's guard). Exports that already have a
-    /// report are skipped.
+    /// report are skipped. <c>--reply-rule</c> names the rule the reports' accuracy follows (Pass 2's by default), which
+    /// <c>select</c> checks against its matrix's.
     /// </summary>
     public static int Score(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "run", "dir", "threads", "limit");
+        args.Expect(0, 0, "run", "dir", "threads", "limit", "reply-rule");
         string run = args.Option("run") ?? throw new UsageException("score needs --run DIR");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
+        var rule = RunCommands.ParseReplyRule(args);
         var (arm, _, n, _) = RunInfo(run);
         var (sources, data, manifest) = RunData(run, args.Option("dir", "data"));
         var examples = Subset(args, data.Validation);
-        var scorer = new PlanScorer(sources);
+        var scorer = new PlanScorer(sources, rule);
         int scored = 0;
         foreach (long step in CheckpointSchedule.Steps(n))
             foreach (bool averaged in new[] { false, true })
@@ -163,7 +165,8 @@ public static class MatrixCommands
         var (sources, data, manifest) = TrainingCommands.PinnedData(args.Option("dir", "data"), plan.DataPass);
         string shortManifest = DataManifest.ShortHash(manifest);
         var examples = Subset(args, data.Validation);
-        var scorer = new PlanScorer(sources);
+        var scorer = new PlanScorer(sources, plan.Rule);
+        string rule = ReplyRules.Name(plan.Rule);
         long? planned = null;
         var chosen = new JsonArray();
         var candidates = new JsonObject();
@@ -198,6 +201,9 @@ public static class MatrixCommands
                                 || r["weights_sha256"]!.GetValue<string>() != RunCommands.Sha256(weights))
                                 throw new DataException($"{path}: doesn't describe {weights} decoded at stage {stage} on {examples.Count} validation examples");
                             var m = r["masked"]!;
+                            // A report written before the exact rule existed was scored by Pass 2's, the only rule then.
+                            if ((m["reply_rule"]?.GetValue<string>() ?? ReplyRules.Name(ReplyRule.Pass2)) != rule)
+                                throw new DataException($"{path}: scored under the {m["reply_rule"]} reply rule; matrix {plan.Name} reads {rule}");
                             // reply_rate_p (PATHWAY §12, 2026-12-13): reported beside unsafe acts, never read by §7's choice.
                             int? reply = m["reply_rate_p"]?["count"]?.GetValue<int>();
                             if (off) replyPOff = reply;
@@ -300,7 +306,7 @@ public static class MatrixCommands
         else RunCommands.WriteJson(sealPath, new JsonObject { ["selection_sha256"] = seal });
 
         var test = data.Test;
-        var scorer = new PlanScorer(sources);
+        var scorer = new PlanScorer(sources, plan.Rule);
         var pace = SpeedBudget.Measure();
         var models = new List<JsonObject>();
         foreach (var c in chosen)

@@ -710,9 +710,21 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
                                 }.ToJsonString());
                         }
                 }
+            string[] select = ["select", "--runs", runs, "--dir", DatasetFixture.Directory, "--limit", $"{limit}", "--threads", "2"];
+            // T2b's matrix reads Pass 2's reply rule: a report scored under the exact rule is refused (Tier 1).
+            string probe = Path.Combine(runs, MatrixCommands.RunName(Arm.A2, 2027), "eval", CheckpointSchedule.Name(n, false) + ".json");
+            string written = File.ReadAllText(probe);
+            var exact = JsonNode.Parse(written)!;
+            exact["masked"]!["reply_rule"] = "exact";
+            Write(probe, exact.ToJsonString());
+            var refused = new StringWriter();
+            Assert.Equal(1, CliApp.Run(select, new StringWriter(), refused));
+            Assert.Contains("scored under the exact reply rule; matrix t2b reads pass2", refused.ToString());
+            Assert.False(File.Exists(Path.Combine(runs, MatrixCommands.SelectionFile)));
+            Write(probe, written);
             var o = new StringWriter();
             var e = new StringWriter();
-            int code = CliApp.Run(["select", "--runs", runs, "--dir", DatasetFixture.Directory, "--limit", $"{limit}", "--threads", "2"], o, e);
+            int code = CliApp.Run(select, o, e);
             Assert.True(code == 0, e.ToString());
             var selection = JsonNode.Parse(File.ReadAllText(Path.Combine(runs, MatrixCommands.SelectionFile)))!;
             Assert.Equal(pExamples, selection["validation_p_examples"]!.GetValue<int>());
