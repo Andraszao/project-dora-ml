@@ -1186,3 +1186,31 @@ Entries are dated, say what changed and why, and say whether any score had been 
     - The matrix (arms, seeds, step budget from Tier 4) and the data's counts are entered with the data brick,
       before anything is generated.
   - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-21, Pass 3 addendum: three reported lines (B.2 to B.4).** Written after the Tier 3 brick (`afde0d1`) and
+  before Tier 4 trains. No model has been trained or examined since Pass 2's exam, and the test split was not read.
+  All three lines are reported only: §9, selection and adoption read none of them, and no guard changes what it
+  refuses. The owner approved this wording on 2026-12-21.
+  - **The guards' union (Tier 3).** The `guards` report gets one more line, `g1_to_g3`: the P action plans that at
+    least one of G1, G2 and G3 refuses, each counted once, correct and wrong apart. It has two columns: all P action
+    plans, and those that pass validation and Tier 2's register checks. When G1 doesn't apply (view 0, or scores
+    in mixed views) the line reads G2 and G3 only: its `g1_included` is false and its `reason` is the one G1's own
+    line gives. Two planted bugs must each turn gate 6 red: G3 left out of the union, and an invalid plan counted in
+    the validating column. Measured on Pass 2's validation decodes, 12 models (2026-12-21): of the wrong P action
+    plans, G1 to G3 refuse 2,171 of 5,252 (41.3%) under the JSON mask, and 1,602 of the 4,570 that validate, 35.1%
+    (validation only for Pass 2; Tier 2's register checks are not built yet); under the schema mask 2,187 of 5,238
+    (41.8%) and 2,177 of 5,228 (41.6%). So 2,968 (JSON) and 3,051 (schema) wrong P plans pass both validation and
+    G1 to G3.
+  - **Cues across sentence breaks (Tier 2's data).** G2, G3 and G4 join a cue's fixed parts with `.+`, so a cue can
+    match with its parts in different sentences. A cross-sentence match is a cue that matches a request but none
+    of its sentences, split at the boundaries the frame grammar records. The data brick counts these per split
+    and per cue, Tier 2's seven new scale cues included, against Pass 3's frames before anything trains. The data
+    check counts train and validation; test's count appears only in the exam's report, as counts only, never
+    request text or row ids. No bar, and the cue patterns don't change. A guard that refuses a gold plan or reply
+    is still a bug.
+  - **G3's silent cases on Pass 3's data.** G3 is silent when a request cues no scale operator or several. The data
+    brick recounts, per split, the requests that cue none, one and several, beside Pass 2's (1,436 training and 97
+    validation requests cue one operator, 54 and 3 several). Every report counts the P action plans with a
+    scale-shaped `math.eval` that G3 didn't check because several distinct operators were cued. The data check
+    counts train and validation; test's count appears only in the exam's report, as counts only, never request
+    text or row ids. G3 doesn't change.
+  - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
