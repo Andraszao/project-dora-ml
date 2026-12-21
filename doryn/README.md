@@ -130,9 +130,10 @@ later brick added to it. Pass 3's Tier 3 brick (`afde0d1`, 2026-12-21) brought g
 about 165 seconds (Tier 1's, 83 to 100), because a schema-mask eval test decoded twice more with the guards on and the
 guards' tests compiled their cues again for each case. A test fix (2026-12-21) shares one build of the guards and moves
 the route's eval to its own class with one request, which brings gate 6 back to 1,532 seconds in this container, where
-`afde0d1` took 172 seconds and 35.8 minutes without intrinsics. Gate 6 runs as twelve shards of 23 or 24 since, under a
-120-minute limit, as the owner chose. If a later brick slows gate 6 again, building PlanScorer's guards only when a
-score first needs them is the next candidate.
+`afde0d1` took 2,317 (172 seconds with intrinsics, then 35.8 minutes without). Gate 6 runs as twelve shards of 23 or 24
+since, under a 120-minute limit, as the owner chose. Their first run (50869787171, `801643e`, 2026-12-21) passed all 20
+jobs: the twelve shards took 55 to 97 minutes, two of them over 90, and the whole run 98. If a later brick slows gate 6
+again, building PlanScorer's guards only when a score first needs them is the next candidate.
 
 ## Benchmark (`doryn bench --preset small`)
 
