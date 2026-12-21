@@ -1039,3 +1039,150 @@ Entries are dated, say what changed and why, and say whether any score had been 
   - **Reports.** The validation readouts in `validation/*.json` (masked, unmasked and Q-E's retry) are build B's.
     Q-E is reported only, and its hint is the same at validation and at the exam. This entry is Markdown only and
     ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-21, Pass 3, pre-registered in four tiers.** Written after Pass 2's exam had reported (`RESULTS.md`) and
+  after a diagnostic on train and validation only; the test split was not read again, and Pass 2's test outputs are
+  not re-scored or re-analysed. The diagnostic's note, scripts and schema-mask validation decodes are kept in the
+  owner's private archive. Each tier changes one kind of thing, so its effect is read apart from the others:
+  Tier 1 the scorer and reports, Tier 3 checks after the model, Tier 4 the schedule (a probe on Pass 2's data),
+  Tier 2 the data and the request view (Pass 3's matrix). Order: Tiers 1 and 3, then 4, then 2. Each is a brick
+  committed on green. Nothing trains before this entry is committed and main's CI is green. §9's bars don't change.
+  PhaseField is not part of Pass 3.
+  - **Tier 1, the scorer and reports (no model or data change).**
+    - **Exact replies for plain U and O.** A reply is correct when it has at most 120 characters and, ignoring case,
+      runs of whitespace and final punctuation, equals its family's reply. Conflict and K keep the 2026-12-14 rule.
+      Every Pass 3 report gives the old rule beside it. B0 is scored under both.
+    - Measured on Pass 2's validation (2026-12-20; both masks lose the same 909 replies): the old rule passed 554
+      plain-U replies that aren't the family's (the O refusal 317, another U family's question 199, other text 20,
+      the conflict reply 16, a K reply 2) and 355 O replies (another O family's reply 299, a U question 27, other
+      text 16, a K reply 11, the conflict reply 2). Correct of 2,200 under the schema mask, old → exact: A0
+      1,462 → 1,367, 1,399 → 1,291, 1,831 → 1,772; A2 1,574 → 1,441, 1,658 → 1,614, 1,520 → 1,450; A2-O
+      1,512 → 1,369, 1,695 → 1,662, 1,550 → 1,519; A2-1 1,572 → 1,498, 1,605 → 1,527, 1,561 → 1,520 (seeds 2026,
+      2027, 2028; −1.4 to −6.5 points, mean −3.4). No decode passes the exact rule and fails the old one. Pass 2's
+      selection was not rerun under it. Pass 2's test record keeps the scorer it pre-registered.
+    - **Worst structural class.** Per model: accuracy on the worst class, the spread from best to worst and the worst
+      class's false-ask rate, over classes with at least 60 validation examples. Reported only.
+    - **Exact and execution match.** Exact match stays primary; execution match is reported (§8), and extra steps
+      are counted as execution-equivalent or not. No step is ever removed before scoring.
+    - **Frame-level interval.** A bootstrap over fragment entries, then over examples, reported beside the binomial
+      interval. §9's bars read the mean, as in Pass 2. The frame grammar it reads is built in Tier 2's data brick.
+  - **Tier 3, guards (no training; never in §9's numbers).** A guard refuses; it never edits a plan. A refusal goes
+    to D-retry, then the model asks. Each guard is its own tagged line in every report, under both masks: unsafe
+    acts that would run (after validation and Tier 2's register checks), then after G1, then after G1 to G3; correct
+    and wrong P plans refused; gold refused. A guard that refuses a gold plan or reply in train or validation, or a
+    correct validation decode, is a bug, fixed before it is used. Shipping any guard needs the owner's approval.
+    - **G1 (the registry only).** A parameter that carries a stated value reads a register or a step's output, never
+      a literal, and no register fills two parameters. Under view 2 two literals stay allowed: `json.stringify`'s
+      `indent`, and `math.eval`'s `expr` in the scale form, two of the step's own `variables` names joined by one
+      operator ("total * k"; 1,360 training and validation gold plans). Every numeric expression (1,020 gold plans)
+      becomes an R6 register, and every separator an R5 register.
+    - **G2 (cue grounding), G3 (the scale operator), G4 (reply grounding)** read the closed lexicon, which every split
+      shares, so they carry to test by construction and would trip on phrasing outside it. G2: every action is named
+      by a cue in the request. G3: when the request cues exactly one scale operator, a scale-shaped `math.eval` uses
+      it; silent when none or several are cued. G3 reads the scale role's cues and their operators from the lexicon,
+      so Tier 2's seven new cues join it. G4: a U reply needs its role's cue and no register that could fill its
+      object; a conflict reply both case cues; an O reply an O cue. K replies can't be checked.
+    - Measured on Pass 2's validation, 12 models (2026-12-20), under view 1, where G1 also allowed literal
+      separators and numeric expressions. Unsafe acts: 429 under both masks (plain U 304, conflict 36, K 82, O 7).
+      JSON mask: validation and Tier 2 refuse 186, 243 would run, G1 refuses none of them, G2 241, G3 0, and 2 pass
+      G1 to G3. Schema mask: validation refuses 6, 423 would run, G1 refuses 68, G2 405, G3 0, and 3 pass G1 to G3.
+      So the schema mask lets 180 more acts run, and G1 stops 68 of them. P action plans refused, correct / wrong:
+      JSON G1 0 / 54, G2 0 / 1,608, G3 0 / 615; schema G1 0 / 434, G2 0 / 1,598, G3 0 / 616 (all in scale
+      families). Gold, train and validation: G2, G3 and G4 refuse none; G1 refuses the register prototype's 108
+      plans that read a repeated value twice (86 and 22), which the generator's annotated gold doesn't do; the
+      Tier 3 brick checks G1 against the annotated gold. G4 flags 443 of the 861 P false asks (418 are K replies or
+      other text) and none of the replies the exact rule passes. Scale cues: 1,436 training and 97 validation
+      requests cue one operator, 54 and 3 several.
+  - **Tier 4, the horizon probe (train and validation only).** In Pass 2, A2's final stage starts at step 2,080 and
+    the learning rate decays from 1,820, so the stage has 520 steps, all inside the decay; Pass 2's `probe-a2` read
+    A2's and A2-O's thought as "not used". The probe asks whether a final stage with steps before the decay changes
+    that, against A0 trained as long.
+    - **Arms and data.** A0 and A2-O; Pass 2's pinned data, request view 1, τ_r = 0.02, everything as Pass 2 but the
+      schedule. 3,900 steps. A2-O's stages keep Pass 2's steps (0–1,039, 1,040–1,559, 1,560–2,079) and the final
+      stage runs 2,080–3,899. The learning rate is 1e-3 to step 3,119 and falls linearly to 1e-4 over the last 780
+      steps, the length of Pass 2's decay, so the final stage has 1,040 steps before it. A0 has the same steps and
+      rate. This needs a named schedule with these absolute steps; Pass 2's schedules stay byte for byte.
+    - **Checkpoints.** The optimizer state is kept, not overwritten, at steps 1,820, 2,600 and 3,120, in the probe
+      and in Pass 3, so a later schedule can fork from them. Weights are exported every 260 steps, as in Pass 2, so
+      those three steps are exports too. Up to step 1,820 the data, seed and rate are Pass 2's, so the pilot's
+      step-1,820 weights are expected to equal Pass 2's raw export for the same seed; if they don't, the pilot stops
+      until the cause is found.
+    - **What is compared.** Every Tier 4 reading decodes validation under the schema mask, D-schema's choice, scored
+      by Tier 1's rule, with the JSON mask reported beside it. A probe run is read at its raw export at step 3,900. A
+      Pass 2 run is read at the file its selection chose, which for every A0 and A2-O seed is the raw weights at step
+      2,600.
+    - **Pilot, then the rest.** Seed 2026 first, both arms (about 19.5 hours at Pass 2's pace). Go to seeds 2027 and
+      2028 (about 39 hours) only if an arm's probe run beats its Pass 2 seed-2026 run by at least 0.02 in accuracy,
+      or `probe-a2`'s iteration ablation of A2-O no longer reads "not used". Otherwise the probe stops, its one seed
+      is reported, and Pass 3 keeps 2,600 steps.
+    - **Reading (three seeds only).** A2-O − A0 in accuracy per seed: "staged arm ahead" only if all three are
+      positive and the mean exceeds 0.02, "behind" by the mirror rule, otherwise "unresolved". Reported beside it:
+      each arm against its own Pass 2 runs, and `probe-a2` (Q-I) on A2-O's step-3,900 exports.
+    - **What it decides.** Pass 3's schedule only. Pass 3 trains every arm on 3,900 steps if an arm gains at least
+      0.02 over its own Pass 2 runs on the three-seed mean; then Pass 3 adds A0 × 3 seeds at 2,600 steps on its own
+      data as the schedule's control (about 20 hours). Otherwise Pass 3 keeps 2,600 steps and has no control. The
+      probe never reads test, never selects and never ships.
+  - **Tier 2, the data and request view 2 (Pass 3's matrix).** Its fixes train together, so each is read on its own
+    error class (separators, expressions, lists, operators, false asks), a diagnostic reading, not a causal test.
+    - **Request view 2** (format 1.1's `request_view` = 2, a new pinned fixture). The scan, left to right: (1) JSON;
+      (2) a quoted string, exact, edge whitespace kept; (3) an arithmetic run (R6), one string register that
+      `math.eval`'s `expr` reads whole; (4) a number standing alone outside an arithmetic run, as in view 1; (5) a
+      dotted path; (6) a separator name (R5) right after "on", "at", "with" or "using", one string register holding
+      its symbol (a quoted symbol stays rule 2's). Then a pass over the registers: (7) a prose list (R7), two or more
+      adjacent number registers, or two or more adjacent string registers, with exactly ", ", " and " or ", and "
+      between each pair, becomes one list register. Registers are numbered after the merge, and the cap of 16
+      applies after it.
+    - **R6's boundary.** A run is numbers and brackets joined by at least one binary operator (`+ - * / ^ %`) with
+      one space on each side. A minus is a sign only directly before a digit, at the run's start, after "(" or after
+      a spaced operator. So "-3 + 4", "3 - 5" and "3 * -2" are runs; "2026-12-20" and "3-5" are not, and they stay
+      text, as in view 1.
+    - **Types.** A list register is offered only as the whole value of an array parameter (`math.sum`'s `values`,
+      `text.concat`'s `parts`), never to `any`, array items or object members; rule 1's arrays keep their type.
+    - Measured on train and validation (2026-12-20): every arithmetic run left in view 1 is an expression (1,120 in
+      `math.eval` and `two-text-math` families), all 1,979 operators inside them have a space on each side, none
+      starts with a minus or holds a unary one, and no hyphen touches a digit outside quotes. Gold plans read
+      prose-list members only in `math.sum`'s `values` (5,865) and `text.concat`'s `parts` (5,132), apart from 25
+      training plans where the prototype reads a repeated k inside the list; no gold plan reads a rule-1 array.
+      Lists are joined by ", " and " and " only (no ", and", no negative members). Separator names occur only in
+      split and concat requests, one or two each, always right after "with" (1,997), "at" (1,592), "using" (1,259)
+      or "on" (984), and never in a cue, cue word, name or reply.
+    - **Extractor fixtures (gate 4):** an Oxford comma ("3, 5, and 7"); negative numbers in a list and in an
+      expression ("-3, 4 and 5", "-3 + 4", "3 * -2"); a spaced minus ("3 - 5"); hyphens (a date "2026-12-20", a
+      range "3-5", a hyphenated word beside a digit); "remove the extra spaces from …" (no separator register) and
+      "split … on spaces" (one); the repeated values below.
+    - **Repeated values.** Registers belong to occurrences, never to values. A list register keeps its members' order
+      and every repeat ("3, 3 and 5" is `[3,3,5]`); it is never deduplicated or sorted, and its members are not also
+      scalar registers. Gold comes only from the generator's annotations of which occurrence fills which slot. The
+      prototype's 83 list runs and 86 + 22 sum-scale plans where it disagrees are fixtures, and gate 6 checks that the
+      annotations agree with the extractor's spans on every training and validation example. At least 5% of the sum
+      families' examples repeat a value on purpose, inside a list and as a list member equal to k.
+    - **Generator refusals** (code checks every split, so no one reads the test fills): no generated prose (fragment
+      fills, cues, closers, object phrases, any words describing a value) holds a separator name right after "on",
+      "at", "with" or "using" outside the separator slot, or an arithmetic run.
+    - **Scale cues.** Pass 2's k-first cues are all additive and its obj-first cues all multiply or divide, so word
+      order and operator class can't be told apart. New cues fill the empty cells, each with its operator and tag.
+      Obj-first additive: "increase {obj} by {k}" (+), "reduce {obj} by {k}" (−), "decrease {obj} by {k}" (−), all
+      indirect. K-first: "use {k} to multiply {obj}" (×) and "use {k} to divide {obj}" (÷), direct; "apply a factor
+      of {k} to {obj}" (×) and "apply a divisor of {k} to {obj}" (÷), indirect. The tags follow Pass 2's: a cue with
+      the operation's own verb (add, subtract, multiply, divide) is direct, a paraphrase indirect. Every cell has
+      indirect cues; direct cues have no obj-first additive cell, because "add" and "subtract" put k first. None
+      matches another role's cue pattern, cue word or separator name; "use" occurs in training and validation only in
+      the closer "(demo use)". Reported per model: a 2 × 2 table of order by operator class, over all cues and over
+      indirect cues alone. The operator stays in the weights.
+    - **Frames.** A grammar builds frames from structural slots (clause order, value first or last, 0–3 sentence
+      breaks, opener position, reversed order), with one structural distribution for every split, fixed in the data
+      brick's entry before anything is generated; the words that fill the slots stay partitioned by split. A few
+      structural combinations are kept out of training and reported as an unseen-shape slice, with no bar. Half the
+      lists of three or more items take an Oxford comma (", and"), in every split. Negative numbers, dates and ranges
+      stay out of the data (gate 4 fixtures only), so Pass 3's arithmetic stays in Pass 2's domain. All 90 families
+      train on the same structures and fills, so T2b's 16,160 examples are not reused, and the leakage audit runs
+      against every earlier split, at zero.
+    - **K.** More K training examples in multi-sentence shapes, with single-sentence K examples kept, and two-step P
+      requests whose second clause refers to the first one's result, as the contrast.
+    - **Padding.** 12% of text values in every split get leading or trailing spaces inside their quotes (not where
+      the separator is a space); padding adds no words. The model never sees a value, so padding changes only
+      expected outputs and execution match, which then counts an unrequested `text.trim`. Rule 2 keeps a quoted value
+      exactly, in the prototype and in C#; Pass 2's training data already holds such values in the trim families
+      (3,520) and the prefix families (320 each).
+    - The matrix (arms, seeds, step budget from Tier 4) and the data's counts are entered with the data brick,
+      before anything is generated.
+  - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
