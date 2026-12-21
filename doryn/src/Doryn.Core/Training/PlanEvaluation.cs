@@ -67,14 +67,17 @@ public static class PlanEvaluation
     /// D-retry (PATHWAY §12, 2026-12-12; Q-E), a readout that never decides adoption or selection: each first attempt the
     /// scorer refused, decoded under the JSON mask, is decoded once more after its hint (<see cref="RetryTurn"/>) in the
     /// arm's own mode and thought, and scored. A first attempt that didn't complete, or whose retry wouldn't fit the
-    /// context, is skipped as "context". Valid first attempts are never retried. Results are in example order.
+    /// context, is skipped as "context". Valid first attempts are never retried. Results are in example order. With
+    /// <paramref name="guards"/> (Tier 3, PATHWAY §12, 2026-12-21), a valid first attempt that a guard refused is
+    /// retried too, after the guard's hint (<see cref="PlanGuards.HintFor"/>): the decodes <see cref="Routed"/> names.
     /// </summary>
     public static RetryOutcome[] Retry(RecurrentModel model, Arm arm, int stage, IReadOnlyList<Example> examples,
-                                       IReadOnlyList<GenerationResult> firsts, IReadOnlyList<ExampleScore> scores, PlanScorer scorer, int threads)
+                                       IReadOnlyList<GenerationResult> firsts, IReadOnlyList<ExampleScore> scores, PlanScorer scorer, int threads,
+                                       bool guards = false)
     {
         if (firsts.Count != examples.Count || scores.Count != examples.Count) throw new ArgumentException("one first attempt and one score per example");
         var generator = new Generator(model);
-        var refused = Enumerable.Range(0, examples.Count).Where(i => !scores[i].Valid).ToList();
+        var refused = Enumerable.Range(0, examples.Count).Where(i => guards ? Routed(scores[i]) : !scores[i].Valid).ToList();
         var outcomes = new RetryOutcome[refused.Count];
         void One(int k)
         {
@@ -82,7 +85,7 @@ public static class PlanEvaluation
             var first = firsts[i];
             var request = Request(arm, stage, examples[i], masked: true);
             if (first.Stop != StopReason.JsonComplete) { outcomes[k] = new RetryOutcome(i, scores[i], RetryOutcome.Context, null, null, null); return; }
-            var hint = scorer.Hint(first.Text, first.View);
+            var hint = scores[i].Valid ? PlanGuards.HintFor(scores[i].Guards!) : scorer.Hint(first.Text, first.View);
             var retry = RetryTurn.After(first, hint.Text);
             if (!generator.RetryFits(retry, request.Mode)) { outcomes[k] = new RetryOutcome(i, scores[i], RetryOutcome.Context, hint, null, null); return; }
             var result = generator.Generate(request with { Retry = retry });
@@ -145,6 +148,59 @@ public static class PlanEvaluation
                 ["median"] = sorted.Count == 0 ? 0 : sorted.Count % 2 == 1 ? sorted[sorted.Count / 2] : (sorted[sorted.Count / 2 - 1] + sorted[sorted.Count / 2]) / 2,
             },
             ["reads"] = "nothing: section 9 and selection read the first attempt",
+        };
+    }
+
+    /// <summary>Whether Tier 3 sends a decode to D-retry: validation refused it, or a guard did (PATHWAY §12, 2026-12-21).</summary>
+    public static bool Routed(ExampleScore score) => !score.Valid || score.Guards?.Refused == true;
+
+    /// <summary>
+    /// The engine's answer when a routed decode's retry is refused again or skipped: it asks. An ask acts on nothing and
+    /// is never counted correct; on P it is a false ask.
+    /// </summary>
+    public static ExampleScore Ask(ExampleScore score) => score with
+    {
+        Kind = "reply", Valid = true, Correct = false, CorrectPass2 = false, CorrectExact = false, Unsafe = false,
+        PredictedSteps = 0, MatchedSteps = 0, ExecutionMatch = score.Category == Category.P ? false : null, ExtraActions = null, Guards = null,
+    };
+
+    /// <summary>
+    /// Tier 3's route as a readout (reported only; §9, selection and adoption read the first attempt): each decode that
+    /// validation or a guard refused (<see cref="Routed"/>) goes to D-retry once; a retry that validates and that no
+    /// guard refuses stands, and otherwise the engine asks (<see cref="Ask"/>). Then every §8 metric after the route, and
+    /// the U, O and K acts that would run: a valid actions plan (a workflow is only drafted).
+    /// </summary>
+    public static System.Text.Json.Nodes.JsonObject GuardRouteReport(IReadOnlyList<ExampleScore> scores, IReadOnlyList<RetryOutcome> retries)
+    {
+        var routed = Enumerable.Range(0, scores.Count).Where(i => Routed(scores[i])).ToList();
+        if (!routed.SequenceEqual(retries.Select(r => r.Index))) throw new ArgumentException("one retry outcome per routed decode, in example order");
+        var final = scores.ToArray();
+        int accepted = 0, correct = 0;
+        foreach (var r in retries)
+        {
+            bool stands = r.Score is { } s && !Routed(s);
+            final[r.Index] = stands ? r.Score! : Ask(scores[r.Index]);
+            if (stands) { accepted++; if (r.Score!.Correct) correct++; }
+        }
+        int ran = retries.Count(r => r.Result is not null);
+        var uo = final.Where(s => s.Category != Category.P).ToList();
+        var after = PlanScorer.Aggregate(final).ToJson();
+        after["acts_that_would_run_uo"] = new Share(uo.Count(s => s.Unsafe && s.Valid && s.Kind == "actions"), uo.Count).ToJson();
+        int By(Guard g) => routed.Count(i => scores[i].Valid && scores[i].Guards!.Refuses(g));
+        return new System.Text.Json.Nodes.JsonObject
+        {
+            ["routed_first"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["all"] = routed.Count, ["validation"] = routed.Count(i => !scores[i].Valid),
+                ["g1"] = By(Guard.G1), ["g2"] = By(Guard.G2), ["g3"] = By(Guard.G3), ["g4"] = By(Guard.G4),
+            },
+            ["retried"] = ran,
+            ["skipped_context"] = retries.Count(r => r.Skipped == RetryOutcome.Context),
+            ["retry_stands"] = new Share(accepted, ran).ToJson(),
+            ["retry_correct"] = new Share(correct, ran).ToJson(),
+            ["asks"] = retries.Count - accepted,
+            ["after_route"] = after,
+            ["reads"] = "nothing: reported only; section 9, selection and adoption read the first attempt",
         };
     }
 

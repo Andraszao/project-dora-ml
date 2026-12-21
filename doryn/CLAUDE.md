@@ -60,7 +60,8 @@ src/Doryn.Core/          all engine code; no NuGet, no native code (gate 0 check
              Pass2Data (PATHWAY §12, 2026-12-14: Pass 2's splits on top of T2b's, and Pass2Manifest);
              DSchema (PATHWAY §12, 2026-12-15: D-schema's bars, decision and paired decode);
              PlanScorer's ReplyRule and ScoreReadouts (Pass 3's Tier 1, PATHWAY §12, 2026-12-21: the exact reply
-             rule, extra steps, the worst structural class and the frame bootstrap; SPEC §6.1c)
+             rule, extra steps, the worst structural class and the frame bootstrap; SPEC §6.1c);
+             PlanGuards (Pass 3's Tier 3: guards G1–G4 that only refuse, reported beside every score; SPEC §6.1d)
 data/                    T2's sources and data_manifest.json (committed); generated/ holds the splits (regenerated, ignored)
   pass2/                 Pass 2's four sources (29 new families, `p2.` pools, cue words) and its data_manifest.json;
                          its splits go to generated/pass2/. `doryn data write|check --pass 2`
@@ -219,7 +220,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 416 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 453 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

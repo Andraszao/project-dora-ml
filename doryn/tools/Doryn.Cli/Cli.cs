@@ -42,10 +42,11 @@ public static class Cli
                                          --request-view 1: format 1.1's argument registers, trained in register form
           eval --weights F.dwt --arm A0|A1|A2|A2-O|A2-1 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped] [--pass 1|2]
-                [--reply-rule pass2|exact]
+                [--reply-rule pass2|exact] [--retry on|off] [--guards on|off]
                                          decode through the generator, scored by PATHWAY section 8, with the thought report;
                                          --mask schema is B-16's opt-in mask, with forced runs batched or one byte at a time;
-                                         --reply-rule: the rule plain U and O accuracy follows (pass2 by default; both reported)
+                                         --reply-rule: the rule plain U and O accuracy follows (pass2 by default; both reported);
+                                         --retry on: D-retry's readout; --guards on: Tier 3's route (retry, then ask) as a readout
           score --run DIR [--threads T] [--limit n] [--reply-rule pass2|exact]
                                          every export of a run on validation, at its stage (A2's last stage also with the head off)
           select --runs DIR [--matrix t2b|pass2] [--threads T] [--limit n]

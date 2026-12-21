@@ -87,11 +87,15 @@ public static class RunCommands
     /// analyses of validation's failures. <c>--retry on</c> adds D-retry's readout (Q-E, <see cref="PlanEvaluation.Retry"/>):
     /// each refused masked plan decoded once more after its hint; JSON mask only, and it changes no other number.
     /// <c>--reply-rule exact</c> scores plain U and O by the exact rule (PATHWAY §12, 2026-12-21); both rules are reported.
+    /// Every side reports Tier 3's guard lines (<see cref="PlanGuards.Report"/>). <c>--guards on</c> adds Tier 3's route
+    /// as a readout (<see cref="PlanEvaluation.GuardRouteReport"/>): each masked plan that validation or a guard refused
+    /// decoded once more after its hint, then an ask; JSON mask only, and it changes no other number. With
+    /// <c>--retry on</c> too, D-retry's readout reads the same retries of the plans validation refused.
     /// </summary>
     public static int Eval(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "weights", "arm", "stage", "split", "limit", "threads", "out", "decode", "halting", "mask", "prefill", "plans",
-                    "reply-rule", "retry", "pass");
+                    "reply-rule", "retry", "guards", "pass");
         var schema = args.Option("mask", "json") switch
         {
             "json" => null,
@@ -106,8 +110,10 @@ public static class RunCommands
         };
         if (args.Has("prefill") && schema is null) throw new UsageException("--prefill needs --mask schema");
         bool retry = ParseRetry(args.Option("retry", "off"));
+        bool route = ParseGuards(args.Option("guards", "off"));
         var rule = ParseReplyRule(args);
         if (retry && schema is not null) throw new UsageException("--retry on runs under the JSON mask; drop --mask schema");
+        if (route && schema is not null) throw new UsageException("--guards on retries under the JSON mask; drop --mask schema");
         string dir = args.Option("dir", "data");
         string path = args.Option("weights") ?? throw new UsageException("eval needs --weights FILE.dwt");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("eval needs --arm A0|A1|A2|A2-O|A2-1"));
@@ -138,7 +144,7 @@ public static class RunCommands
         var maskedScores = PlanEvaluation.Score(scorer, examples, masked);
         var maskedSide = Side(maskedScores, masked);
         maskedSide["thought"] = ThoughtStats.Report(masked, weights.Config);
-        var retries = retry ? PlanEvaluation.Retry(model, arm, stage, examples, masked, maskedScores, scorer, threads) : null;
+        var retries = retry || route ? PlanEvaluation.Retry(model, arm, stage, examples, masked, maskedScores, scorer, threads, guards: route) : null;
         var report = new JsonObject
         {
             ["arm"] = TrainingPlan.Name(arm),
@@ -168,7 +174,8 @@ public static class RunCommands
                 ["id"] = e.Id, ["trace"] = masked[i].TraceText ?? "", ["masked"] = masked[i].Text, ["unmasked"] = unmasked?[i].Text,
             })]),
         };
-        if (retries is not null) report["retry"] = RetryReadout(examples, maskedScores, masked, retries);
+        if (retry) report["retry"] = RetryReadout(examples, maskedScores, masked, route ? [.. retries!.Where(r => !r.First.Valid)] : retries!);
+        if (route) report["guard_route"] = PlanEvaluation.GuardRouteReport(maskedScores, retries!);
         if (args.Option("out") is { } outPath) WriteJson(outPath, report);
         if (args.Option("plans") is { } plansPath)
             WriteJson(plansPath, new JsonObject
@@ -231,6 +238,14 @@ public static class RunCommands
         "on" => true,
         "off" => false,
         _ => throw new UsageException($"--retry takes on or off, not '{value}'"),
+    };
+
+    /// <summary><c>--guards on|off</c>: Tier 3's route readout (PATHWAY §12, 2026-12-21). Off by default.</summary>
+    internal static bool ParseGuards(string value) => value switch
+    {
+        "on" => true,
+        "off" => false,
+        _ => throw new UsageException($"--guards takes on or off, not '{value}'"),
     };
 
     internal static bool ParseHalting(string value) => value switch

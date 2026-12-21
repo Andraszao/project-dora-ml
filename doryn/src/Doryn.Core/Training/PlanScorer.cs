@@ -43,6 +43,10 @@ public sealed record ExampleScore(string Id, Category Category, bool Indirect, b
     /// more, sorted (ordinal); null otherwise. Nothing is removed before scoring: such a plan is scored as written.
     /// </summary>
     public IReadOnlyList<string>? ExtraActions { get; init; }
+
+    /// <summary>What Tier 3's guards said (PATHWAY §12, 2026-12-21; reported only, never in §9's numbers); null for a
+    /// score made by hand.</summary>
+    public GuardVerdict? Guards { get; init; }
 }
 
 /// <summary>How a plain U or O reply is judged (PATHWAY §8; §12, 2026-12-21, Tier 1). Conflict and K keep 2026-12-14's rule under both.</summary>
@@ -144,6 +148,7 @@ public sealed class PlanScorer
     private readonly IReadOnlyDictionary<string, Family> _families;
     private readonly DataGenerator _generator;
     private readonly IReadOnlyDictionary<string, IReadOnlyList<string>> _cueWords;
+    private readonly PlanGuards _guards;
 
     /// <summary>The rule <see cref="ExampleScore.Correct"/> follows. T2b's and Pass 2's matrices keep Pass 2's (their
     /// pre-registration); Pass 3 scores by the exact rule (PATHWAY §12, 2026-12-21).</summary>
@@ -158,7 +163,11 @@ public sealed class PlanScorer
         _executor = new WorkflowExecutor(registry);
         _families = sources.Families.ToDictionary(f => f.Id, StringComparer.Ordinal);
         _generator = new DataGenerator(sources);
+        _guards = new PlanGuards(sources.Roles, sources.Families, registry);
     }
+
+    /// <summary>Tier 3's guards over this scorer's sources (PATHWAY §12, 2026-12-21).</summary>
+    public PlanGuards Guards => _guards;
 
     /// <summary>The canonical form of an actions plan, or null when the JSON isn't a schema-valid actions plan.</summary>
     public static string? Canonical(JsonNode? json) => ActionPlan.Parse(json, out _) is ActionsPlan plan ? CanonicalPlan(plan) : null;
@@ -296,7 +305,61 @@ public sealed class PlanScorer
                                 valid, kind, correct, goldSteps, predicted, matched, unsafeAct, execution)
         {
             Form = example.Form, Rule = Rule, CorrectPass2 = pass2, CorrectExact = exact, ExtraActions = extra,
+            Guards = Verdict(example, plan, view, gold),
         };
+    }
+
+    /// <summary>
+    /// Tier 3's verdict on a decode (a query; it changes no score): G1 to G3 on an actions plan, G4 on a reply, the
+    /// guards that refuse the example's own gold (P's in the decode's view), and P's scale operands against the gold's.
+    /// </summary>
+    private GuardVerdict Verdict(Example example, ActionPlan? plan, RequestView? view, ActionsPlan? gold)
+    {
+        int v = view?.Version ?? RequestView.Raw;
+        IReadOnlyList<GuardRefusal> refusals = [];
+        bool? grounded = null;
+        switch (plan)
+        {
+            case ActionsPlan a:
+                refusals = _guards.Check(example.Request, a.Steps, v);
+                break;
+            case ReplyPlan r:
+                grounded = _guards.G4(example.Request, r.Text, out var refusal);
+                if (refusal is not null) refusals = [refusal];
+                break;
+        }
+        IReadOnlyList<Guard> goldRefused = gold is not null
+            ? [.. _guards.Check(example.Request, gold.Steps, v).Select(x => x.Guard).Distinct()]
+            : ActionPlan.Parse(JsonValues.Parse(example.Output), out _) is ReplyPlan g && _guards.G4(example.Request, g.Text, out _) == false
+                ? [Guard.G4] : [];
+        return new GuardVerdict
+        {
+            View = v, Refusals = refusals, ActionsPlan = plan is ActionsPlan, Reply = plan is ReplyPlan, Grounded = grounded,
+            GoldRefused = goldRefused, Scale = gold is not null && plan is ActionsPlan p ? ScaleOrder(gold, p) : null,
+        };
+    }
+
+    /// <summary>
+    /// The decode's scale step against the gold's: both plans have exactly one, on the same operator, reading the same
+    /// two operands (each variable's value, steps renamed by position) in the gold's order or the other way round.
+    /// </summary>
+    private ScaleOperands? ScaleOrder(ActionsPlan gold, ActionsPlan plan)
+    {
+        if (ScaleSteps(gold) is not [var g] || ScaleSteps(plan) is not [var d] || g.Operator != d.Operator) return null;
+        if (d.Left == g.Left && d.Right == g.Right) return new ScaleOperands(g.Operator, Reversed: false);
+        return g.Left != g.Right && d.Left == g.Right && d.Right == g.Left ? new ScaleOperands(g.Operator, Reversed: true) : null;
+    }
+
+    private List<(string Operator, string Left, string Right)> ScaleSteps(ActionsPlan plan)
+    {
+        var rename = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int k = 0; k < plan.Steps.Count; k++) rename.TryAdd(plan.Steps[k].Id, DataGenerator.StepId(k));
+        string Operand(JsonNode? value) => JsonValues.ToCompact(Sorted(Renamed(value, rename)));
+        var steps = new List<(string, string, string)>();
+        foreach (var step in plan.Steps)
+            if (_guards.ScaleStep(step) is { } s && step.Params["variables"] is JsonObject vars && vars.ContainsKey(s.Left) && vars.ContainsKey(s.Right))
+                steps.Add((s.Operator, Operand(vars[s.Left]), Operand(vars[s.Right])));
+        return steps;
     }
 
     /// <summary>
@@ -434,6 +497,7 @@ public sealed class PlanScorer
         report["extra_steps_p"] = ScoreReadouts.ExtraSteps(scores);
         report["worst_structural_class"] = ScoreReadouts.WorstClassReport(scores, frames);
         report["frame_interval"] = ScoreReadouts.FrameIntervalReport(scores, frames);
+        report["guards"] = PlanGuards.Report(scores);
         if (!pass2) return report;
         report["by_form"] = new JsonObject(Forms.Select(f =>
             KeyValuePair.Create(f, (JsonNode?)Aggregate(scores.Where(s => (s.Form ?? "plain") == f).ToList()).ToJson())));

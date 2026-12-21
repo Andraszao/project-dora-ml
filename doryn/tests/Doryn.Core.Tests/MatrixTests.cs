@@ -635,6 +635,22 @@ public class MatrixTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             Assert.Equal(retried["retry"]!["refused_first"]!.GetValue<int>(), retried["retry"]!["samples"]!.AsArray().Count);
             Assert.Equal(2, Run([.. eval, "--retry", "on"]).Code);
             Assert.Equal(2, Run([.. eval[..^2], "--retry", "maybe"]).Code);
+
+            // --guards on adds Tier 3's route as a readout and changes no other number; with --retry on as well, the retry
+            // readout still reads only what validation refused.
+            var routed = JsonNode.Parse(Run([.. eval[..^2], "--guards", "on"]).Out)!;
+            Assert.Equal(registered["masked"]!.ToJsonString(), routed["masked"]!.ToJsonString());
+            Assert.Null(routed["retry"]);
+            var route = routed["guard_route"]!;
+            Assert.Equal(retried["retry"]!["refused_first"]!.GetValue<int>(), route["routed_first"]!["validation"]!.GetValue<int>());
+            Assert.Equal(route["routed_first"]!["all"]!.GetValue<int>(), route["retried"]!.GetValue<int>() + route["skipped_context"]!.GetValue<int>());
+            Assert.NotNull(registered["masked"]!["guards"]!["g2"]);
+            var both = JsonNode.Parse(Run([.. eval[..^2], "--retry", "on", "--guards", "on"]).Out)!;
+            static string Untimed(JsonNode r) { var c = r.DeepClone().AsObject(); c.Remove("throughput_within_one_retry"); return c.ToJsonString(); }
+            Assert.Equal(Untimed(retried["retry"]!), Untimed(both["retry"]!));
+            Assert.Equal(route.ToJsonString(), both["guard_route"]!.ToJsonString());
+            Assert.Equal(2, Run([.. eval, "--guards", "on"]).Code);
+            Assert.Equal(2, Run([.. eval[..^2], "--guards", "maybe"]).Code);
             Assert.Equal(2, Run([.. eval[..^2], "--prefill", "stepped"]).Code);
             Assert.Equal(2, Run([.. eval[..^1], "xml"]).Code);
 

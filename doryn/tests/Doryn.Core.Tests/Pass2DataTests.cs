@@ -296,7 +296,7 @@ public class Pass2DataTests(Pass2Fixture f) : IClassFixture<Pass2Fixture>
         var old = PlanScorer.Report([.. f.Set.T2b.Validation.Take(200).Select(e => t2b.Score(e, e.Output))]);
         // T2b's reports keep their keys, and gain Tier 1's readouts (PATHWAY §12, 2026-12-21).
         Assert.Equal([.. PlanScorer.Aggregate([]).ToJson().Select(kv => kv.Key), "by_category", "by_tag", "chains", "by_action",
-                      "reply_rule", "reply_rule_changes", "extra_steps_p", "worst_structural_class", "frame_interval"], old.Select(kv => kv.Key));
+                      "reply_rule", "reply_rule_changes", "extra_steps_p", "worst_structural_class", "frame_interval", "guards"], old.Select(kv => kv.Key));
         Assert.Equal(["P", "U", "O"], old["by_category"]!.AsObject().Select(kv => kv.Key));
     }
 
