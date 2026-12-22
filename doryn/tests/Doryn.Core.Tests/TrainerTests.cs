@@ -221,8 +221,10 @@ public class TrainerTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             return b;
         }
         string Refused(byte[] b) => Assert.Throws<InvalidDataException>(() => TrainingCheckpoint.Deserialize(b, train, 1)).Message;
-        Assert.Equal("checkpoint version 3; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(3u))));
-        Assert.Equal("checkpoint version 0; this build reads 1 to 2", Refused(Patched(8, BitConverter.GetBytes(0u))));
+        Assert.Equal("checkpoint version 4; this build reads 1 to 3", Refused(Patched(8, BitConverter.GetBytes(4u))));
+        Assert.Equal("checkpoint version 0; this build reads 1 to 3", Refused(Patched(8, BitConverter.GetBytes(0u))));
+        // Version 3 is Tier 4's horizon schedule (HorizonTests): a fractional run's file relabelled 3 is refused.
+        Assert.Contains("version 3 holds the horizon schedule", Refused(Patched(8, BitConverter.GetBytes(3u))));
         Assert.Contains("version 1 holds", Refused(Patched(At, BitConverter.GetBytes(0f))));
         Assert.Contains("relative_convergence", Refused(Patched(At, BitConverter.GetBytes(1f))));
         Assert.Contains("request_view 2 ", Refused(Patched(At + 4, BitConverter.GetBytes(2u))));

@@ -36,10 +36,11 @@ public static class Cli
                                          B0, template retrieval, scored by PATHWAY section 8
           train --arm A0|A1|A2|A2-O|A2-1 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
-                [--relative-convergence TAU] [--request-view 0|1] [--pass 1|2]
+                [--relative-convergence TAU] [--request-view 0|1] [--pass 1|2] [--schedule fractional|horizon]
                                          one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps;
                                          --relative-convergence: format 1.1's τ_r in place of τ_δ, the stop and the head's target;
-                                         --request-view 1: format 1.1's argument registers, trained in register form
+                                         --request-view 1: format 1.1's argument registers, trained in register form;
+                                         --schedule horizon: Tier 4's 3,900 steps, exports every 260, states kept at 1,820, 2,600, 3,120
           eval --weights F.dwt --arm A0|A1|A2|A2-O|A2-1 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped] [--pass 1|2]
                 [--reply-rule pass2|exact] [--retry on|off] [--guards on|off]
@@ -56,6 +57,8 @@ public static class Cli
           exam --runs DIR [--threads T]  the test split, read once: the selection's chosen models and B0, sections 8 and 9;
                                          exports the winner, or the best arm that may ship (never A2-1)
           probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]   after the exam: A2's thought on validation (section 12, report only)
+          horizon-check --run DIR --pass2 DIR
+                                         Tier 4: a horizon run's exports up to step 1,820 against Pass 2's run; exits 1 if any differs
 
         daemon and benchmarks
           serve [--port 8765] [--no-schedules] + shared options    loopback HTTP: /v1/health /v1/route /v1/handle /v1/think /v1/reload
@@ -63,7 +66,7 @@ public static class Cli
         """;
 
     public static readonly string[] Commands =
-        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "dschema", "exam", "probe-a2", "help"];
+        ["init-weights", "info", "verify", "think", "selfcheck", "route", "run", "workflow", "serve", "bench", "registry", "data", "baseline", "train", "eval", "score", "select", "dschema", "exam", "probe-a2", "horizon-check", "help"];
 
     public static int Run(IReadOnlyList<string> argv, TextWriter stdout, TextWriter stderr)
     {
@@ -97,6 +100,7 @@ public static class Cli
                 "dschema" => DSchemaCommands.Run(args, stdout),
                 "exam" => MatrixCommands.Exam(args, stdout),
                 "probe-a2" => ProbeCommands.ProbeA2(args, stdout),
+                "horizon-check" => HorizonCommands.Check(args, stdout),
                 _ => throw new UsageException($"unknown command '{argv[0]}'" + Suggest.DidYouMean(argv[0], Commands)),
             };
         }

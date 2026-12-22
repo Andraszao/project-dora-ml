@@ -39,6 +39,9 @@ public static class MatrixCommands
         string path = Path.Combine(run, TrainingRun.SummaryFile);
         if (!File.Exists(path)) throw new DataException($"{run}: no {TrainingRun.SummaryFile}; train it first");
         var s = ReadJson(path);
+        // Tier 4's horizon runs (PATHWAY §12, 2026-12-21) are read by eval and horizon-check, never scored or selected.
+        if (s["schedule"] is { } schedule)
+            throw new DataException($"{run}: trained on the {schedule.GetValue<string>()} schedule; score, select, the exam and probe-a2 read fractional runs only");
         return (RunCommands.ParseArm(s["arm"]!.GetValue<string>()), s["seed"]!.GetValue<ulong>(), s["planned_steps"]!.GetValue<long>(),
                 s["finished"]!.GetValue<bool>());
     }

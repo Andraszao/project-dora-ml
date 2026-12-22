@@ -25,6 +25,68 @@ public enum Arm
 }
 
 /// <summary>
+/// The schedule a run follows: its learning rate, A2's stages, its exports and the states it keeps (PATHWAY §12). Part of
+/// a run's identity, so a run directory resumes only under its own schedule.
+/// </summary>
+public enum TrainingSchedule
+{
+    /// <summary>T2b's and Pass 2's: fractions of N (§5, §6). Its runs, checkpoints and exports are as they always were.</summary>
+    Fractional,
+    /// <summary>Tier 4's horizon probe (PATHWAY §12, 2026-12-21): N = 3,900 with absolute steps (<see cref="Horizon"/>).</summary>
+    Horizon,
+}
+
+/// <summary>
+/// Tier 4's horizon schedule (PATHWAY §12, 2026-12-21). N is 3,900. A2's stages start at Pass 2's steps, 1,040, 1,560
+/// and 2,080, so the final stage runs 2,080–3,899. The learning rate is 1e-3 to step 3,119 and falls linearly to 1e-4 at
+/// step 3,899, over the 780 steps Pass 2's fall took, so the final stage has 1,040 steps before it. Weights are exported
+/// every 260 steps, as in Pass 2, and the trainer's whole state is kept at steps 1,820, 2,600 and 3,120, so a later
+/// schedule can fork from them. Up to step 1,820 the rate and the stages are Pass 2's (N = 2,600), so an export there
+/// equals Pass 2's run of the same arm and seed (<see cref="ForkStep"/>).
+/// </summary>
+public static class Horizon
+{
+    /// <summary>N, the schedule's steps.</summary>
+    public const long Steps = 3900;
+
+    /// <summary>The 0-based step the fall starts from, as Pass 2's starts from 1,820: its rate is still 1e-3, each later one lower.</summary>
+    public const long DecayStart = 3120;
+
+    /// <summary>The 0-based steps where A2's stages 1, 2 and 3 start: Pass 2's.</summary>
+    public static readonly IReadOnlyList<long> StageStarts = [1040, 1560, 2080];
+
+    /// <summary>Steps between exports.</summary>
+    public const int ExportEvery = 260;
+
+    /// <summary>The steps after which the trainer's whole state is kept beside the run's checkpoint, never overwritten.</summary>
+    public static readonly IReadOnlyList<long> KeptSteps = [1820, 2600, 3120];
+
+    /// <summary>Pass 2's N, whose runs agree with this schedule's for the first <see cref="ForkStep"/> steps.</summary>
+    public const long Pass2Steps = 2600;
+
+    /// <summary>The last export at which a run of this schedule and Pass 2's run of the same arm and seed must agree.</summary>
+    public const long ForkStep = 1820;
+
+    /// <summary>The steps a run of <paramref name="steps"/> (the schedule's N) exports after: every 260, to 3,900.</summary>
+    public static long[] Exports(long steps) =>
+        [.. Enumerable.Range(1, (int)(Check(steps) / ExportEvery)).Select(i => (long)i * ExportEvery)];
+
+    /// <summary><paramref name="steps"/> when it is the schedule's N; anything else is refused.</summary>
+    public static long Check(long steps) =>
+        steps == Steps ? steps : throw new ArgumentOutOfRangeException(nameof(steps), $"the horizon schedule has {Steps} steps, not {steps}");
+
+    /// <summary>A2's stage at a 0-based step: 0 before 1,040, then 1, 2 and 3 from each of <see cref="StageStarts"/>. A0 and A1: 0.</summary>
+    public static int StageAt(Arm arm, long step)
+    {
+        if (!TrainingPlan.Curriculum(arm)) return 0;
+        int stage = 0;
+        foreach (long start in StageStarts)
+            if (step >= start) stage++;
+        return stage;
+    }
+}
+
+/// <summary>
 /// The schedules of PATHWAY.md §5 and §6, as functions of the step: the learning rate, A2's curriculum stage, the
 /// sequence an example becomes, and the batch a seed draws. Each is a pure function of its arguments, so a run resumed
 /// from a checkpoint draws exactly what an uninterrupted run would.
@@ -63,11 +125,25 @@ public static class TrainingPlan
     /// steps, then linear down to 1e-4 at step N − 1. It never rises (no warmup), which <see cref="AdamOptimizer"/>
     /// enforces.
     /// </summary>
-    public static float LearningRate(long step, long steps)
+    public static float LearningRate(long step, long steps) => Fall(step, steps, ConstantSteps(steps));
+
+    /// <summary>
+    /// The learning rate of step <paramref name="step"/> under <paramref name="schedule"/>: the fractional schedule's
+    /// <see cref="LearningRate(long, long)"/>, or the horizon schedule's: the same linear fall as Pass 2's, from step
+    /// 3,120 (still 1e-3) to 1e-4 at step 3,899, and 1e-3 before it.
+    /// </summary>
+    public static float LearningRate(TrainingSchedule schedule, long step, long steps) => schedule switch
+    {
+        TrainingSchedule.Fractional => LearningRate(step, steps),
+        TrainingSchedule.Horizon => Fall(step, Horizon.Check(steps), Horizon.DecayStart),
+        _ => throw new ArgumentOutOfRangeException(nameof(schedule)),
+    };
+
+    /// <summary>1e-3 before step <paramref name="flat"/>, then linear down to 1e-4 at step N − 1.</summary>
+    private static float Fall(long step, long steps, long flat)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(steps, 1);
         if (step < 0 || step >= steps) throw new ArgumentOutOfRangeException(nameof(step), $"step {step} of {steps}");
-        long flat = ConstantSteps(steps);
         if (step < flat || steps - 1 <= flat) return PeakLearningRate;
         double f = (double)(step - flat) / (steps - 1 - flat);
         return (float)(PeakLearningRate + (FinalLearningRate - (double)PeakLearningRate) * f);
@@ -106,6 +182,36 @@ public static class TrainingPlan
     /// </summary>
     public static bool ResetsOptimizer(Arm arm, long step, long steps) =>
         arm == Arm.A2O && step > 0 && Stage(arm, step, steps) != Stage(arm, step - 1, steps);
+
+    /// <summary><see cref="ResetsOptimizer(Arm, long, long)"/> under <paramref name="schedule"/>'s stages.</summary>
+    public static bool ResetsOptimizer(TrainingSchedule schedule, Arm arm, long step, long steps) =>
+        schedule == TrainingSchedule.Fractional ? ResetsOptimizer(arm, step, steps)
+        : step > 0 && arm == Arm.A2O && Stage(schedule, arm, step, steps) != Stage(schedule, arm, step - 1, steps);
+
+    /// <summary>A2's stage at a step under <paramref name="schedule"/>: <see cref="Stage(Arm, long, long)"/> or <see cref="Horizon.StageAt"/>.</summary>
+    public static int Stage(TrainingSchedule schedule, Arm arm, long step, long steps) => schedule switch
+    {
+        TrainingSchedule.Fractional => Stage(arm, step, steps),
+        TrainingSchedule.Horizon => Horizon.Check(steps) > step && step >= 0 ? Horizon.StageAt(arm, step)
+            : throw new ArgumentOutOfRangeException(nameof(step), $"step {step} of {steps}"),
+        _ => throw new ArgumentOutOfRangeException(nameof(schedule)),
+    };
+
+    /// <summary>The steps after which a run of <paramref name="schedule"/> keeps the trainer's state: none for the fractional one.</summary>
+    public static IReadOnlyList<long> KeptSteps(TrainingSchedule schedule) => schedule switch
+    {
+        TrainingSchedule.Fractional => [],
+        TrainingSchedule.Horizon => Horizon.KeptSteps,
+        _ => throw new ArgumentOutOfRangeException(nameof(schedule)),
+    };
+
+    /// <summary>A schedule's name on the command line, in summaries and in provenance: fractional or horizon.</summary>
+    public static string Name(TrainingSchedule schedule) => schedule switch
+    {
+        TrainingSchedule.Fractional => "fractional",
+        TrainingSchedule.Horizon => "horizon",
+        _ => throw new ArgumentOutOfRangeException(nameof(schedule)),
+    };
 
     /// <summary>A2's stage at a step: 0 for the first 40% of the steps, then 1, 2 and 3 for 20% each (§6). A0 and A1: 0.</summary>
     public static int Stage(Arm arm, long step, long steps)

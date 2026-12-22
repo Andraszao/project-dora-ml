@@ -26,8 +26,11 @@ public sealed record TrainerOptions
     /// <summary>The seed: the synthetic initialiser's and the batch order's.</summary>
     public required ulong Seed { get; init; }
 
-    /// <summary>N, the run's optimizer steps: the learning-rate schedule and A2's stages are fractions of it.</summary>
+    /// <summary>N, the run's optimizer steps: the fractional schedule's rate and A2's stages are fractions of it.</summary>
     public required long Steps { get; init; }
+
+    /// <summary>The schedule (PATHWAY §12): the fractional one of T2b and Pass 2 unless a run names another.</summary>
+    public TrainingSchedule Schedule { get; init; } = TrainingSchedule.Fractional;
 
     /// <summary>Sequences per step.</summary>
     public int BatchSize { get; init; } = TrainingPlan.BatchSize;
@@ -69,6 +72,7 @@ public sealed class Trainer
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(options.Steps, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(options.BatchSize, 1);
+        if (options.Schedule == TrainingSchedule.Horizon) Horizon.Check(options.Steps);   // also a checkpoint's, whose optimizer is given
         if (step < 0 || step > options.Steps) throw new ArgumentOutOfRangeException(nameof(step));
         if (train.FirstOrDefault(e => e.View != model.Config.RequestView) is { } other)
             throw new ArgumentException($"the model reads request view {model.Config.RequestView}, and {other.Id} is in view {other.View} (DataGenerator.InView)", nameof(train));
@@ -78,7 +82,7 @@ public sealed class Trainer
         _sampler = new BatchSampler(train, options.Seed);
         _batch = new GradientBatch(model, options.Threads, options.HaltLambda);
         _gradient = new float[model.Layout.Count];
-        Optimizer = optimizer ?? new AdamOptimizer(model.Layout.Count, TrainingPlan.LearningRate(Math.Min(step, options.Steps - 1), options.Steps))
+        Optimizer = optimizer ?? new AdamOptimizer(model.Layout.Count, TrainingPlan.LearningRate(options.Schedule, Math.Min(step, options.Steps - 1), options.Steps))
         {
             ClipNorm = TrainingPlan.ClipNorm,
         };
@@ -106,7 +110,7 @@ public sealed class Trainer
     /// <summary>The batch and sequences of the next step, without taking it.</summary>
     public (Example[] Examples, TrainingSequence[] Sequences, int Stage) NextBatch()
     {
-        int stage = TrainingPlan.Stage(Options.Arm, Step, Options.Steps);
+        int stage = TrainingPlan.Stage(Options.Schedule, Options.Arm, Step, Options.Steps);
         var examples = _sampler.Batch(Step, Options.BatchSize);
         return (examples, [.. examples.Select(e => TrainingPlan.Sequence(Options.Arm, stage, e))], stage);
     }
@@ -119,9 +123,9 @@ public sealed class Trainer
         var clock = Stopwatch.StartNew();
         var (_, sequences, stage) = NextBatch();
         var loss = _batch.Compute(sequences, _gradient);
-        bool reset = TrainingPlan.ResetsOptimizer(Options.Arm, Step, Options.Steps);
+        bool reset = TrainingPlan.ResetsOptimizer(Options.Schedule, Options.Arm, Step, Options.Steps);
         if (reset) Optimizer.Reset();
-        float lr = TrainingPlan.LearningRate(Step, Options.Steps);
+        float lr = TrainingPlan.LearningRate(Options.Schedule, Step, Options.Steps);
         Optimizer.LearningRate = lr;
         double norm = Optimizer.Apply(Model.Parameters, _gradient);
         Average.Update(Model.Parameters);
@@ -138,8 +142,16 @@ public sealed class Trainer
     }
 
     /// <summary>The provenance string of an export (§5): arm, seed, step, manifest, and which weights; at most 64 bytes.</summary>
-    public string Provenance(bool averaged) =>
-        $"{TrainingPlan.Name(Options.Arm)} s{Options.Seed} t{Step}/{Options.Steps} m{Options.Manifest} {(averaged ? "avg" : "raw")}";
+    public string Provenance(bool averaged) => ProvenanceOf(Options, Step, averaged);
+
+    /// <summary>
+    /// The provenance of a run's export after <paramref name="step"/> steps: arm, seed, step of N, the schedule when it
+    /// isn't the fractional one (so a fractional run's exports keep their bytes), manifest, and which weights.
+    /// </summary>
+    public static string ProvenanceOf(TrainerOptions o, long step, bool averaged) =>
+        $"{TrainingPlan.Name(o.Arm)} s{o.Seed} t{step}/{o.Steps}"
+        + (o.Schedule == TrainingSchedule.Fractional ? "" : " " + TrainingPlan.Name(o.Schedule))
+        + $" m{o.Manifest} {(averaged ? "avg" : "raw")}";
 
     /// <summary>SHA-256 of the raw parameter bits (little-endian floats), the run's fingerprint.</summary>
     public static string Hash(ReadOnlySpan<float> parameters) => Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(parameters))).ToLowerInvariant();

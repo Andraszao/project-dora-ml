@@ -778,6 +778,22 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/PlanEvaluation.cs|["validation"] = routed.Count(i => !scores[i].Valid),|["validation"] = routed.Count(i => scores[i].Valid),'
   '6|tools/Doryn.Cli/RunCommands.cs|ParseGuards(args.Option("guards", "off"))|ParseGuards(args.Option("guards", "on"))'
   '6|tools/Doryn.Cli/RunCommands.cs|if (route && schema is not null)|if (route && schema is not null && retry)'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|public const long DecayStart = 3120;|public const long DecayStart = 3119;'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|if (step >= start) stage++;|if (step > start) stage++;'
+  '6|src/Doryn.Core/Training/TrainingPlan.cs|Stage(schedule, arm, step - 1, steps)|Stage(schedule, arm, step + 1, steps)'
+  '6|src/Doryn.Core/Training/Matrix.cs|TrainingSchedule.Horizon => Horizon.Exports(n),|TrainingSchedule.Horizon => Steps(n, count),'
+  '6|src/Doryn.Core/Training/Trainer.cs|int stage = TrainingPlan.Stage(Options.Schedule, Options.Arm, Step, Options.Steps);|int stage = TrainingPlan.Stage(Options.Arm, Step, Options.Steps);'
+  '6|src/Doryn.Core/Training/Trainer.cs|bool reset = TrainingPlan.ResetsOptimizer(Options.Schedule, Options.Arm, Step, Options.Steps);|bool reset = TrainingPlan.ResetsOptimizer(Options.Arm, Step, Options.Steps);'
+  '6|src/Doryn.Core/Training/Trainer.cs|float lr = TrainingPlan.LearningRate(Options.Schedule, Step, Options.Steps);|float lr = TrainingPlan.LearningRate(Step, Options.Steps);'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|o.Schedule == TrainingSchedule.Fractional ? VersionFor(c) : 3u;|o.Schedule == TrainingSchedule.Fractional ? VersionFor(c) : VersionFor(c);'
+  '6|src/Doryn.Core/Training/TrainingCheckpoint.cs|options.Schedule == TrainingSchedule.Fractional)|options.Schedule == (TrainingSchedule)9)'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|.Where(k => k <= trainer.Step))|.Where(k => k < trainer.Step))'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|KeptSteps(Trainer.Options.Schedule).Contains(Trainer.Step))|KeptSteps(Trainer.Options.Schedule).Contains(Trainer.Step + 1))'
+  '6|src/Doryn.Core/Training/TrainingRun.cs|else if (!File.ReadAllBytes(kept).AsSpan().SequenceEqual(bytes))|else if (File.ReadAllBytes(kept).Length != bytes.Length)'
+  '6|tools/Doryn.Cli/MatrixCommands.cs|if (s["schedule"] is { } schedule)|if (s["schedules"] is { } schedule)'
+  '6|src/Doryn.Core/Training/HorizonFork.cs|(WeightFileFormat.OffProvenance, WeightFileFormat.ProvenanceBytes)|(WeightFileFormat.OffProvenance, WeightFileFormat.ProvenanceBytes + 1)'
+  '6|src/Doryn.Core/Training/HorizonFork.cs|.Where(s => s <= Horizon.ForkStep)|.Where(s => s < Horizon.ForkStep)'
+  '6|tools/Doryn.Cli/HorizonCommands.cs|equal &= c.Equal;|equal = c.Equal;'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's

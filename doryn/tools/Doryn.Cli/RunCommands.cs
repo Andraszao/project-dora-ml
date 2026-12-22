@@ -25,15 +25,24 @@ public static class RunCommands
     /// It is part of the model's config, so a run directory resumes only with the same value. <c>--request-view 1</c>
     /// gives the model format 1.1's request view 1, the argument registers (PATHWAY_NEXT §2.6): it trains on each request
     /// as that view reads it, with P's gold in register form (PATHWAY §12, 2026-12-12), and decodes the same way.
+    /// <c>--schedule horizon</c> is Tier 4's schedule (PATHWAY §12, 2026-12-21, <see cref="Horizon"/>): N is 3,900, so
+    /// <c>--steps</c> may only repeat it, and it exports every 260 steps, so <c>--exports</c> is refused.
     /// </summary>
     public static int Train(Args args, TextWriter o)
     {
         args.Expect(0, 0, "dir", "arm", "seed", "steps", "out", "config", "threads", "minutes", "eval-every", "eval-sample", "exports",
-                    "save-every", "for", "relative-convergence", "request-view", "pass");
+                    "save-every", "for", "relative-convergence", "request-view", "pass", "schedule");
         string dir = args.Option("dir", "data");
         string outDir = args.Option("out") ?? throw new UsageException("train needs --out DIR");
         var arm = ParseArm(args.Option("arm") ?? throw new UsageException("train needs --arm A0|A1|A2|A2-O|A2-1"));
-        if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
+        var schedule = ParseSchedule(args.Option("schedule", TrainingPlan.Name(TrainingSchedule.Fractional)));
+        if (schedule == TrainingSchedule.Horizon)
+        {
+            if (args.Has("steps") && args.Int("steps", 0, 1, 10_000_000) != Horizon.Steps)
+                throw new UsageException($"--schedule horizon has {Horizon.Steps} steps; drop --steps or give {Horizon.Steps}");
+            if (args.Has("exports")) throw new UsageException($"--schedule horizon exports every {Horizon.ExportEvery} steps; drop --exports");
+        }
+        else if (!args.Has("steps")) throw new UsageException("train needs --steps N (PATHWAY.md section 12 records N)");
         int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
         float? tau = null;
         if (args.Has("relative-convergence"))
@@ -48,7 +57,8 @@ public static class RunCommands
         {
             Arm = arm,
             Seed = args.ULong("seed", 2026),
-            Steps = args.Int("steps", 0, 1, 10_000_000),
+            Steps = schedule == TrainingSchedule.Horizon ? Horizon.Steps : args.Int("steps", 0, 1, 10_000_000),
+            Schedule = schedule,
             Threads = threads,
             Manifest = DataManifest.ShortHash(manifest),
         };
@@ -267,6 +277,14 @@ public static class RunCommands
         try { return JsonValues.Parse(text) is not null || text.Trim() == "null"; }
         catch (System.Text.Json.JsonException) { return false; }
     }
+
+    /// <summary>A schedule by its name: fractional (T2b's and Pass 2's) or horizon (Tier 4's).</summary>
+    internal static TrainingSchedule ParseSchedule(string name) => name switch
+    {
+        "fractional" => TrainingSchedule.Fractional,
+        "horizon" => TrainingSchedule.Horizon,
+        _ => throw new UsageException($"--schedule takes fractional or horizon, not '{name}'"),
+    };
 
     internal static Arm ParseArm(string name) => name switch
     {

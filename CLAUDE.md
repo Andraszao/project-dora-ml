@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 453 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 469 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as fourteen shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -404,4 +404,6 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   on 2026-12-20 under the schema mask, which D-schema chose. No arm met §9's bars: the arm means were 0.624–0.649
   against 0.80, about level with the untrained register B0's 0.618, and every model failed the unsafe-act and step-F1
   bars. So nothing ships and B-11 stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/pass2/`). The
-  others are open.
+  others are open. Pass 3's Tier 4 probe (PATHWAY §12, 2026-12-21) trains on a named horizon schedule,
+  `train --schedule horizon` (3,900 steps, states kept at 1,820, 2,600 and 3,120), whose exports to step 1,820
+  `doryn horizon-check` compares with Pass 2's run of the same arm and seed (SPEC §6.1e).

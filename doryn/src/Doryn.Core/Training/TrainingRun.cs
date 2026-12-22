@@ -13,12 +13,18 @@ namespace Doryn.Training;
 /// (gate 6). The run exports the raw and averaged weights as Q8_0 <c>.dwt</c> files at <see cref="CheckpointSchedule"/>'s
 /// steps, measures the F32 validation loss on a fixed sample there, and saves its state (<see cref="TrainingCheckpoint"/>,
 /// then the step log and the curve) every few steps and at every export. Everything goes through <see cref="AtomicFile"/>.
+/// A schedule other than the fractional one (<see cref="TrainingSchedule"/>) exports at its own steps and keeps the
+/// trainer's state after each of its <see cref="TrainingPlan.KeptSteps"/> in a file of its own, <see cref="KeptFile"/>,
+/// written before the run's checkpoint and never overwritten.
 /// </summary>
 public sealed class TrainingRun
 {
     public const string CheckpointFile = "checkpoint.bin";
     public const string HistoryFile = "history.json";
     public const string SummaryFile = "summary.json";
+
+    /// <summary>The file that keeps the trainer's state after <paramref name="step"/> steps: <c>checkpoint-01820.bin</c>.</summary>
+    public static string KeptFile(long step) => $"checkpoint-{step:D5}.bin";
 
     private readonly JsonArray _steps;
     private readonly JsonArray _curve;
@@ -60,6 +66,9 @@ public sealed class TrainingRun
         if (trainer.Options != options)
             throw new InvalidDataException($"{checkpoint} is {Describe(trainer.Options)}; asked for {Describe(options)}");
         if (trainer.Model.Config != config) throw new InvalidDataException($"{checkpoint} has another model config");
+        foreach (long kept in TrainingPlan.KeptSteps(options.Schedule).Where(k => k <= trainer.Step))
+            if (!File.Exists(Path.Combine(directory, KeptFile(kept))))
+                throw new InvalidDataException($"{checkpoint} is at step {trainer.Step}, and the state kept at step {kept} ({KeptFile(kept)}) is missing");
         JsonArray steps = [], curve = [], resumes = [];
         string historyPath = Path.Combine(directory, HistoryFile);
         if (File.Exists(historyPath))
@@ -76,14 +85,15 @@ public sealed class TrainingRun
     }
 
     private static string Describe(TrainerOptions o) =>
-        $"{TrainingPlan.Name(o.Arm)} seed {o.Seed}, {o.Steps} steps of {o.BatchSize}, λ {o.HaltLambda}, d {o.AverageDecay}, manifest {o.Manifest}";
+        $"{TrainingPlan.Name(o.Arm)} seed {o.Seed}, {o.Steps} steps of {o.BatchSize} ({TrainingPlan.Name(o.Schedule)} schedule), λ {o.HaltLambda}, d {o.AverageDecay}, manifest {o.Manifest}";
 
     /// <summary>
     /// Trains until the run is finished, <paramref name="maxSteps"/> steps are taken in this call, or
     /// <paramref name="maxSeconds"/> of training pass (0: no limit), then saves.
     /// </summary>
     /// <param name="sample">The validation examples whose F32 loss is the curve.</param>
-    /// <param name="exports">Exports over the whole run: ⌊N·i/exports⌋ (at most N).</param>
+    /// <param name="exports">The fractional schedule's exports over the whole run: ⌊N·i/exports⌋ (at most N). Another
+    /// schedule exports at its own steps (<see cref="CheckpointSchedule.Steps(TrainingSchedule, long, int)"/>).</param>
     /// <param name="saveEvery">Steps between saves; every export saves too.</param>
     /// <param name="evalEvery">Steps between extra curve points (0: only at step 0 and at the exports).</param>
     public void Run(IReadOnlyList<Example> sample, int exports = CheckpointSchedule.Exports, int saveEvery = 10, int evalEvery = 0,
@@ -91,7 +101,7 @@ public sealed class TrainingRun
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(saveEvery, 1);
         long n = Trainer.Options.Steps;
-        var at = CheckpointSchedule.Steps(n, (int)Math.Min(exports, n));
+        var at = CheckpointSchedule.Steps(Trainer.Options.Schedule, n, exports);
         if (Trainer.Step == 0 && !_curve.Any(p => p!["step"]!.GetValue<long>() == 0))
         {
             Curve(sample, log);
@@ -142,7 +152,7 @@ public sealed class TrainingRun
     private void Curve(IReadOnlyList<Example> sample, TextWriter? log)
     {
         var arm = Trainer.Options.Arm;
-        int stage = CheckpointSchedule.Stage(arm, Trainer.Step, Trainer.Options.Steps);
+        int stage = CheckpointSchedule.Stage(Trainer.Options.Schedule, arm, Trainer.Step, Trainer.Options.Steps);
         var batch = new GradientBatch(Trainer.Model, Trainer.Options.Threads, Trainer.Options.HaltLambda);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         if (sample.FirstOrDefault(e => e.View != Trainer.Model.Config.RequestView) is { } other)
@@ -164,9 +174,21 @@ public sealed class TrainingRun
         log?.WriteLine($"step {Trainer.Step}: validation loss {loss.TokenLoss:F4}, token accuracy {point["validation_token_accuracy"]}");
     }
 
-    /// <summary>The step log and the curve first, then the checkpoint: a log never lags its checkpoint.</summary>
+    /// <summary>
+    /// A kept state first (at a kept step), then the step log and the curve, then the checkpoint: a log never lags its
+    /// checkpoint, and no checkpoint passes a kept step whose state isn't kept. A kept file that exists already is never
+    /// overwritten; a run that takes the step again must have written the same bytes.
+    /// </summary>
     private void Save()
     {
+        if (TrainingPlan.KeptSteps(Trainer.Options.Schedule).Contains(Trainer.Step))
+        {
+            string kept = Path.Combine(Directory, KeptFile(Trainer.Step));
+            var bytes = TrainingCheckpoint.Serialize(Trainer);
+            if (!File.Exists(kept)) AtomicFile.Write(kept, bytes);
+            else if (!File.ReadAllBytes(kept).AsSpan().SequenceEqual(bytes))
+                throw new InvalidDataException($"{kept} holds another state of step {Trainer.Step}; a kept state is never overwritten");
+        }
         WriteJson(Path.Combine(Directory, HistoryFile), new JsonObject
         {
             ["steps"] = _steps.DeepClone(), ["curve"] = _curve.DeepClone(), ["resumes"] = _resumes.DeepClone(),
@@ -184,7 +206,7 @@ public sealed class TrainingRun
         double median = times.Count == 0 ? 0 : times.Count % 2 == 1 ? times[times.Count / 2] : (times[times.Count / 2 - 1] + times[times.Count / 2]) / 2;
         double trained = times.Sum();
         long tokens = _steps.Sum(s => (long)s!["tokens"]!.GetValue<int>());
-        return new JsonObject
+        var summary = new JsonObject
         {
             ["arm"] = TrainingPlan.Name(o.Arm),
             ["seed"] = o.Seed,
@@ -208,6 +230,13 @@ public sealed class TrainingRun
             ["resumed_at"] = new JsonArray([.. Resumes.Select(s => (JsonNode)s)]),
             ["curve"] = _curve.DeepClone(),
         };
+        // Only another schedule names itself, so a fractional run's summary keeps its bytes.
+        if (o.Schedule != TrainingSchedule.Fractional)
+        {
+            summary["schedule"] = TrainingPlan.Name(o.Schedule);
+            summary["kept_steps"] = new JsonArray([.. TrainingPlan.KeptSteps(o.Schedule).Select(s => (JsonNode)s)]);
+        }
+        return summary;
     }
 
     private static double Round(double value, int digits = 2) => Math.Round(value, digits, MidpointRounding.AwayFromZero);

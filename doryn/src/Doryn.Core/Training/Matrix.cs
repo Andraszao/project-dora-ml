@@ -24,6 +24,21 @@ public static class CheckpointSchedule
     /// <summary>The stage an export after <paramref name="step"/> steps is decoded at: the stage of its last step, step − 1.</summary>
     public static int Stage(Arm arm, long step, long n) => TrainingPlan.Stage(arm, Math.Max(0, step - 1), n);
 
+    /// <summary><see cref="Stage(Arm, long, long)"/> under <paramref name="schedule"/>'s stages.</summary>
+    public static int Stage(TrainingSchedule schedule, Arm arm, long step, long n) =>
+        TrainingPlan.Stage(schedule, arm, step > 0 ? step - 1 : 0, n);
+
+    /// <summary>
+    /// The steps a run of <paramref name="schedule"/> exports after: the fractional schedule's <see cref="Steps(long, int)"/>
+    /// with <paramref name="count"/> exports (at most N), or the horizon schedule's every 260 steps, whatever the count.
+    /// </summary>
+    public static long[] Steps(TrainingSchedule schedule, long n, int count) => schedule switch
+    {
+        TrainingSchedule.Fractional => Steps(n, (int)Math.Min(count, n)),
+        TrainingSchedule.Horizon => Horizon.Exports(n),
+        _ => throw new ArgumentOutOfRangeException(nameof(schedule)),
+    };
+
     /// <summary>
     /// Whether §7's halting guard applies: the export decodes through a loop that can stop before its cap, which is A2's
     /// and A2-O's last stage only (<see cref="TrainingPlan.DecodeIterations"/>). A2-1's one iteration can't stop early.
