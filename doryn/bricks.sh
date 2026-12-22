@@ -794,6 +794,11 @@ MUTATIONS=(
   '6|src/Doryn.Core/Training/HorizonFork.cs|(WeightFileFormat.OffProvenance, WeightFileFormat.ProvenanceBytes)|(WeightFileFormat.OffProvenance, WeightFileFormat.ProvenanceBytes + 1)'
   '6|src/Doryn.Core/Training/HorizonFork.cs|.Where(s => s <= Horizon.ForkStep)|.Where(s => s < Horizon.ForkStep)'
   '6|tools/Doryn.Cli/HorizonCommands.cs|equal &= c.Equal;|equal = c.Equal;'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|!summary["finished"]!.GetValue<bool>()|!summary["finished"]!.GetValue<bool>() && false'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (summary["data_manifest"]!.GetValue<string>() != shortManifest)|if (summary["data_manifest"]!.GetValue<string>() == "")'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (weights.Weights.Provenance != provenance)|if (weights.Weights.Provenance == "")'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|const int stage = 3;|const int stage = 2;'
+  '6|tools/Doryn.Cli/ProbeCommands.cs|if (Inside(output, runs))|if (Inside(output, run))'
 )
 
 # B-19: the planted bugs a self-test shard plants, as indices into MUTATIONS counted from 1. A shard is N (gate N's

@@ -142,6 +142,9 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   reads validation only, and it refuses to start before its runs' `exam/report.json` exists (gate 0's `probe_check`).
   It takes its mode from the sealed selection: `"matrix": "pass2"` runs Q-I on the chosen A2 and A2-O files at their
   stages, and a selection with no matrix (T2b's) runs B-14's T2b mode, whose output must stay byte for byte.
+  `--horizon RUN` (Tier 4) needs a Pass 2 selection beside it and probes only that finished horizon A2-O run's own
+  step-3,900 export at stage 3; it writes into `RUN/probe/` and refuses `--out` inside Pass 2's runs. Horizon runs
+  are never scored, selected or examined (`RunInfo` refuses a summary with a schedule).
   An arm that `TrainingPlan.Ships` refuses (A2-1, Q-B's comparator) is selected and examined like any other, but
   `Adoption` gives it no bars and never ranks, adopts or exports it: keep every new arm's shipping status explicit,
   and keep the matrix a named `MatrixPlan` that the sealed selection records.
@@ -222,7 +225,7 @@ These come from the audit of the owner's 12 repositories. Each rule names where 
 ```
 cd doryn
 ./bricks.sh 6               # gates 0-6 (about 7 minutes; gates 2 and 6 rerun without intrinsics)
-./bricks.sh                 # gates 0-7: adds the self-test, 469 planted bugs (about 3 hours on 4 cores)
+./bricks.sh                 # gates 0-7: adds the self-test, 474 planted bugs (about 3 hours on 4 cores)
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)

@@ -115,7 +115,7 @@ jobs:
     # which took 57.4 to 71.1 minutes on d455b47 (2026-12-14), about 23 to 28 of them the control. Later bricks added
     # shards as gate 6 grew: its nine shards of 25 or 26 bugs took 47.5 to 73.4 minutes on ca666e7 (2026-12-15), so
     # it ran as ten, 22 or 23 each. Tier 3's ten shards of 28 hit the old 90-minute limit on afde0d1 (2026-12-21), so
-    # gate 6 runs as twelve, 24 or 25 each, under a 120-minute limit (README.md "What is tested" has the history).
+    # gate 6 runs as twelve, 25 or 26 each, under a 120-minute limit (README.md "What is tested" has the history).
     needs: changes
     if: needs.changes.outputs.code == 'true'
     name: "Gate 7 shard ${{ matrix.shard }}"

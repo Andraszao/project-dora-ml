@@ -57,6 +57,7 @@ public static class Cli
           exam --runs DIR [--threads T]  the test split, read once: the selection's chosen models and B0, sections 8 and 9;
                                          exports the winner, or the best arm that may ship (never A2-1)
           probe-a2 --runs DIR [--threads T] [--limit n] [--out DIR]   after the exam: A2's thought on validation (section 12, report only)
+                [--horizon RUN]          with Pass 2's examined runs: Tier 4's horizon A2-O run, its step-3,900 export at stage 3
           horizon-check --run DIR --pass2 DIR
                                          Tier 4: a horizon run's exports up to step 1,820 against Pass 2's run; exits 1 if any differs
 

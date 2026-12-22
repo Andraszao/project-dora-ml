@@ -13,6 +13,8 @@ namespace Doryn.Cli;
 /// A selection sealed for Pass 2's matrix (<c>"matrix": "pass2"</c>) runs Q-I instead (PATHWAY §12, 2026-12-13): the
 /// same analyses, the direction statistics and the one-iteration comparison, on each chosen A2 and A2-O checkpoint at
 /// its own stage. T2b's runs, whose selection names no matrix, are probed as before.
+/// <c>--horizon RUN</c> with Pass 2's examined runs probes Tier 4's horizon run instead (PATHWAY §12, 2026-12-21):
+/// Q-I on A2-O's raw step-3,900 export at stage 3, the pilot's second reading.
 /// </summary>
 public static class ProbeCommands
 {
@@ -21,7 +23,7 @@ public static class ProbeCommands
 
     public static int ProbeA2(Args args, TextWriter o)
     {
-        args.Expect(0, 0, "runs", "dir", "threads", "limit", "out");
+        args.Expect(0, 0, "runs", "dir", "threads", "limit", "out", "horizon");
         string runs = args.Option("runs") ?? throw new UsageException("probe-a2 needs --runs DIR");
         string exam = Path.Combine(runs, MatrixCommands.ExamDirectory, MatrixCommands.ExamReport);
         if (!File.Exists(exam))
@@ -29,6 +31,9 @@ public static class ProbeCommands
         string selectionPath = Path.Combine(runs, MatrixCommands.SelectionFile);
         var selection = File.Exists(selectionPath) ? MatrixCommands.ReadJson(selectionPath) : null;
         string? matrix = selection?["matrix"]?.GetValue<string>();
+        if (args.Option("horizon") is { } horizon)
+            return matrix == MatrixPlan.Pass2.Name ? ProbeHorizon(args, o, runs, horizon, selectionPath, selection!)
+                : throw new DataException($"{selectionPath}: --horizon reads beside Pass 2's examined runs, and this selection isn't sealed for pass2");
         if (matrix == MatrixPlan.Pass2.Name) return ProbePass2(args, o, runs, selectionPath, selection!);
         if (matrix is not null && matrix != MatrixPlan.T2b.Name)
             throw new DataException($"{selectionPath}: sealed for matrix '{matrix}'; probe-a2 reads T2b's runs or Pass 2's chosen checkpoints");
@@ -236,6 +241,114 @@ public static class ProbeCommands
         RunCommands.WriteJson(Path.Combine(output, ReportFile), all);
         o.WriteLine($"wrote {Path.Combine(output, ReportFile)}");
         return 0;
+    }
+
+    /// <summary>
+    /// Tier 4's horizon probe (PATHWAY §12, 2026-12-21): Q-I on a finished horizon A2-O run's raw step-3,900 export at
+    /// stage 3, K = 6, on Pass 2's validation split. It starts only beside Pass 2's runs once their exam has reported, and
+    /// only on the data their selection was sealed on. The export's provenance must be the run's own. Reported beside the
+    /// pilot's accuracy readout; nothing here reaches a selection or an exam. Writes <c>RUN/probe/</c> by default, and
+    /// refuses an output inside Pass 2's runs, so their probe and exam files are never touched.
+    /// </summary>
+    private static int ProbeHorizon(Args args, TextWriter o, string runs, string run, string selectionPath, JsonObject selection)
+    {
+        int threads = args.Int("threads", Environment.ProcessorCount, 1, 256);
+        string output = args.Option("out", Path.Combine(run, ProbeDirectory));
+        if (Inside(output, runs))
+            throw new DataException($"{output}: inside Pass 2's runs {runs}; --horizon writes beside its own run, never into Pass 2's");
+        string dir = args.Option("dir", "data");
+        string summaryPath = Path.Combine(run, TrainingRun.SummaryFile);
+        if (!File.Exists(summaryPath)) throw new DataException($"{run}: no {TrainingRun.SummaryFile}; train it first");
+        var summary = MatrixCommands.ReadJson(summaryPath);
+        string shortManifest = selection["data_manifest"]!.GetValue<string>();
+        if (summary["schedule"]?.GetValue<string>() != TrainingPlan.Name(TrainingSchedule.Horizon)
+            || summary["arm"]!.GetValue<string>() != TrainingPlan.Name(Arm.A2O) || !summary["finished"]!.GetValue<bool>()
+            || summary["planned_steps"]!.GetValue<long>() != Horizon.Steps)
+            throw new DataException($"{run}: not a finished A2-O run of the horizon schedule");
+        if (summary["data_manifest"]!.GetValue<string>() != shortManifest) throw new DataException($"{run}: trained on other data than {selectionPath}");
+        ulong seed = summary["seed"]!.GetValue<ulong>();
+        var options = new TrainerOptions
+        {
+            Arm = Arm.A2O, Seed = seed, Steps = Horizon.Steps, Manifest = shortManifest, Schedule = TrainingSchedule.Horizon,
+        };
+        string file = MatrixCommands.WeightsPath(run, Horizon.Steps, averaged: false);
+        const int stage = 3;
+
+        var (sources, data, manifest) = TrainingCommands.PinnedData(dir, MatrixPlan.Pass2.DataPass);
+        if (DataManifest.ShortHash(manifest) != shortManifest) throw new DataException($"{dir}: not the data {selectionPath} was sealed on");
+        var validation = data.Validation;
+        var examples = args.Has("limit")
+            ? RunCommands.ValidationSample(validation, args.Int("limit", validation.Count, 1, validation.Count))
+            : validation;
+        var scorer = new PlanScorer(sources);
+        Directory.CreateDirectory(output);
+
+        ModelProbe probe;
+        using (var weights = WeightFile.OpenMapped(file))
+        {
+            string provenance = Trainer.ProvenanceOf(options, Horizon.Steps, averaged: false);
+            if (weights.Weights.Provenance != provenance)
+                throw new DataException($"{file}: provenance '{weights.Weights.Provenance}', not the run's '{provenance}'");
+            probe = ThoughtProbe.ProbeModel(weights.Weights, Arm.A2O, stage, scorer, examples, threads);
+        }
+        string name = MatrixCommands.RunName(Arm.A2O, seed);
+        var report = new JsonObject
+        {
+            ["arm"] = TrainingPlan.Name(Arm.A2O),
+            ["seed"] = seed,
+            ["schedule"] = TrainingPlan.Name(TrainingSchedule.Horizon),
+            ["step"] = Horizon.Steps,
+            ["weights"] = "raw",
+            ["halting"] = "on",
+            ["file"] = Path.GetFileName(file),
+            ["sha256"] = RunCommands.Sha256(file),
+            ["examples"] = examples.Count,
+        };
+        foreach (var (key, value) in probe.Report.ToList()) report[key] = value?.DeepClone();
+        RunCommands.WriteJson(Path.Combine(output, name + ".json"), report);
+        o.WriteLine($"{name} (horizon): stage {stage}, correct at 1 iteration {probe.CorrectAtOne}, at {probe.Depth} {probe.CorrectAtDepth} of {examples.Count}");
+
+        var all = new JsonObject
+        {
+            ["pre_registration"] = "PATHWAY.md §12, 2026-12-21: Tier 4's horizon probe; Q-I on A2-O's raw step-3,900 export, reported beside the accuracy readout",
+            ["schedule"] = TrainingPlan.Name(TrainingSchedule.Horizon),
+            ["split"] = "validation",
+            ["data_manifest"] = shortManifest,
+            ["examples"] = examples.Count,
+            ["limit"] = examples.Count == validation.Count ? null : examples.Count,
+            ["smoke_test"] = examples.Count != validation.Count,
+            ["decides"] = "with the accuracy readout, only whether the probe trains seeds 2027 and 2028 (PATHWAY §12)",
+            ["arms"] = new JsonObject
+            {
+                [TrainingPlan.Name(Arm.A2O)] = new JsonObject
+                {
+                    ["stages"] = new JsonArray(stage),
+                    ["readings"] = ThoughtProbe.ArmReadings([probe], examples.Count),
+                    ["direction_over_seeds"] = ThoughtDirection.OverSeeds([probe]),
+                    ["one_iteration"] = new JsonArray(new JsonObject
+                    {
+                        ["seed"] = seed, ["stage"] = stage, ["shipped_iterations"] = report["ablation"]!["shipped"]!["iterations"]!.DeepClone(),
+                        ["one_iteration"] = report["one_iteration"]!.DeepClone(),
+                    }),
+                },
+            },
+            ["models"] = new JsonObject { [name] = report.DeepClone() },
+            ["tooling_choices"] = new JsonArray(
+                "the model is the horizon run's raw export at step 3,900 with its halting head as trained, probed at stage 3: K = 6",
+                "the readings are Q-I's over one seed; the pilot reads iteration_ablation against Pass 2's 'not used'",
+                "everything else is Q-I's tooling, as in Pass 2's probe"),
+        };
+        RunCommands.WriteJson(Path.Combine(output, ReportFile), all);
+        o.WriteLine($"wrote {Path.Combine(output, ReportFile)}");
+        return 0;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="root"/> or below it, by full path.</summary>
+    private static bool Inside(string path, string root)
+    {
+        string p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string r = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return p == r || p.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     /// <summary>The last export of each of A2's stages (0 to 3): with N = 1,339, steps 535, 803, 1,071 and 1,339.</summary>

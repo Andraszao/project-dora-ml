@@ -418,4 +418,90 @@ public class ThoughtReadoutTests(DatasetFixture f) : IClassFixture<DatasetFixtur
             Directory.Delete(runs, recursive: true);
         }
     }
+
+    /// <summary>
+    /// Tier 4 (PATHWAY §12, 2026-12-21): beside Pass 2's examined runs, <c>--horizon RUN</c> probes a finished horizon
+    /// A2-O run's own raw step-3,900 export at stage 3, on the data the selection was sealed on, and nothing else.
+    /// </summary>
+    [Fact]
+    public void ProbeA2ReadsAFinishedHorizonA2ORunBesidePass2sExaminedRuns()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "doryn-probe-horizon-" + Guid.NewGuid().ToString("N"));
+        string runs = Path.Combine(root, "pass2"), run = Path.Combine(root, "A2-O-s2026");
+        Directory.CreateDirectory(Path.Combine(runs, MatrixCommands.ExamDirectory));
+        Directory.CreateDirectory(run);
+        try
+        {
+            (int Code, string Out, string Err) Run(params string[] args)
+            {
+                var o = new StringWriter();
+                var e = new StringWriter();
+                int code = CliApp.Run(args, o, e);
+                return (code, o.ToString(), e.ToString());
+            }
+            void Write(string path, string text) => File.WriteAllBytes(path, Encoding.UTF8.GetBytes(text));
+            string manifest = DataManifest.ShortHash(File.ReadAllText(Path.Combine(DatasetFixture.Directory, Pass2Manifest.Directory, DataManifest.FileName), Encoding.UTF8));
+            string[] probe = ["probe-a2", "--runs", runs, "--horizon", run, "--dir", DatasetFixture.Directory, "--limit", "2", "--threads", "2"];
+            string selection = Path.Combine(runs, MatrixCommands.SelectionFile);
+            void Summary(string arm = "A2-O", bool finished = true, string? data = null) => Write(Path.Combine(run, TrainingRun.SummaryFile),
+                $$"""{"arm": "{{arm}}", "seed": 2026, "planned_steps": 3900, "finished": {{(finished ? "true" : "false")}}, "data_manifest": "{{data ?? manifest}}", "schedule": "horizon"}""");
+            var options = new TrainerOptions { Arm = Arm.A2O, Seed = 2026, Steps = 3900, Manifest = manifest, Schedule = TrainingSchedule.Horizon };
+            void Export(string provenance) => WeightFileWriter.Write(
+                TrainableModel.Synthetic(Tiny, 5).ToWeights(WeightDType.Q8_0, provenance, trained: true), Path.Combine(run, "step-03900-raw.dwt"));
+            Summary();
+            Export(Trainer.ProvenanceOf(options, 3900, averaged: false));
+
+            // Only after Pass 2's exam, and only beside a selection sealed for Pass 2.
+            Write(selection, new JsonObject { ["matrix"] = "pass2", ["data_manifest"] = manifest, ["chosen"] = new JsonArray() }.ToJsonString());
+            var (code, _, err) = Run(probe);
+            Assert.Equal(1, code);
+            Assert.Contains("only after the exam has reported", err);
+            Write(Path.Combine(runs, MatrixCommands.ExamDirectory, MatrixCommands.ExamReport), "{}");
+            Write(selection, new JsonObject { ["data_manifest"] = manifest, ["chosen"] = new JsonArray() }.ToJsonString());
+            Assert.Contains("isn't sealed for pass2", Run(probe).Err);
+            Write(selection, new JsonObject { ["matrix"] = "pass2", ["data_manifest"] = manifest, ["chosen"] = new JsonArray() }.ToJsonString());
+
+            Summary(finished: false);
+            Assert.Contains("not a finished A2-O run of the horizon schedule", Run(probe).Err);
+            Summary(arm: "A0");
+            Assert.Contains("not a finished A2-O run of the horizon schedule", Run(probe).Err);
+            Summary(data: "0000000000000000");
+            Assert.Contains("trained on other data", Run(probe).Err);
+            Summary();
+            Export(Trainer.ProvenanceOf(options with { Steps = 2600, Schedule = TrainingSchedule.Fractional }, 3900, averaged: false));
+            (code, _, err) = Run(probe);
+            Assert.Equal(1, code);
+            Assert.Contains("not the run's", err);
+
+            Export(Trainer.ProvenanceOf(options, 3900, averaged: false));
+            // Its output never goes inside Pass 2's runs: neither their probe directory nor the runs directory itself.
+            foreach (string inside in new[] { Path.Combine(runs, "probe"), runs + Path.DirectorySeparatorChar })
+            {
+                (code, _, err) = Run([.. probe, "--out", inside]);
+                Assert.Equal(1, code);
+                Assert.Contains("inside Pass 2's runs", err);
+            }
+            Assert.False(Directory.Exists(Path.Combine(runs, "probe")));
+            (code, var output, err) = Run(probe);
+            Assert.True(code == 0, err);
+            Assert.Contains("A2-O-s2026 (horizon): stage 3", output);
+            var report = JsonNode.Parse(File.ReadAllText(Path.Combine(run, "probe", "report.json")))!;
+            Assert.Equal(("horizon", "validation", 2), (report["schedule"]!.GetValue<string>(), report["split"]!.GetValue<string>(), report["examples"]!.GetValue<int>()));
+            var a2o = report["arms"]!["A2-O"]!;
+            Assert.Equal([3], a2o["stages"]!.AsArray().Select(s => s!.GetValue<int>()));
+            Assert.Contains(a2o["readings"]!["iteration_ablation"]!.GetValue<string>(),
+                            new[] { ThoughtProbe.DepthUsed, ThoughtProbe.DepthNotUsed, ThoughtProbe.Unresolved });
+            Assert.StartsWith("adaptive", a2o["one_iteration"]![0]!["shipped_iterations"]!.GetValue<string>());
+            var model = JsonNode.Parse(File.ReadAllText(Path.Combine(run, "probe", "A2-O-s2026.json")))!;
+            Assert.Equal((3900L, 3, 6), (model["step"]!.GetValue<long>(), model["stage"]!.GetValue<int>(), model["iterations"]!.GetValue<int>()));
+            Assert.Equal(report["models"]!["A2-O-s2026"]!.ToJsonString(), model.ToJsonString());
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(run, "step-03900-raw.dwt")))).ToLowerInvariant(),
+                         model["sha256"]!.GetValue<string>());
+            Assert.False(Directory.Exists(Path.Combine(runs, "probe")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }
