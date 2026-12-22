@@ -1214,3 +1214,23 @@ Entries are dated, say what changed and why, and say whether any score had been 
     counts train and validation; test's count appears only in the exam's report, as counts only, never request
     text or row ids. G3 doesn't change.
   - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-22, Pass 3's Tier 4: the pilot's condition is met on A0, and the owner holds seeds 2027 and 2028.**
+  Written while the pilot's A2-O run trains (past step 2,090 of 3,900) and before `probe-a2 --horizon` has run. The
+  test split was not read. The owner asked for this entry on 2026-12-22 and has not yet read its wording.
+  - **What was read.** A0's pilot run (seed 2026) finished its 3,900 steps at 19:19 UTC. With the owner's go, its
+    reading was decoded then, on one thread beside A2-O's training, and not after both arms as the pilot's driver
+    has it: A0's raw export at step 3,900 and Pass 2's chosen file for the same arm and seed (raw, step 2,600), on
+    validation, scored by Tier 1's rule. Under the schema mask the pilot's run reads 0.746 (1,642 of 2,200) and
+    Pass 2's 0.621 (1,367); under the JSON mask 0.746 (1,642) and 0.620 (1,365). The differences, 0.125 and 0.126,
+    are over the pilot rule's 0.02, so its condition for seeds 2027 and 2028 is met by A0 alone, whatever A2-O and
+    `probe-a2` read.
+  - **The hold.** The owner holds the extension: seeds 2027 and 2028 of both arms (about 39 hours) are not
+    launched. The pilot goes on as entered: A2-O's run to step 3,900, both arms' readings and `probe-a2 --horizon`.
+  - **What follows.** "Reading (three seeds only)" and "What it decides" need three seeds. While the hold stands
+    neither is read, and Tier 4 doesn't set Pass 3's step budget: not 3,900, because no three-seed mean exists, and
+    not 2,600 by the "otherwise" clause, because the condition was met. Lifting the hold, dropping the extension or
+    setting the budget another way needs a later dated entry, before Pass 3's data brick enters the matrix.
+  - **One seed.** The pilot's runs are one seed, read on validation only. The probe still never reads test, never
+    selects and never ships. Pass 2's twelve chosen models read 0.587 to 0.806 on validation under the JSON mask
+    and Tier 1's rule, so 0.746 lies inside their spread.
+  - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
