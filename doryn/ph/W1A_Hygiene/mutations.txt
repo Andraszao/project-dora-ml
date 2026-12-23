@@ -1,0 +1,27 @@
+# W1A_Hygiene's planted bugs: file|text|replacement (ph/README.md). Each must turn this brick's tests red.
+# The cap off by one: a request of exactly 200 bytes is asked about.
+src/HostCapGuard.cs|if (request.Length > MaxRequestBytes) return false;|if (request.Length >= MaxRequestBytes) return false;
+# A surrogate pair counted as a pair and then its low half again.
+src/HostCapGuard.cs|{ bytes += 4; i++; }|{ bytes += 4; }
+# The positive control skips its reset, so it leaks like the negative one.
+src/StaleStateControls.cs|finally { _shout = false; }|finally { }
+# The harness compares the call after the trap with itself, so nothing ever leaks.
+src/StaleStateHarness.cs|if (!Same(before[v], after, same))|if (!Same(after, after, same))
+# The line floor set to 0: a scan that read nothing passes.
+src/SourceScanHelper.cs|public const int MinRealLines = 20;|public const int MinRealLines = 0;
+# A dropped unknown-word flag: definition (i') never fires.
+src/Rule3.cs|unseenOutside.Add(w.Text);|unseenOutside.Clear();
+# Operation clauses inverted: (ii) reads frame words as content and drops the verbs.
+src/Rule3.cs|operationClauses.Contains(w.Clause)) content.Add(w.Text);|operationClauses.Contains(w.Clause) == false) content.Add(w.Text);
+# Rule 3 applied to replies while the policy says plans only.
+src/Rule3.cs|PlanActions.IsPlan(answer);|answer.Length > 0;
+# A register no longer breaks a clause: a word after a value joins the cue's clause.
+src/Rule3Lexicon.cs|i++) inRegister[i] = true;|i++) inRegister[i] = false;
+# Frame words learned from the matched clauses instead of the unmatched ones.
+src/Rule3Lexicon.cs|if (!analysis.Matched(w.Clause)) frame.Add(w.Text);|if (analysis.Matched(w.Clause)) frame.Add(w.Text);
+# A swap of neighbours no longer counts as one edit.
+src/WordVariants.cs|a[i - 2] == b[j - 1]|a[i - 2] == b[j - 2]
+# A cued role outside the gold plan no longer counts as spurious.
+src/Misroutes.cs|!gold.Contains(action, StringComparer.Ordinal)) return MisrouteLabel.SpuriousCue;|false) return MisrouteLabel.SpuriousCue;
+# A doubled quote inside a quoted field is dropped instead of read as one quote.
+src/ExternalRows.cs|{ field.Append('"'); i += 2; continue; }|{ i += 2; continue; }
