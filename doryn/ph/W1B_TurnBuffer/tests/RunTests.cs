@@ -254,7 +254,7 @@ public class Run1Tests
         sb.AppendLine("## 3. Time (PROXY_WALL_CPU)");
         sb.AppendLine();
         sb.AppendLine("Wall-clock milliseconds for the whole stream, measured with `Stopwatch` in the xunit process on a shared 4-core");
-        sb.AppendLine("container while other builds ran: a proxy for CPU cost, three repetitions interleaved Serial, Speculative, after");
+        sb.AppendLine("container where other agents' builds may have been running: a proxy for CPU cost, three repetitions interleaved Serial, Speculative, after");
         sb.AppendLine("one unreported warm-up of each. Not asserted anywhere.");
         sb.AppendLine();
         var times = new double[2, 3];
@@ -287,6 +287,7 @@ public class Run1Tests
         sb.AppendLine("| Split | Category | Requests | Negation | Correction | Cancel | Escalation | None |");
         sb.AppendLine("|---|---|---|---|---|---|---|---|");
         long drops = 0;
+        var dropIds = new List<string>();
         foreach (var (name, examples) in new[] { ("training", data.Train), ("validation", data.Validation) })
         {
             foreach (var category in new[] { Category.P, Category.U, Category.O, Category.K })
@@ -296,7 +297,9 @@ public class Run1Tests
                 {
                     if (e.Category != category) continue;
                     n++;
-                    switch (WordListRecognizer.Default.Recognize(e.Request).Primary)
+                    var primary = WordListRecognizer.Default.Recognize(e.Request).Primary;
+                    if (primary is TurnIntents.Negation or TurnIntents.Correction or TurnIntents.Cancel) dropIds.Add($"`{e.Id}` ({name}, {primary})");
+                    switch (primary)
                     {
                         case TurnIntents.Negation: neg++; break;
                         case TurnIntents.Correction: cor++; break;
@@ -311,6 +314,11 @@ public class Run1Tests
         }
         sb.AppendLine();
         sb.AppendLine($"False drops on both splits together: **{N(drops)}** of {N(data.Train.Count + data.Validation.Count)} requests.");
+        sb.AppendLine(drops == 0
+            ? "The registered bar (0) is met: W2A may use the default lists unchanged on these phrasings."
+            : "The registered bar (0) is not met: W2A may not use `TurnLexicon.Default` unchanged.");
+        if (dropIds.Count > 0)
+            sb.AppendLine($"The false drops by example id: {string.Join(", ", dropIds.Take(20))}{(dropIds.Count > 20 ? ", ..." : "")}.");
         sb.AppendLine("These counts describe word lists over a generated, closed set of phrasings; they say nothing about phrasings");
         sb.AppendLine("outside Pass 2's lexicon and fragments.");
         sb.AppendLine();
@@ -336,8 +344,9 @@ public class Run1Tests
         Arena("Promotions accepted / refused", r => $"{N(r.Counters.PromotionsAccepted)} / {N(r.Counters.PromotionsRefused)}");
         Arena("Releases", r => N(r.Counters.Released));
         sb.AppendLine();
-        sb.AppendLine("Under pressure the trigger is awake whenever the load is at or above 80%, which with 96 keys over 64 slots is most");
-        sb.AppendLine("of the time; on 16 keys it wakes only for two superseded keys or the idle flag.");
+        sb.AppendLine("A wake digests: it evicts unprotected entries until the load is below 80%, so under pressure the trigger wakes");
+        sb.AppendLine("again once the load climbs back to 52 (or for two superseded keys, or the idle flag). On 16 keys the load never");
+        sb.AppendLine("reaches 52, so every wake there is for superseded keys or the idle flag.");
         sb.AppendLine();
         sb.AppendLine("## 6. What this does not show");
         sb.AppendLine();
