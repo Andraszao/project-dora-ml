@@ -199,14 +199,15 @@ jobs:
         run: ./bricks.sh --variants
 
   posthorizon:
-    # The post-horizon bricks (doryn/ph/README.md): their rules, build and tests, then their planted bugs. They are
-    # outside Doryn.sln, so no job above builds or tests them. The self-test took 4 minutes for one brick's 17 bugs
-    # in the cloud container (2026-12-23); raise the limit as bricks are added.
+    # The post-horizon bricks (doryn/ph/README.md): their rules, build and tests. They are outside Doryn.sln, so no
+    # job above builds or tests them. The job also lists the bricks for the planted-bug jobs below.
     needs: changes
     if: needs.changes.outputs.ph == 'true'
     name: "Post-horizon bricks"
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
+    outputs:
+      bricks: ${{ steps.list.outputs.bricks }}
     defaults:
       run:
         working-directory: doryn
@@ -220,5 +221,46 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Rules, build and every brick's tests
         run: ./ph/bricks.sh
+      - name: The bricks, for the planted-bug jobs
+        id: list
+        run: echo "bricks=$(./ph/bricks.sh --bricks-json)" >> "$GITHUB_OUTPUT"
+
+  posthorizon-bugs:
+    # One job a brick, from the harness's own list, so a new brick gets its job without an edit here. All 118 bugs in
+    # one job took 27 of its 45 minutes (2026-12-23, run 51269258444); the largest brick, W1C's 27, about 13 minutes in
+    # the cloud container.
+    needs: [changes, posthorizon]
+    if: needs.changes.outputs.ph == 'true'
+    name: "Post-horizon bugs ${{ matrix.brick }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        brick: ${{ fromJSON(needs.posthorizon.outputs.bricks) }}
+    defaults:
+      run:
+        working-directory: doryn
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
       - name: Planted bugs
-        run: ./ph/bricks.sh --self-test
+        run: ./ph/bricks.sh --self-test "${{ matrix.brick }}"
+
+  posthorizon-bugs-all:
+    # Green only if every brick's planted-bug job succeeded (as "Gate 7" is for the engine's shards).
+    needs: [changes, posthorizon, posthorizon-bugs]
+    if: always() && needs.changes.outputs.ph == 'true'
+    name: "Post-horizon planted bugs"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every brick's job succeeded
+        run: |
+          echo "bricks: ${{ needs.posthorizon.result }}, planted bugs: ${{ needs.posthorizon-bugs.result }}"
+          test "${{ needs.posthorizon.result }}" = success && test "${{ needs.posthorizon-bugs.result }}" = success

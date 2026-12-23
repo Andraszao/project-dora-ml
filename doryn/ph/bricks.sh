@@ -7,6 +7,7 @@
 #   ./ph/bricks.sh                       the rules, the build, then every brick's tests
 #   ./ph/bricks.sh BRICK                 the same, with only BRICK's tests
 #   ./ph/bricks.sh --list                the bricks and how many bugs each plants
+#   ./ph/bricks.sh --bricks-json         the bricks as a JSON array (CI's matrix: one planted-bug job a brick)
 #   ./ph/bricks.sh --rules               only the static rules and their self-checks (no .NET needed; git for one)
 #   ./ph/bricks.sh --self-test [BRICK]   plant each bug in a scratch copy: the mutant must compile, and its brick's
 #                                        tests must turn red (after the unmutated copy passes)
@@ -223,6 +224,11 @@ case "${1:-}" in
     discover || exit 1
     for b in "${BRICKS[@]}"; do printf "  %-22s %3s planted bugs\n" "$b" "$(python3 -I "$RULES" count . "$b" 2>/dev/null || echo '?')"; done
     exit 0 ;;
+  --bricks-json)
+    discover >&2 || exit 1
+    printf '['; sep=''
+    for b in "${BRICKS[@]}"; do printf '%s"%s"' "$sep" "$b"; sep=','; done
+    printf ']\n'; exit 0 ;;
   --self-test)
     discover || finish 1
     [[ -z "${2:-}" ]] || known "$2" || finish 1
@@ -232,7 +238,7 @@ case "${1:-}" in
     discover || finish 1
     known "$2" || finish 1
     owned "$2" "$3"; finish $? ;;
-  -*) echo "usage: $0 [BRICK | --list | --rules | --self-test [BRICK] | --owned BRICK BASE]"; exit 64 ;;
+  -*) echo "usage: $0 [BRICK | --list | --bricks-json | --rules | --self-test [BRICK] | --owned BRICK BASE]"; exit 64 ;;
   *)
     discover || finish 1
     [[ -z "${1:-}" ]] || known "$1" || finish 1

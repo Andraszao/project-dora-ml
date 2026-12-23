@@ -37,15 +37,19 @@ and no backslash, as in `../bricks.sh`.
 ./ph/bricks.sh                       the rules, the build, then every brick's tests
 ./ph/bricks.sh W1A_Hygiene           the same, with only that brick's tests
 ./ph/bricks.sh --list                the bricks and how many bugs each plants
+./ph/bricks.sh --bricks-json         the bricks as a JSON array, for CI's matrix
 ./ph/bricks.sh --rules               only the static rules and their self-checks (no .NET needed)
 ./ph/bricks.sh --self-test [BRICK]   plant every bug, or one brick's
 ./ph/bricks.sh --owned BRICK BASE    the write lock of a branch that owns BRICK, against the commit it started from
 ```
 
 In the cloud container (2026-12-23, `W0_Seam` alone) the first takes 16 seconds and the self-test about 12 seconds
-a bug. CI runs both in the job "Post-horizon bricks" of `.github/workflows/doryn.yml`. A change under `ph/` alone,
-or a manual run with `scope: ph`, runs that job without the engine's gates and self-test shards, which take up to
-two hours and which nothing under `ph/` can change.
+a bug. In `.github/workflows/doryn.yml`, the job "Post-horizon bricks" runs the first and lists the bricks with
+`--bricks-json`; one job a brick, "Post-horizon bugs BRICK", plants that brick's bugs; and "Post-horizon planted
+bugs" is green only if every one of them is. A new brick gets its job without an edit to the workflow. All 118 bugs
+of Wave 1 in one job took 27 minutes (2026-12-23); keep each brick's own self-test well under the job's 45 minutes.
+A change under `ph/` alone, or a manual run with `scope: ph`, runs these jobs without the engine's gates and
+self-test shards, which take up to two hours and which nothing under `ph/` can change.
 
 ## The rules
 
