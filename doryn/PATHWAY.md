@@ -1234,3 +1234,37 @@ Entries are dated, say what changed and why, and say whether any score had been 
     selects and never ships. Pass 2's twelve chosen models read 0.587 to 0.806 on validation under the JSON mask
     and Tier 1's rule, so 0.746 lies inside their spread.
   - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
+- **2026-12-23, after Tier 4's pilot: the hold stands, A2 and A2-O are closed for plans of one to three steps, and
+  .NET 8 stays until Pass 3.** Written after the pilot's readings, `probe-a2 --horizon` and the zero-model checks.
+  The test split was not read, and nothing was trained for this entry. On 2026-12-23 the owner approved the entry of
+  2026-12-22 as written: it stays the record of that day and is not edited. The owner asked for this entry on
+  2026-12-23 and listed what it records.
+  - **A2-O's reading.** The pilot's A2-O run (seed 2026, raw export at step 3,900), on validation under the schema
+    mask and Tier 1's rule, reads 0.725 (1,594 of 2,200) against 0.622 (1,369) for Pass 2's chosen file of the same
+    arm and seed (raw, step 2,600). Its unsafe acts rose from 43 to 55 of 900, and its step F1 on P from 0.690 to
+    0.812. `probe-a2 --horizon` (Q-I at stage 3, six iterations, by its own decode under the JSON mask and Pass 2's
+    reply rule) still reads "not used": 1,700 correct with one iteration, 1,712 with three to six, 1,710 as shipped;
+    and patching transfers nothing (0 of 500 drawn pairs).
+  - **A2 and A2-O are closed** for plans of one to three steps, the tasks of Pass 2's data, by the owner's decision.
+    This entry doesn't enter Pass 3's arms: they are still entered with its data brick (the entry of 2026-12-21),
+    and A2 and A2-O are not among them unless a later dated entry reopens them.
+  - **The lookup (a zero-model check, reported, not pre-registered).** A table built from Pass 2's training split
+    keys each request on its cue roles and typed registers in order, plus its cued scale operators, at three levels
+    of detail. Answering each validation request with the training output most often paired with its most specific
+    seen key, and B0's retrieval where no key was seen, it reads 0.812 (1,787 of 2,200) by Tier 1's rule, with step
+    F1 on P 0.803 and no unsafe act of 900. 1,506 requests have a key with exactly one training output, and on 1,505
+    of them it is right. Using it there and the pilot's A0 elsewhere reads 0.919 (2,021); that rule was written after
+    both readings were seen, on one seed, so it is a reading, not a result, and nothing ships.
+  - **The owner's external rows.** The owner's 1,000 question-and-answer rows are another language model's output,
+    so by the owner's decision of 2026-12-22 they are test material only, never training or tuning input, and they
+    are kept outside this repository. Of their 550 gold plans, guard G2 refuses 383 (343 of the 505 plans of at most
+    three steps, 40 of the 45 four-step plans), and G3 refuses none; the 16 rows that conflict with existing rules
+    are excluded. The lookup's key was seen in training for 132 of the 505, it is sure of 58 and right on 40.
+  - **The hold stands.** Seeds 2027 and 2028 of both arms, in request view 1, are not launched. As the entry of
+    2026-12-22 says, while the hold stands Tier 4's three-seed reading isn't read and Tier 4 sets no step budget for
+    Pass 3; setting it needs a later dated entry, before Pass 3's data brick enters the matrix.
+  - **Runtime.** The engine stays on .NET 8 (SDK 8.0.134 in the cloud container, 8.0.x in CI) through the
+    post-horizon waves 1 and 2 (`docs/post_horizon/`, experimental work outside this file), and moves to .NET 10 once,
+    at Pass 3, as a brick of its own: every gate is run under the new runtime, and a pinned hash that moves is
+    explained before it is pinned again.
+  - **Docs.** This entry is Markdown only and ran gate 0 and `./bricks.sh --docs`.
