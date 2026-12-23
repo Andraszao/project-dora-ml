@@ -1,0 +1,22 @@
+# W1D_LossMask's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly once,
+# each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W1D_LossMask).
+# A forced byte left scored: the plan's opening brace, then every forced colon.
+src/SchemaForcedMaskBuilder.cs|if (forced[j]) scored[first + j] = false;|if (forced[j] && j > 0) scored[first + j] = false;
+src/SchemaForcedMaskBuilder.cs|forced[i] = grammar.Only(left) == bytes[i];|forced[i] = grammar.Only(left) == bytes[i] && bytes[i] != (byte)':';
+# A free byte masked: the ']' that decides whether another step follows.
+src/SchemaForcedMaskBuilder.cs|forced[i] = grammar.Only(left) == bytes[i];|forced[i] = bytes[i] == (byte)']' ? true : grammar.Only(left) == bytes[i];
+# An off-by-one in the token alignment: each dropped position predicts the byte after the forced one.
+src/SchemaForcedMaskBuilder.cs|if (forced[j]) scored[first + j] = false;|if (forced[j]) scored[first + j + 1] = false;
+src/SchemaForcedMaskBuilder.cs|=> built.Length - 2 - outputBytes;|=> built.Length - 3 - outputBytes;
+# The integrity check skipped: by the builder, and inside the check.
+src/SchemaForcedMaskBuilder.cs|LossMaskIntegrity.Check(built, scored, output, view, budget, schema);|_ = (output, view, budget, schema);
+src/LossMaskIntegrity.cs|else if (!forced[j]) problems.Add(|else if (!forced[j] && j < 0) problems.Add(
+src/LossMaskIntegrity.cs|if (scored[p] && !built.Scored[p]) problems.Add(|if (scored[p] && !built.Scored[p] && p < 0) problems.Add(
+# The builder's grammar and budget: the view's registers dropped, the budget never shrinking, the flag inverted.
+src/SchemaForcedMaskBuilder.cs|new(schema ?? Schema, view.Version == RequestView.Raw ? null : view.Registers);|new(schema ?? Schema, null);
+src/SchemaForcedMaskBuilder.cs|int left = budget - i;|int left = budget;
+src/SchemaForcedMaskBuilder.cs|if (!on) return scored;|if (on) return scored;
+src/SchemaForcedMaskBuilder.cs|if (!grammar.IsComplete) throw|if (!grammar.IsComplete && bytes.Length < 0) throw
+# The decoder's replay: a forced closing brace counted free, a byte its mask refuses let through.
+src/DecoderReplay.cs|forced[made] = true;|forced[made] = run[i] != (byte)'}';
+src/DecoderReplay.cs|if (!mask[gold[made]]) throw|if (!mask[gold[made]] && made < 0) throw
