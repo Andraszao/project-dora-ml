@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Every post-horizon brick's tests: ph/<Brick>/tests/**/*.cs. A brick never edits this file (ph/README.md). -->
+  <PropertyGroup>
+    <RootNamespace>Doryn.PostHorizon</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../*/tests/**/*.cs" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+    <ProjectReference Include="../Doryn.PostHorizon/Doryn.PostHorizon.csproj" />
+    <ProjectReference Include="../../../src/Doryn.Core/Doryn.Core.csproj" />
+  </ItemGroup>
+</Project>

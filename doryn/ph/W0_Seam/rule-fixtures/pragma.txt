@@ -1,0 +1,4 @@
+// as: src; trips: pragma
+namespace Doryn.PostHorizon.W0_Seam;
+#pragma warning disable CS0168
+public static class A { }

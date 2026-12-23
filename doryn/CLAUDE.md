@@ -82,6 +82,12 @@ tests/Doryn.Core.Tests/  xunit; every test class has exactly ONE Brick trait (ga
   Fixtures/              format-1.<m>*.dwt, the pinned files of each shipped weight-format minor (1.1 has two, view 0
                          and view 1); gate 3 pins each SHA-256. Never edit one
 workflows/draft/         six example workflows (the tests load them; keep their dry runs green and their examples apart)
+ph/                      post-horizon bricks (2026-12-23): experimental, outside PATHWAY.md and Doryn.sln. One folder a
+                         brick (src/, tests/, mutations.txt), found by ph/bricks.sh; build/ holds the two projects and
+                         rules.py; W0_Seam is the shared seam (PhPaths, PhData: train and validation only, and the
+                         zero-model checks' lookup, CueReader and CueTable). Rules: ph/README.md
+docs/post_horizon/       REPO_MAP.md (the owner's post-horizon playbook mapped onto this repository) and
+                         SCORECARD_PH.md
 ```
 
 ## Rules
@@ -148,6 +154,13 @@ workflows/draft/         six example workflows (the tests load them; keep their 
   An arm that `TrainingPlan.Ships` refuses (A2-1, Q-B's comparator) is selected and examined like any other, but
   `Adoption` gives it no bars and never ranks, adopts or exports it: keep every new arm's shipping status explicit,
   and keep the matrix a named `MatrixPlan` that the sealed selection records.
+
+- **Post-horizon bricks (`ph/`).** Their gate is `./ph/bricks.sh`, not `./bricks.sh`, and their rules are in
+  `ph/README.md`. A brick owns its folder and edits nothing outside it; a change it needs in a shared file goes into
+  its `PR_NOTES.md`. Nothing under `src/`, `tools/` or `tests/` may reference `ph/`: it is experimental, it supports
+  no accuracy claim, and moving a piece of it into the engine is a brick of its own under the rules above. Its code
+  reads Pass 2's training and validation splits only (`PhData`), never the owner's external rows from this
+  repository, and it commits no weights.
 
 ## Mined rules (from `DORYN_MINING_REPORT.md`)
 
@@ -229,6 +242,7 @@ cd doryn
 ./bricks.sh --self-test 4   # only gate 4's planted bugs (also A-B, and N:K/M for every M-th from the K-th)
 ./bricks.sh --shards        # the self-test shards CI runs, one job each, and their sizes
 ./bricks.sh --variants      # gates 1-6's tests under 5 runtime configurations (about 4 minutes in CI, 2026-12-10)
+./ph/bricks.sh              # the post-horizon bricks: rules, build, tests (--self-test plants their mutations)
 dotnet build Doryn.sln -c Release
 dotnet tools/Doryn.Cli/bin/Release/net8.0/doryn.dll help
 ```

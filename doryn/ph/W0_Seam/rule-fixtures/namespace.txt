@@ -1,0 +1,3 @@
+// as: src; trips: namespace
+namespace Doryn.PostHorizon.W1A_Hygiene;
+public static class A { }

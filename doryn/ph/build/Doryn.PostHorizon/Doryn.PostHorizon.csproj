@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Post-horizon bricks (ph/README.md). One library for every brick: it compiles ph/<Brick>/src/**/*.cs, so a brick
+       adds code by adding files to its own folder and never edits this file, Doryn.sln or another project. It is not in
+       Doryn.sln: the engine's build and gates don't see it. No NuGet packages, as in the core (ph/bricks.sh checks). -->
+  <PropertyGroup>
+    <RootNamespace>Doryn.PostHorizon</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../*/src/**/*.cs" />
+    <InternalsVisibleTo Include="Doryn.PostHorizon.Tests" />
+    <ProjectReference Include="../../../src/Doryn.Core/Doryn.Core.csproj" />
+  </ItemGroup>
+</Project>

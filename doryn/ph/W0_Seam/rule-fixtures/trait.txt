@@ -1,0 +1,5 @@
+// as: tests; trips: trait
+using Xunit;
+namespace Doryn.PostHorizon.W0_Seam;
+[Trait("Brick", "W1A_Hygiene")]
+public class A { [Fact] public void F() { } }

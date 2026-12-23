@@ -1,0 +1,3 @@
+// as: src; trips: json-parse
+namespace Doryn.PostHorizon.W0_Seam;
+public static class A { public static object? Read(string t) => System.Text.Json.Nodes.JsonNode.Parse(t); }

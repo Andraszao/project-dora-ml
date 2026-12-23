@@ -408,3 +408,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   `train --schedule horizon` (3,900 steps, states kept at 1,820, 2,600 and 3,120), whose exports to step 1,820
   `doryn horizon-check` compares with Pass 2's run of the same arm and seed (SPEC §6.1e); `probe-a2 --horizon`
   reads Q-I on its A2-O run's step-3,900 export.
+- **Post-horizon bricks (2026-12-23):** `doryn/ph/` holds experimental work that follows the Tier 4 pilot, one folder
+  a brick, outside `Doryn.sln` and outside the gates above; `./ph/bricks.sh` is its own gate and `doryn/ph/README.md`
+  its rules. `doryn/docs/post_horizon/REPO_MAP.md` maps the owner's plan for it onto the repository as it really is.
+  Nothing there is pre-registered, examined or shipped.

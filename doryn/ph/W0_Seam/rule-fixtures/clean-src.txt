@@ -1,0 +1,7 @@
+// as: src; trips: none
+namespace Doryn.PostHorizon.W0_Seam;
+public static class Clean
+{
+    public static decimal Half(decimal x) => decimal.Round(x / 2, 2, MidpointRounding.AwayFromZero);
+    public static void Save(string path, string text) => Doryn.IO.AtomicFile.WriteText(path, text);
+}

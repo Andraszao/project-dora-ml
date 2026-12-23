@@ -1,0 +1,3 @@
+// as: src; trips: native
+namespace Doryn.PostHorizon.W0_Seam;
+public static class A { [System.Runtime.InteropServices.DllImport("libc")] private static partial int getpid(); }

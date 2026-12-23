@@ -1,0 +1,3 @@
+// as: src; trips: rounding
+namespace Doryn.PostHorizon.W0_Seam;
+public static class A { public static double R(double x) => Math.Round(x, 2); }

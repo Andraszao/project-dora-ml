@@ -103,6 +103,9 @@ data/                           T2's sources (lexicon, fragments, values, famili
   tests/Doryn.Core.Tests/       xunit; every test class carries exactly one Brick trait
     Fixtures/format-1.<m>*.dwt  the pinned weight files of every shipped format minor: 1.0, 1.1, 1.1 with view 1 (§3.5)
   workflows/                    draft/ verified/ active/ (examples ship in draft/)
+  ph/                           post-horizon bricks: experimental, outside Doryn.sln and outside §6's gates
+                                (ph/README.md; their own gate is ./ph/bricks.sh)
+  docs/post_horizon/            REPO_MAP.md and SCORECARD_PH.md for those bricks
 ```
 
 ## 2. Model architecture

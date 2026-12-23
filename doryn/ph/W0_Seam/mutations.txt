@@ -1,0 +1,19 @@
+# W0_Seam's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly once,
+# each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W0_Seam).
+src/PhPaths.cs|"^W[0-9]+[A-Z]?_[A-Za-z0-9]+$"|"^W[0-9]+[A-Z]*_[A-Za-z0-9]*$"
+src/PhPaths.cs|File.Exists(Path.Combine(dir.FullName, "bricks.sh")) && |
+src/PhPaths.cs|return File.Exists(path) ? path : throw|return path.Length > 0 ? path : throw
+src/PhPaths.cs|return Directory.Exists(dir) ? dir : throw|return dir.Length > 0 ? dir : throw
+src/PhData.cs|generator, data.Train, data.Validation);|generator, data.Train, data.Train);
+src/PhData.cs|_generator.InView(example, view);|_generator.InView(example, 0);
+src/CueTable.cs|chars[i] = '#';|chars[i] = char.ToLowerInvariant(chars[i]);
+src/CueTable.cs|at < first) first = at;|at > first) first = at;
+src/CueTable.cs|.OrderBy(t => t.Position).ThenBy(t => t.Token, StringComparer.Ordinal).Select(t => t.Token);|.OrderBy(t => t.Token, StringComparer.Ordinal).Select(t => t.Token);
+src/CueTable.cs|cued.Select(c => c.Role).Order(StringComparer.Ordinal)|cued.Select(c => c.Role)
+src/CueTable.cs|.Where(w => Heads.Contains(w) && !explained.Contains(w))|.Where(w => Heads.Contains(w))
+src/CueTable.cs|if (name == role) return at < position;|if (name == role) return at <= position;
+src/CueTable.cs|else if (seen is not null && seen != output) levels[k][reading.Keys[k]] = null;|else if (seen is null) levels[k][reading.Keys[k]] = output;
+src/CueTable.cs|out string? output)) return new Found(k, output);|out string? output) && output is not null) return new Found(k, output);
+src/CueTable.cs|reader.Heads.Where(h => !loose.Contains(h))|reader.Heads.Where(h => h.Length > 0)
+src/CueTable.cs|levels.Count != CueReader.Levels|levels.Count < CueReader.Levels
+src/CueTable.cs|!words.Add(word))|!words.Add(word) && word.Length == 0)

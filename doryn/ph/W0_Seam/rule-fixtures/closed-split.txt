@@ -1,0 +1,5 @@
+// as: tests; trips: closed-split
+using Xunit;
+namespace Doryn.PostHorizon.W0_Seam;
+[Trait("Brick", "W0_Seam")]
+public class A { [Fact] public void F() => Assert.Empty(new Doryn.Training.DataGenerator(null!).GeneratePass2().Data.Test); }

@@ -96,6 +96,10 @@ match the docs, and that SPEC's action table is the registry's. `./bricks.sh --v
 with tiered compilation off, tiered PGO off, server GC and a Debug build (2026-12-09: all five configurations green,
 314 tests each).
 
+Post-horizon bricks (`ph/`, from 2026-12-23) are experimental work outside these gates and outside `Doryn.sln`:
+each is one folder with its own code, tests and mutations, and `./ph/bricks.sh` is their gate (`ph/README.md`).
+They support no accuracy claim, and the engine doesn't reference them.
+
 | gate | brick | proves | planted bugs |
 |---|---|---|---|
 | 0 | scaffold | builds with warnings as errors; every file write goes through `AtomicFile`; every JSON text is parsed by `JsonValues.Parse`, which refuses a repeated key or a string that isn't Unicode; SPEC's action table matches the live registry; every planted bug can still be planted; the docs' planted-bug counts, gate list and code-defined figures are right; the self-test's shards plant every bug exactly once and the CI matrix lists exactly those shards; an interrupted self-test leaves no scratch files; the core references only the .NET runtime; every test belongs to one brick; only `probe-a2` passes a latent probe, and neither it nor its library reads the test split | 15 |
