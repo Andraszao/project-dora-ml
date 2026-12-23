@@ -1,0 +1,42 @@
+# W1B_TurnBuffer's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly
+# once, each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W1B_TurnBuffer).
+#
+# The state machine: commit one frame early; commit through an open approval hold; run the effect outside Active;
+# Hitstop that suppresses nothing; Hitstop one frame short; a rollback that drops the event that triggered it; no fail
+# closed when a pending command's start left the ring; a reset that keeps the read position or the state.
+src/TurnRingBuffer.cs|if (f < _state.CloseAt) return;|if (f + 1 < _state.CloseAt) return;
+src/TurnRingBuffer.cs|if (_state.Hold) return;|if (_state.Hold && _state.Pending.Id < int.MinValue + 1) return;
+src/TurnRingBuffer.cs|_state.Phase = TurnPhase.Active;|_state.Phase = TurnPhase.Startup;
+src/TurnRingBuffer.cs|_state.Phase == TurnPhase.Hitstop && _state.HasLast|_state.Phase == TurnPhase.Idle && _state.HasLast
+src/TurnRingBuffer.cs|if (f >= _state.HitstopUntil) _state.Phase = TurnPhase.Idle;|if (f + 1 >= _state.HitstopUntil) _state.Phase = TurnPhase.Idle;
+src/TurnRingBuffer.cs|for (long seq = from; seq <= trigger; seq++)|for (long seq = from; seq < trigger; seq++)
+src/TurnRingBuffer.cs|_state.StartSeq < oldest) LoseToTheRing(f);|_state.StartSeq < oldest) _counters.Dropped += 0;
+src/TurnRingBuffer.cs|_next = 0;|_next = Math.Max(0, _next);
+src/TurnRingBuffer.cs|_state = default;|_state.Hold = false;
+#
+# The ring: a wrong slot; a stale event read back after it was overwritten; a wrong count.
+src/EventRing.cs|_slots[(int)(seq % Capacity)] = new StampedEvent(seq, frame, e);|_slots[(int)(seq % (Capacity - 1))] = new StampedEvent(seq, frame, e);
+src/EventRing.cs|if (seq >= OldestSeq && seq < _pushed)|if (seq >= OldestSeq - 1 && seq < _pushed)
+src/EventRing.cs|_pushed < Capacity ? (int)_pushed : Capacity;|_pushed < Capacity ? (int)_pushed : Capacity - 1;
+#
+# The recognizer: the precedence; quoted values read as cues; "cancel" read anywhere; masks ignored.
+src/TurnRecognizer.cs|if ((all & TurnIntents.Negation) != 0) return TurnIntents.Negation;|if ((all & TurnIntents.Negation) != 0 && (all & TurnIntents.Correction) == 0) return TurnIntents.Negation;
+src/TurnRecognizer.cs|i = close >= 0 ? close + 1 : i + 1;|i = i + 1;
+src/TurnRecognizer.cs|if (cue.Anchor == PhraseAnchor.Alone && !OnlyObjectsAfter(text, e)) continue;|if (cue.Anchor == PhraseAnchor.Alone && OnlyObjectsAfter(text, e) && e < 0) continue;
+src/TurnRecognizer.cs|if (MatchAny(text, ws, _masks, out int maskEnd))|if (MatchAny(text, ws, _masks, out int maskEnd) && maskEnd < 0)
+#
+# Protection: eviction ignores the bit; an overwrite ignores it.
+src/ProtectedArena.cs|if (s.Entry.Header.ProtectedBit == 1) continue;|if (s.Entry.Header.ProtectedBit == 2) continue;
+src/ProtectedArena.cs|bool guarded = s.Entry.Header.ProtectedBit == 1;|bool guarded = s.Entry.Header.ProtectedBit == 2;
+#
+# Quarantine: an overwritten value not kept; a restore outside Startup; a seal that seals nothing; a digest that purges
+# values the open turn may still restore.
+src/ProtectedArena.cs|            Quarantine(in s.Entry);|            _counters.Hits += 0;
+src/ProtectedArena.cs|if (phase != TurnPhase.Startup) return RestoreResult.RefusedPhase;|if (phase == TurnPhase.Active) return RestoreResult.RefusedPhase;
+src/ProtectedArena.cs|_quarantine[i].Restorable = 0;|_quarantine[i].Restorable = 1;
+src/ProtectedArena.cs|if (q.Used == 1 && q.Restorable == 0)|if (q.Used == 1)
+#
+# The trigger and the derived guard: one superseded key wakes it; the load threshold at 51; derived entries promoted.
+src/ProtectedArena.cs|_supersededSinceDigest >= WakeSuperseded ? 2 : 0|_supersededSinceDigest >= 1 ? 2 : 0
+src/ProtectedArena.cs|public const int WakeLoad = (Capacity * 4 + 4) / 5;|public const int WakeLoad = (Capacity * 4) / 5;
+src/ProtectedArena.cs|if (entry.Header.Derived != 0) return PromoteResult.RefusedDerived;|if (entry.Header.Derived > 1) return PromoteResult.RefusedDerived;
