@@ -1,0 +1,46 @@
+# W1E_View2AndEval's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly
+# once, each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W1E_View2AndEval).
+# A stale buffer: the list pass never empties its chain, so a list carries members across a break.
+src/View2Extractor.cs|                chain.Clear();|
+# A dropped negation: a chain that does not continue is kept going.
+src/View2Extractor.cs|if (chain.Count > 0 && !Joins(s, chain[^1], span))|if (chain.Count > 0 && Joins(s, chain[^1], span))
+# A negation word absorbed: any gap that starts like a list gap joins a list ("3, not 5").
+src/View2Extractor.cs|private static bool IsListGap(string gap) => ListGaps.Contains(gap);|private static bool IsListGap(string gap) => ListGaps.Any(g => gap.StartsWith(g, StringComparison.Ordinal));
+# A dropped negation in R5: a separator name must end its word.
+src/View2Extractor.cs|if (e < s.Length && !(s[e]|if (e < s.Length && (s[e]
+# A wrong R6 span boundary: a run may stop inside a number ("3 + 4.5.6" reads "3 + 4.5").
+src/View2Extractor.cs|        if (j + 1 < s.Length && s[j] == '.' && char.IsAsciiDigit(s[j + 1])) return null;|
+# A wrong R6 span boundary: balanced closing brackets are stripped too ("(3 + 4)" loses both).
+src/View2Extractor.cs|s[end - 1] == ')' && Count(s, start, end, ')') > Count(s, start, end, '(')|s[end - 1] == ')' && Count(s, start, end, ')') >= Count(s, start, end, '(')
+# R5's lead need not be a whole word ("upon commas").
+src/View2Extractor.cs|if (a > 0 && (char.IsAsciiLetterOrDigit(s[a - 1])|if (a > 0 && (char.IsAsciiDigit(s[a - 1])
+# R7 mixes types: a number joins a list of strings.
+src/View2Extractor.cs|Listable(previous) && Listable(next) && previous.Type == next.Type && IsListGap|Listable(previous) && Listable(next) && IsListGap
+# The cap applied before the merge.
+src/View2Extractor.cs|var registers = Numbered(Merge(request, Scan(request)));|var registers = Numbered(Merge(request, Scan(request).Take(MaxRegisters).ToList()));
+# A request of exactly 200 bytes refused.
+src/View2Extractor.cs|return bytes > MaxRequestBytes|return bytes >= MaxRequestBytes
+# Restore drops a register silently.
+src/View2Extractor.cs|if (next != ordered.Count) throw|if (next > ordered.Count) throw
+# A one-to-one rule: a register read twice is refused.
+src/SMatrixPlanVerifier.cs|if (total > 1) rereads++;|if (total > 1) findings.Add(new PlanFinding(PlanRule.Register, null, null, "a register read twice"));
+# Declarations looked up by position, not by index: a shuffle changes the verdict.
+src/SMatrixPlanVerifier.cs|if (!declared.TryAdd(r.Index, r))|if (!declared.TryAdd(registers.ToList().IndexOf(r), r))
+# A list offered to any.
+src/SMatrixPlanVerifier.cs|if (register.IsList && !text) return whole && type == ParamType.Array;|if (register.IsList && !text) return whole && type is ParamType.Array or ParamType.Any;
+# A forward step reference accepted once any step is earlier.
+src/SMatrixPlanVerifier.cs|if (!ctx.Earlier.Contains(r.Name)) ctx.Add|if (ctx.Earlier.Count == 0) ctx.Add
+# A leak the auditor misses: the template keeps the value after the slot's name.
+src/Pass3SplitAuditor.cs|            at = v.Start + v.Length;|            at = v.Start;
+# A leak the auditor misses: requests compared by 5-grams.
+src/Pass3SplitAuditor.cs|"train", [.. train.Select(e => new AuditItem(e.Id, e.Request))], OverlapAudit.RequestN);|"train", [.. train.Select(e => new AuditItem(e.Id, e.Request))], OverlapAudit.RequestN + 1);
+# A leak the auditor misses: prompts compared without the audit's normalisation.
+src/Pass3SplitAuditor.cs|public static string Prompt(string request) => string.Join(' ', OverlapAudit.Tokens(request));|public static string Prompt(string request) => request;
+# Divergence of held against training: P and Q swapped.
+src/Pass3SplitAuditor.cs|1 - Chernoff(trainCompounds, heldCompounds, CompoundAlpha)|1 - Chernoff(heldCompounds, trainCompounds, CompoundAlpha)
+# A renaming that maps every read to the first register.
+src/Pass3SplitAuditor.cs|return k < map.Count ? $"{{{{{m.Groups[1].Value}inputs.arg{map[k]}{m.Groups[3].Value}" : m.Value;|return k < map.Count ? $"{{{{{m.Groups[1].Value}inputs.arg{map[0]}{m.Groups[3].Value}" : m.Value;
+# A template filled with one part twice.
+src/ReplyInventory.cs|f.Parts[1].Roles.Where(b => b != a)|f.Parts[1].Roles.Where(b => b.Length > 0)
+# View-2 gold reads a list member where the list is read whole.
+src/View2Data.cs|if (owners.All(o => o.List.Index == list.Index) && owners.Select(o => o.Position).SequenceEqual(Enumerable.Range(0, list.Members.Count)))|if (owners.All(o => o.List.Index == list.Index) && owners.Count < 0)
