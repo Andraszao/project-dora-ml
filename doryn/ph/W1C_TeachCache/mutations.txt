@@ -1,0 +1,43 @@
+# W1C_TeachCache's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly
+# once, each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W1C_TeachCache).
+# The verifier skipped: the cache serves a resident slot to another request on its key.
+src/VersionedS3Fifo.cs|if (_verify && !Id128Primitives.ExactVerify(_canonical[s], canonical))|if (!_verify && !Id128Primitives.ExactVerify(_canonical[s], canonical))
+# The verifier skipped on a store: another request's answer overwrites the slot.
+src/VersionedS3Fifo.cs|if (live && _verify && !Id128Primitives.ExactVerify|if (live && !_verify && !Id128Primitives.ExactVerify
+# The verifier skipped in the near index: the nearest entry answers.
+src/NearIndex.cs|int accepted = _verify ? exact : nearest;|int accepted = !_verify ? exact : nearest;
+# The version check dropped: a slot from an earlier version answers.
+src/VersionedS3Fifo.cs|if (_checkVersion && _version[s] != Version)|if (!_checkVersion && _version[s] != Version)
+# The version may go back.
+src/VersionedS3Fifo.cs|if (version < Version)|if (version + 1 < Version)
+# A ghost hit ignored: a remembered key goes to the small queue again.
+src/VersionedS3Fifo.cs|if (ghostHit) { _meta[slot] = InMain;|if (ghostHit && GhostHits < 0) { _meta[slot] = InMain;
+# Promotion after one hit instead of two.
+src/VersionedS3Fifo.cs|public const int PromoteHits = 2;|public const int PromoteHits = 1;
+# Lazy promotion off: the main hand evicts a hit entry.
+src/VersionedS3Fifo.cs|if ((_meta[t] & HitMask) > 0)|if ((_meta[t] & HitMask) > 3)
+# The derived guard off, in a batch and in a file.
+src/TeachOverlayStore.cs|if (row.Derived == 1) return (Derived,|if (row.Derived == 2) return (Derived,
+src/TeachOverlayStore.cs|if (Integer(r["derived"]) != 0)|if (Integer(r["derived"]) > 1)
+# A conflict kind not reported: contradicting targets in a batch, against the store, duplicates, lexicon collisions,
+# rows that reread training, roles with a scope, unknown roles, malformed derived values.
+src/TeachOverlayStore.cs|if (batchRoles!.Count > 1)|if (batchRoles!.Count > 2)
+src/TeachOverlayStore.cs|if (taught is not null && taught.Role != row.Role)|if (taught is not null && taught.Role == row.Phrase)
+src/TeachOverlayStore.cs|out int first)) return (Duplicate,|out int first) && first < 0) return (Duplicate,
+src/TeachOverlayStore.cs|if (_context.LexiconCues.TryGetValue(key!, out string? owner))|if (_context.LexiconCues.TryGetValue(key!, out string? owner) && owner.Length < 0)
+src/TeachOverlayStore.cs|if (changed > 0) return (RereadsTraining,|if (changed < 0) return (RereadsTraining,
+src/TeachOverlayStore.cs|if (!_context.Capabilities.IsScopeFree(mask))|if (_context.Capabilities.IsScopeFree(mask) && mask == 0)
+src/TeachOverlayStore.cs|if (role.Action is null) return (NotScopeFree,|if (role.Action is null) return (null,
+src/TeachCsv.cs|?? (fields[2] is not ("0" or "1") ?|?? (fields[2] is not ("0" or "1" or "yes") ?
+src/TeachCsv.cs|else if (c == '"') error = "a quote inside a field|else if (c == '"' && closed) error = "a quote inside a field
+# A stale report applied, and an accepted edit that doesn't bump the version.
+src/TeachOverlayStore.cs|if (report.StoreVersion != Version)|if (report.StoreVersion > Version)
+src/TeachOverlayStore.cs|ulong edit = Version + 1;|ulong edit = Version;
+# A file read too loosely: an extra key, and an id the seed doesn't give.
+src/TeachOverlayStore.cs|o.Count != FileKeys.Length|o.Count < FileKeys.Length
+src/TeachOverlayStore.cs|if (id != expected) throw|if (id.Hi != expected.Hi) throw
+# Ids and hashes: one half of the distance, ordering by the low half, the counter not counting, the capability check.
+src/Id128Primitives.cs|BitOperations.PopCount(a.Hi ^ b.Hi) + BitOperations.PopCount(a.Lo ^ b.Lo)|BitOperations.PopCount(a.Hi ^ b.Hi) + BitOperations.PopCount(a.Hi ^ b.Lo)
+src/Id128Primitives.cs|Hi != other.Hi ? Hi.CompareTo(other.Hi) : Lo.CompareTo(other.Lo)|Lo != other.Lo ? Lo.CompareTo(other.Lo) : Hi.CompareTo(other.Hi)
+src/Id128Primitives.cs|_counter++;|_counter += 0;
+src/Id128Primitives.cs|(entryMask & allowedMask) == entryMask|(entryMask & allowedMask) != 0
