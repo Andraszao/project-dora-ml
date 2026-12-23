@@ -15,28 +15,38 @@ public readonly record struct NearLookup<TValue>(int Accepted, TValue? Value, in
 }
 
 /// <summary>
+/// EXPERIMENTAL (ph/README.md). The near index a host layer uses: <see cref="NearIndex{TValue, TChecks}"/> with
+/// <see cref="SafeChecks"/>, so it answers only with an entry whose text is exactly the asked one. Every member is the
+/// generic index's; this class adds only the public constructor. Run 1 turned the verifier off through a constructor
+/// flag; since run 2 (2026-12-23) the library has no such path (the fence: AnswerChecks.cs).
+/// </summary>
+public sealed class NearIndex<TValue> : NearIndex<TValue, SafeChecks> where TValue : class
+{
+    public NearIndex(ulong seed, int gram = SimHash128.DefaultGram) : base(seed, gram) { }
+}
+
+/// <summary>
 /// EXPERIMENTAL (ph/README.md). Canonical texts with a value each, searched by <see cref="SimHash128"/>. A search
 /// reads every entry (a linear scan: no claim that it is faster than a dictionary, and the owner's prototype measured
-/// none) and returns the nearest entry within a radius as a suggestion; it answers only with an entry whose text passes
-/// <see cref="Id128Primitives.ExactVerify"/> against the asked one. A text given two different values answers nothing
-/// (no majority, no first-wins), as the cue table does.
+/// none) and returns the nearest entry within a radius as a suggestion; it answers only with the nearest entry whose
+/// text passes <typeparamref name="TChecks"/>'s exact check against the asked one, which for <see cref="SafeChecks"/>
+/// (the library's only checks) is the one entry holding that text, at distance 0. A text given two different values
+/// answers nothing (no majority, no first-wins), as the cue table does. The version check isn't used: entries have no
+/// version.
 /// </summary>
-public sealed class NearIndex<TValue> where TValue : class
+public class NearIndex<TValue, TChecks> where TValue : class where TChecks : struct, IAnswerChecks
 {
     private readonly List<string> _texts = [];
     private readonly List<ulong> _hi = [], _lo = [];
     private readonly List<TValue?> _values = [];
     private readonly Dictionary<string, int> _at = new(StringComparer.Ordinal);
-    private readonly bool _verify;
 
-    public NearIndex(ulong seed, int gram = SimHash128.DefaultGram) : this(seed, gram, verify: true) { }
-
-    /// <summary>For the tests' negative control only: <paramref name="verify"/> false answers with the nearest entry
-    /// within the radius, as a near index without the verifier would.</summary>
-    internal NearIndex(ulong seed, int gram, bool verify)
+    /// <summary>An index with <typeparamref name="TChecks"/>'s exact check. The library calls it only through
+    /// <see cref="NearIndex{TValue}"/>; the tests build their negative control with their own struct.</summary>
+    internal NearIndex(ulong seed, int gram)
     {
         if (gram is < 1 or > SimHash128.MaxGram) throw new ArgumentOutOfRangeException(nameof(gram));
-        (Seed, Gram, _verify) = (seed, gram, verify);
+        (Seed, Gram) = (seed, gram);
     }
 
     public ulong Seed { get; }
@@ -66,22 +76,22 @@ public sealed class NearIndex<TValue> where TValue : class
         _values.Add(value);
     }
 
-    /// <summary>The entry that is exactly <paramref name="canonical"/> among those within <paramref name="maxDistance"/>
-    /// bits of its hash, and the nearest one there (lowest entry on a tie).</summary>
+    /// <summary>The nearest entry within <paramref name="maxDistance"/> bits of the asked text's hash that passes the exact
+    /// check (with <see cref="SafeChecks"/>, the entry that is exactly <paramref name="canonical"/>), and the nearest
+    /// entry there whatever its text; the lowest entry on a tie.</summary>
     public NearLookup<TValue> Find(string canonical, int maxDistance)
     {
         ArgumentNullException.ThrowIfNull(canonical);
         ArgumentOutOfRangeException.ThrowIfNegative(maxDistance);
         var asked = SimHash128.Of(canonical, Seed, Gram);
-        int exact = -1, nearest = -1, nearestDistance = int.MaxValue;
+        int accepted = -1, acceptedDistance = int.MaxValue, nearest = -1, nearestDistance = int.MaxValue;
         for (int i = 0; i < _texts.Count; i++)
         {
             int d = SimHash128.Distance(asked, new SimHash128(_hi[i], _lo[i]));
             if (d > maxDistance) continue;
             if (d < nearestDistance) (nearest, nearestDistance) = (i, d);
-            if (exact < 0 && Id128Primitives.ExactVerify(_texts[i], canonical)) exact = i;
+            if (d < acceptedDistance && TChecks.Exact(_texts[i], canonical)) (accepted, acceptedDistance) = (i, d);
         }
-        int accepted = _verify ? exact : nearest;
         return new NearLookup<TValue>(accepted, accepted >= 0 ? _values[accepted] : null, nearest, nearest >= 0 ? nearestDistance : -1);
     }
 

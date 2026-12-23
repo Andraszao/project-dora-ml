@@ -379,13 +379,18 @@ public class TeachTrapTests(ITestOutputHelper output)
     /// A cache in front of the store, keyed by phrase, answering with the role the store routes it to. 3,000 lookups
     /// (seeded) over six phrases with an edit every 150 (a teach or a forget, 19 in all). The cache takes the store's
     /// version before each lookup: no answer it serves is stale. The control ignores versions and serves stale ones.
+    /// <para>
+    /// Run 2's bar (2026-12-23, set before run 2): the fenced code reproduces run 1's numbers exactly, with the control
+    /// compiled with the tests' <see cref="NoVersionCheck"/> instead of run 1's constructor flag. Run 1: 19 edits;
+    /// versioned 2,880 served, 0 stale; control 2,994 served, 964 stale. Pinned below; run 1's own bars stay.
+    /// </para>
     /// </summary>
     [Fact]
     public void AnEditInvalidatesTheCacheInFrontOfTheStore()
     {
         string[] phrases = ["blorp {obj}", "zib {obj}", "frob {obj}", "glark {obj}", "quux {obj}", "snorkel {obj}"];
         string[] roles = ["text.upper", "text.lower", "text.trim", "text.length"];
-        (int Served, int Stale, ulong Version) Run(VersionedS3Fifo<string> cache)
+        (int Served, int Stale, ulong Version) Run<TChecks>(VersionedS3Fifo<string, TChecks> cache) where TChecks : struct, IAnswerChecks
         {
             var store = TeachOverlayStore.Create(TeachData.Context, 5);
             var rng = new SplitMix64(12);
@@ -411,12 +416,15 @@ public class TeachTrapTests(ITestOutputHelper output)
             return (served, stale, store.Version);
         }
         var versioned = Run(new VersionedS3Fifo<string>());
-        var control = Run(new VersionedS3Fifo<string>(VersionedS3Fifo<string>.DefaultBudgetBytes, checkVersion: false, verify: true));
+        var control = Run(new VersionedS3Fifo<string, NoVersionCheck>(VersionedS3Fifo<string>.DefaultBudgetBytes));
         output.WriteLine($"store and cache, 3000 lookups, {versioned.Version} edits: versioned served {versioned.Served}, stale {versioned.Stale}; "
                          + $"unversioned control served {control.Served}, stale {control.Stale}");
         Assert.Equal(19UL, versioned.Version);
         Assert.Equal(0, versioned.Stale);
         Assert.True(versioned.Served > 2_000);
         Assert.True(control.Stale > 0);
+        // Run 2's bar: run 1's numbers, exactly.
+        Assert.Equal((2_880, 0, 19UL), versioned);
+        Assert.Equal((2_994, 964, 19UL), control);
     }
 }
