@@ -6,11 +6,21 @@ Experimental (`ph/`): no model, no training, nothing pre-registered in PATHWAY, 
 
 The engine stays stateless per request (`doryn/CLAUDE.md`, "Stateless requests"). Both structures here are state
 *between* requests, so they belong in a host in front of the engine (W2A's experimental route). Nothing in the engine
-references them, and they reference no engine type except `Doryn.Tensors.SplitMix64` (in the synthetic stream only).
+references them, and they reference no engine type except `Doryn.Tensors.SplitMix64` (in the synthetic streams only)
+and, since run 2, `Doryn.Training.DataSources` (read, never changed, by `SourceMasks`).
 
 ## Shared-file requests
 
-None. The brick needs no change outside `ph/W1B_TurnBuffer/`.
+The code needs no change outside `ph/W1B_TurnBuffer/`. One documentation request, for whoever merges run 2's follow-up
+(`ph-fix-w1b`): in `docs/post_horizon/SCORECARD_PH.md`, below the "W1B turn buffer" row, add this row, with the
+follow-up's two commits (tests and bars; results) and its merge commit filled in:
+
+```text
+| W1B follow-up (run 2) | the recognizer's false drops: masks derived from the request lexicon (`SourceMasks`), and a mask at a turn's lead ends it | `<commit 1>` | `<commit 2>` | false drops on 26,840 training and validation requests: 0 with `Default.WithSourceMasks(sources)`, 2 with `Default` (bar 0, met post hoc: the rule was designed after the two drops); run 1's text-rendered turn stream (seeds 20261223 and 20261230): every count and hash as the old lexicon's | n/a | <tests> / <caught> of <bugs> | PASS, post hoc | merged `<merge>`; W2A reads turns with `TurnLexicon.Default.WithSourceMasks(sources)`; `Default` is unchanged; external rows counted only |
+```
+
+and in the "W1B turn buffer" row's Notes, replace "W2A may not use `TurnLexicon.Default` unchanged" with "W2A may not
+use `TurnLexicon.Default` unchanged; see the follow-up row".
 
 ## Public API (namespace `Doryn.PostHorizon.W1B_TurnBuffer`)
 
@@ -55,6 +65,7 @@ the same frames (tested on seeded streams); only preview work differs.
 | `ITurnRecognizer.Recognize(ReadOnlySpan<char>) -> Recognition` | `All` intents found, the `Primary` one, and `Rest`, where the corrected request starts (-1 without a correction). Allocates nothing |
 | `WordListRecognizer(TurnLexicon)`, `WordListRecognizer.Default` | The default implementation |
 | `TurnEvents.TryFromTurn(in Recognition, int? command, int scope, out TurnEvent)` | The event a turn makes. A negation or cancel drops; a correction without a command is a cancel; an escalation adds `NeedsApproval` (or, without a command, holds the pending one); false when there is nothing to push |
+| `TurnLexicon.WithSourceMasks(DataSources)` (run 2, an extension in `SourceMasks.cs`) | **The lexicon a host should read turns with**: the lexicon plus a mask for every run of the request lexicon that holds a cue (`SourceMasks`, below). On Pass 2's sources it adds three masks to `Default`. Refuses (`InvalidOperationException`) while a source run conflicts with a cue |
 
 Precedence: Negation > Correction > Cancel > Escalation (a correction is a cancel plus a new command). Matching is
 whole-word and case-insensitive, typographic apostrophes read as `'`, and text between a pair of double quotes
@@ -106,9 +117,16 @@ fillers first, then fewest hits, then oldest last hit, then lowest slot.
 `SyntheticTurns` (a seeded turn stream that also counts the commits a correct buffer must make), `SyntheticPreview`,
 `CountingEffects`, `SyntheticDriver.Run` / `Drive`. W2A can reuse them for its own Serial vs Speculative readout.
 
+Run 2 adds the same stream as text: `SyntheticTurnText(seed)` writes each event a person would type (`TryRender`, with
+`TurnTextKind` for what it was written to say; a command names itself by a quoted tag `"c17.2"`), `TurnTextHost`
+(`TryParse` reads the tag, `TryEvent` recognizes a turn and makes the event a host pushes), and
+`TextStreamDriver.Run(seed, turns, options, recognizer) -> TextStreamRun` (readings by primary intent, misreadings,
+events that differ from the stream's, commits and two checksums).
+
 ### How W2A would wire it (a sketch, not built here)
 
 ```text
+once:                     recognizer = new WordListRecognizer(TurnLexicon.Default.WithSourceMasks(sources))
 for each incoming turn:   r = recognizer.Recognize(text)
                           cmd = the host's canonical command id for text[r.Rest..] (or text), or null
                           if TurnEvents.TryFromTurn(r, cmd, scope, out e): buffer.Push(e)
@@ -176,3 +194,87 @@ path (`DORYN_PH_W1B_COMMIT` names the commit in it). Without the variable the te
     report only and assert nothing about time.
 12. **Names.** `TurnRingBuffer` is the state machine that holds the ring; the ring itself is the struct `EventRing`
     (an inline array, so it has no heap array behind it).
+
+## Run 2 (2026-12-23): the recognizer's false drops
+
+Run 1 missed its registered bar: `TurnLexicon.Default` reads 2 of Pass 2's 26,840 training and validation requests
+(`train/lower/0105`, `train/lower/0235`) as corrections. Both are text.lower's cue `make {obj} quiet` with the anaphor
+`that`, so they start with the lead cue "make that". The owner asked for 2 -> 0 before W2A uses the recognizer, by a
+general rule and not a mask for the two requests.
+
+### The rule
+
+**Every run of fixed words that the request lexicon can write and that holds a turn cue becomes a mask, and a mask at
+a turn's lead ends the lead.** Two parts:
+
+1. `SourceMasks` (new, `src/SourceMasks.cs`) computes the masks; nothing is typed. `PhrasesOf(DataSources)` lists every
+   phrase the sources write: each role's cue templates with the object slot filled every way `DataGenerator` fills it
+   (a value; an object phrase and a value; an anaphor or an object phrase as words), a separator slot by each
+   separator's name and any other slot by a value, and every fragment split at its `{markers}`. A *run* is the fixed
+   text between two values. `Derive(lexicon, ...)` reads each run with the lexicon's own matcher, every cue anchored
+   anywhere (a run's place in a request varies) and the lexicon's masks kept; a run that holds a cue becomes a mask of
+   its whole words. A run with no word of its own beside cue words, fillers and object words ("cancel it") is a
+   conflict: masking it would hide the cue itself, so it is reported and `ToLexicon()` refuses. Values are never read.
+2. `WordListRecognizer`: a masking phrase that starts at a lead position (the first word, or after fillers and lead
+   phrases) now ends the lead, as a word that is neither a cue nor a filler did. Run 1 applied masks only to the
+   anywhere cues, so a mask could not stop a lead cue.
+
+On Pass 2's sources (85,777 phrases, 123,202 runs, 0 conflicts) the derivation adds `make that all caps`,
+`make that loud` and `make that quiet` to `Default`. From the default lists *without* their masks it finds six:
+exactly run 1's three hand-typed masks (`if you don't mind`, `change every`, `ahead of everything`) and those three.
+The tests pin both.
+
+### Why this shape
+
+The card offered derived masks or a structural rule about what follows the cue. A structural rule I considered (a
+"that" which the turn itself resolves after a colon points forward, so it is a request) would be shaped by the two
+requests' form, would reach true corrections that carry a colon, and would miss forms the generator can write but
+hasn't drawn in these splits (`make that quiet` with a U layout and no colon). The derivation is the rule run 1
+applied by hand, made mechanical and complete over the request lexicon, and it reproduces run 1's three masks. It
+costs nothing in the buffer: a masked turn is a command, and a different command while one is pending supersedes it.
+
+### How `Default` changed
+
+Its word lists, fillers, objects and masks are unchanged. The one change in `WordListRecognizer` (a mask ends the
+lead) changes none of its readings: each of `Default`'s masks starts with a word that is neither a filler nor the
+first word of a lead or alone phrase, where run 1's lead loop stopped anyway (a test checks it), and its readings of
+all 26,840 requests hash as 2b9c969's code read them. `Default` still drops the two requests; a host reads turns with
+`TurnLexicon.Default.WithSourceMasks(sources)` (W2A: `PhData.Load().Sources`, or the sources it serves).
+
+### `SourceMasks` API
+
+| Member | What it does |
+|---|---|
+| `SourceMasks.Derive(TurnLexicon, DataSources)`, `Derive(TurnLexicon, IEnumerable<SourcePhrase>)` | The masks the lexicon lacks (`Masks`, ordered by text, each a `DerivedMask(Text, Cue, Origin, Origins)`), the `Conflicts` (`MaskConflict(Run, Origin)`), and how many `Phrases` and `Runs` were read |
+| `ToLexicon()` | The base lexicon with the masks; `InvalidOperationException` while there is a conflict |
+| `PhrasesOf(DataSources)` | Every phrase the sources write, as `SourcePhrase(Origin, Runs)`, in a fixed order |
+| `SplitAtMarkers(string)`, `Words(string)`, `IsObjectWordPool(string)` | A fragment's runs; a run's words as the recognizer reads them; the fragment pools written into an object slot as words |
+
+### Bars registered before run 2 (in `Run2Tests`' doc comment, committed before any run 2 results file)
+
+(a) False drops on all 26,840 training and validation requests with `Default.WithSourceMasks(sources)`: 0. Met by a
+rule designed after seeing the two drops, so post hoc. (b) Run 1's turn stream (seed 20261223) and a new seed fixed
+before the change (20261230), written as text and pushed through a host, in both preview modes: every count and both
+hashes equal the old lexicon's, computed with 2b9c969's recognizer before the change (pinned in
+`Run2Tests.OldLexicon`). (c) The external rows: counts only, no bar, skipped without `DORYN_EXTERNAL_CSV`.
+
+### Departures from the card, and why
+
+1. **`Default` is not changed; the fix is a lexicon derived from it.** Masks computed from `DataSources` can't live in
+   a static default without reading files from it. W2A calls one extension method instead.
+2. **Check (b) needed text.** Run 1's stream emits events, not words, so the recognizer never saw it. `SyntheticTurnText`
+   writes each event in run 1's recognizer-test phrasings (fillers, case, punctuation and apostrophes varied) and
+   `TurnTextHost` reads them back. Its counts with the old lexicon were computed before the recognizer changed. The
+   phrasings were written after the rule's shape was chosen (not tuned against it, but not blind to it either), and
+   none of them holds a derived mask; the control test shows the check moves when a mask does hide a phrasing. (b) also pins negations, escalations, plain turns and two hashes, not only
+   corrections, cancels and commits, and the text path commits exactly what run 1's event path committed.
+3. **The derivation reads the source files whole**, including fragment entries that the generator assigns to the held-out
+   split (pools are partitioned by entry). It reads no generated example of that split, and the bars read training and
+   validation only.
+4. **Check (c) reads the rows with W1A's `ExternalRows.Read`** (tests only), so W1B's tests depend on W1A's public API
+   instead of a second CSV parser. Nothing but counts is written.
+5. **Limits, stated rather than fixed:** a cue formed across two source phrases (an opener and the cue after it) or
+   inside a value is not masked, and a phrasing outside the request lexicon ("make that bold: ...") is still read as a
+   cue. A person who says exactly a masked run ("make that quiet") to correct a pending command is read as giving a
+   new command; the buffer then supersedes the pending one, so it does not commit either way.
+6. **Planted bugs**: 11 for run 2's rule (36 in all), every one caught; none of run 1's was changed.

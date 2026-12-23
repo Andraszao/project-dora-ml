@@ -38,7 +38,8 @@ public enum PhraseAnchor : byte
 /// <summary>
 /// One phrase of a word list: lower-case words separated by single spaces, each word letters, digits and apostrophes.
 /// An intent of <see cref="TurnIntents.None"/> makes it a masking phrase: its words are not read for cues (an idiom
-/// such as "if you don't mind" is not a negation).
+/// such as "if you don't mind" is not a negation), and where one starts at a turn's lead, the lead ends there (since
+/// run 2: "make that quiet: ..." is a request, not "make that" and a correction).
 /// </summary>
 public readonly record struct CuePhrase(TurnIntents Intent, string Text, PhraseAnchor Anchor)
 {
@@ -74,7 +75,10 @@ public sealed class TurnLexicon
     /// The card's words: corrections "actually" and "make that" (lead), cancels "wait no" (lead) and "cancel" (alone),
     /// negations "don't", "do not" and "never" (anywhere), escalations "every", "everyone" and "everything" (anywhere).
     /// Masked: "if you don't mind" (a fragment of Pass 2's requests), "change every" (text.replace's own cue) and
-    /// "ahead of everything" (a fragment of Pass 2's requests).
+    /// "ahead of everything" (a fragment of Pass 2's requests). Unchanged in run 2, and it still reads two of Pass 2's
+    /// training requests as corrections: a host in front of the engine reads turns with
+    /// <c>TurnLexicon.Default.WithSourceMasks(sources)</c> (<see cref="SourceMasks"/>), which adds a mask for every run of
+    /// the request lexicon that holds a cue.
     /// </summary>
     public static TurnLexicon Default { get; } = new(
         new CuePhrase[]
@@ -223,6 +227,8 @@ public sealed class WordListRecognizer : ITurnRecognizer
         pos = 0;
         while (NextWord(text, ref pos, out int ws, out int wl))
         {
+            // A masking phrase is the request's own words (run 2): neither a cue nor a filler, so the lead ends there.
+            if (MatchAny(text, ws, _masks, out _)) break;
             int end = -1;
             foreach (var cue in _leading)
             {

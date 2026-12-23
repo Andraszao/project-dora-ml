@@ -40,3 +40,19 @@ src/ProtectedArena.cs|if (q.Used == 1 && q.Restorable == 0)|if (q.Used == 1)
 src/ProtectedArena.cs|_supersededSinceDigest >= WakeSuperseded ? 2 : 0|_supersededSinceDigest >= 1 ? 2 : 0
 src/ProtectedArena.cs|public const int WakeLoad = (Capacity * 4 + 4) / 5;|public const int WakeLoad = (Capacity * 4) / 5;
 src/ProtectedArena.cs|if (entry.Header.Derived != 0) return PromoteResult.RefusedDerived;|if (entry.Header.Derived > 1) return PromoteResult.RefusedDerived;
+#
+# Run 2's rule. The recognizer: a mask at the lead doesn't end it. The derivation: a lead cue inside a run not found; a
+# run of cue words, fillers and objects masked instead of refused (three ways); the lexicon's masks ignored, so a run
+# that holds one is masked again; a conflict that doesn't stop the build; an anaphor never put in the object slot; an
+# object phrase run on into the cue's next words; a separator not written by its name; a fragment not split at its markers.
+src/TurnRecognizer.cs|if (MatchAny(text, ws, _masks, out _)) break;|if (MatchAny(text, ws, _masks, out _) && ws < 0) break;
+src/SourceMasks.cs|new CuePhrase(p.Intent, p.Text, PhraseAnchor.Anywhere)|new CuePhrase(p.Intent, p.Text, p.Anchor)
+src/SourceMasks.cs|return own > 0;|return own >= 0;
+src/SourceMasks.cs|!covered[i] && !lexicon.Fillers.Contains(words[i])|!covered[i]
+src/SourceMasks.cs|covered[i + k] = true;|covered[i + k] = false;
+src/SourceMasks.cs|lexicon.Phrases.Select(p => p.Intent == TurnIntents.None ? p :|lexicon.Phrases.Where(p => p.Intent != TurnIntents.None).Select(p => p.Intent == TurnIntents.None ? p :
+src/SourceMasks.cs|if (Conflicts.Count > 0)|if (Conflicts.Count > 5)
+src/SourceMasks.cs|objFills.AddRange(objectWords.Distinct(StringComparer.Ordinal).Select(w => new Fill(w, false)));|objFills.AddRange(objectWords.Distinct(StringComparer.Ordinal).Select(w => new Fill(w, false)).Take(0));
+src/SourceMasks.cs|Select(p => new Fill(p, true))|Select(p => new Fill(p, false))
+src/SourceMasks.cs|"sep" => sepFills,|"sep" => [Fill.Value],
+src/SourceMasks.cs|runs.Add(fragment[at..open]);|runs.Add(fragment[at..]);
