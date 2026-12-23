@@ -27,7 +27,7 @@ public static class ViewTwoExtractor
 {
     public const int Version = 2;
 
-    /// <summary>PATHWAY: "the cap of 16 applies after [the merge]".</summary>
+    /// <summary>PATHWAY: "the cap of 16 applies after it", after the list merge.</summary>
     public const int MaxRegisters = 16;
 
     /// <summary>
