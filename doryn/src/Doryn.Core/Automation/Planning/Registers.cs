@@ -10,19 +10,47 @@ namespace Doryn.Automation.Planning;
 public enum RegisterType : byte { String, Number, Object, Array, Path }
 
 /// <summary>
+/// Which rule found a register. View 1's four rules are <see cref="ViewOne"/>, told apart by type; request view 2 adds an
+/// arithmetic run (R6) and a separator name (R5), both of the string type, and a list (R7), of the array type with its
+/// members (SPEC §6.1a).
+/// </summary>
+public enum RegisterKind : byte { ViewOne, Run, Separator, List }
+
+/// <summary>A span the view-2 scan found, before the list pass numbers it: a list's <see cref="Members"/> are the spans it merged, in order.</summary>
+public sealed record RegisterSpan(RegisterKind Kind, RegisterType Type, int Start, int Length, string Text, JsonNode Value)
+{
+    public IReadOnlyList<RegisterSpan> Members { get; init; } = Register.NoMembers;
+
+    public int End => Start + Length;
+}
+
+/// <summary>
 /// One span of a request turned into a typed value (PATHWAY_NEXT §2.6): register <see cref="Index"/>, read by a plan as
-/// <c>{{ inputs.argN }}</c>, and for a JSON register also as <c>{{ inputs.argN_text }}</c>, its exact text.
+/// <c>{{ inputs.argN }}</c>, and for a JSON register also as <c>{{ inputs.argN_text }}</c>, its exact text. View 2's
+/// registers also carry the rule that found them (<see cref="Kind"/>) and, for a list, its members; view 1's are
+/// <see cref="RegisterKind.ViewOne"/> with no members, so their equality and every use of them stay as they were.
 /// </summary>
 public sealed record Register(int Index, RegisterType Type, int Start, int Length, string Text, JsonNode Value)
 {
+    internal static readonly IReadOnlyList<RegisterSpan> NoMembers = [];
+
+    /// <summary>The rule that found the register (view 1's registers: <see cref="RegisterKind.ViewOne"/>).</summary>
+    public RegisterKind Kind { get; init; }
+
+    /// <summary>A list register's members, in the request's order, every repeat kept; empty for any other register.</summary>
+    public IReadOnlyList<RegisterSpan> Members { get; init; } = NoMembers;
+
+    /// <summary>A view-2 list (R7): an array value with no text input, read only as the whole value of an array parameter.</summary>
+    public bool IsList => Kind == RegisterKind.List;
+
     /// <summary>The input a plan reads the value through: <c>argN</c>.</summary>
     public string Input => InputName(Index);
 
     /// <summary>The input a plan reads a JSON register's exact text through: <c>argN_text</c>.</summary>
     public string TextInput => Input + TextSuffix;
 
-    /// <summary>An object or an array: it also has a text input.</summary>
-    public bool IsJson => Type is RegisterType.Object or RegisterType.Array;
+    /// <summary>An object or an array found by rule 1 (not a list): it also has a text input.</summary>
+    public bool IsJson => !IsList && Type is RegisterType.Object or RegisterType.Array;
 
     /// <summary>The value's JSON type, as a workflow input declares it.</summary>
     public string SchemaType => Type switch
@@ -42,21 +70,23 @@ public sealed record Register(int Index, RegisterType Type, int Start, int Lengt
 /// The request view a model reads (PATHWAY_NEXT §2.6), by the version its weights record (format 1.1, header byte 192).
 /// Version 0 is the raw request with no registers. Version 1 is <see cref="RegisterExtractor"/>'s four span rules, each
 /// span replaced by <c>$N</c> and every other <c>$</c> doubled, so a <c>$</c> followed by a digit always names a register.
+/// Version 2 is <see cref="ViewTwoExtractor"/>'s (PATHWAY §12, 2026-12-21), written the same way; it refuses a request
+/// over 200 UTF-8 bytes with <see cref="RequestRefusedException"/>.
 /// </summary>
 public sealed record RequestView(int Version, string Request, IReadOnlyList<Register> Registers, string Text)
 {
     public const int Raw = 0;
 
     /// <summary>The views this build implements, 0 to this one.</summary>
-    public const int Latest = RegisterExtractor.Version;
+    public const int Latest = ViewTwoExtractor.Version;
 
     public static RequestView Of(string request, int version)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (version == Raw) return new RequestView(Raw, request, [], request);
-        if (version != RegisterExtractor.Version)
+        if (version is not (RegisterExtractor.Version or ViewTwoExtractor.Version))
             throw new ArgumentOutOfRangeException(nameof(version), $"request view {(uint)version} isn't implemented (0 to {Latest})");
-        var registers = RegisterExtractor.Extract(request);
+        var registers = version == ViewTwoExtractor.Version ? ViewTwoExtractor.Extract(request) : RegisterExtractor.Extract(request);
         return new RequestView(version, request, registers, Encode(request, registers));
     }
 
@@ -105,7 +135,7 @@ public sealed record RequestView(int Version, string Request, IReadOnlyList<Regi
         return (list, null);
     }
 
-    /// <summary>Every input name this view offers: <c>argN</c>, and <c>argN_text</c> for a JSON register.</summary>
+    /// <summary>Every input name this view offers: <c>argN</c>, and <c>argN_text</c> for a JSON register (never a list).</summary>
     public IEnumerable<string> Names() =>
         Registers.SelectMany(r => r.IsJson ? new[] { r.Input, r.TextInput } : [r.Input]);
 }
@@ -122,7 +152,7 @@ public static class RegisterExtractor
     public const int MaxRegisters = 16;
 
     private const string Operators = "+-*/^%()";
-    private const string After = ",.;:?!";
+    internal const string After = ",.;:?!";
 
     public static IReadOnlyList<Register> Extract(string request) => Extract(request, paths: true, MaxRegisters);
 
@@ -168,7 +198,7 @@ public static class RegisterExtractor
     }
 
     /// <summary>Rule 1's span: the end of the balanced brackets from <paramref name="i"/>, counted outside JSON strings; −1 if they never close.</summary>
-    private static int BalancedEnd(string s, int i)
+    internal static int BalancedEnd(string s, int i)
     {
         int depth = 0;
         bool inString = false;
@@ -188,7 +218,7 @@ public static class RegisterExtractor
     }
 
     /// <summary>Rule 1's value: an object or an array that <see cref="JsonValues.Parse(string, int)"/> accepts, else null (the span is text).</summary>
-    private static JsonNode? ParseJson(string span)
+    internal static JsonNode? ParseJson(string span)
     {
         JsonNode? node;
         try { node = JsonValues.Parse(span); }
@@ -200,7 +230,7 @@ public static class RegisterExtractor
     /// Rule 3's span: <c>-?[0-9]+(\.[0-9]+)?</c> with start, a space or a comma before it, and end, a space or one of
     /// <c>, . ; : ? !</c> after it (a <c>.</c> not followed by a digit), outside an arithmetic run; −1 otherwise.
     /// </summary>
-    private static int NumberEnd(string s, int i)
+    internal static int NumberEnd(string s, int i)
     {
         if (i > 0 && s[i - 1] is not (' ' or ',')) return -1;
         int j = i;
@@ -233,7 +263,7 @@ public static class RegisterExtractor
     /// Rule 3's value: the number, when its text is the form <see cref="JsonValues.Number"/> writes back (no leading
     /// zero, no trailing fractional zero, not <c>-0</c>, and within a decimal's range and precision); else null.
     /// </summary>
-    private static JsonNode? Canonical(string text)
+    internal static JsonNode? Canonical(string text)
     {
         string digits = text.StartsWith('-') ? text[1..] : text;
         if (text == "-0" || (digits.Length > 1 && digits[0] == '0' && digits[1] != '.')) return null;
@@ -248,7 +278,7 @@ public static class RegisterExtractor
     /// Rule 4's span: a word between spaces, its trailing <c>. , ; : ? !</c> removed, that matches
     /// <c>[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+</c>; −1 otherwise.
     /// </summary>
-    private static int PathEnd(string s, int i)
+    internal static int PathEnd(string s, int i)
     {
         if (i > 0 && s[i - 1] != ' ') return -1;
         int w = s.IndexOf(' ', i);

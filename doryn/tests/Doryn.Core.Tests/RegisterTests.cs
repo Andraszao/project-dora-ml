@@ -63,9 +63,9 @@ public class RegisterTests
         Assert.Equal("$0", v.Registers[1].Value.GetValue<string>());
         var raw = RequestView.Of("pay $5 to \"bob\"", 0);
         Assert.Equal(("pay $5 to \"bob\"", 0), (raw.Text, raw.Registers.Count));
-        Assert.Throws<ArgumentOutOfRangeException>(() => RequestView.Of("x", 2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => RequestView.Of("x", 3));
         Assert.Throws<ArgumentOutOfRangeException>(() => RequestView.Of("x", -1));
-        Assert.Equal(1, RequestView.Latest);
+        Assert.Equal(2, RequestView.Latest);                            // view 2 (View2Tests) leaves view 1 as it was
     }
 
     [Fact]

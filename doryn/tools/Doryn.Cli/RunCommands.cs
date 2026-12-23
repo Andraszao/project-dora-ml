@@ -25,6 +25,8 @@ public static class RunCommands
     /// It is part of the model's config, so a run directory resumes only with the same value. <c>--request-view 1</c>
     /// gives the model format 1.1's request view 1, the argument registers (PATHWAY_NEXT §2.6): it trains on each request
     /// as that view reads it, with P's gold in register form (PATHWAY §12, 2026-12-12), and decodes the same way.
+    /// <c>--request-view 2</c> is view 2 (PATHWAY §12, 2026-12-21): view 1's registers with a prose list, an arithmetic
+    /// run and a separator name each one register, P's gold read through them.
     /// <c>--schedule horizon</c> is Tier 4's schedule (PATHWAY §12, 2026-12-21, <see cref="Horizon"/>): N is 3,900, so
     /// <c>--steps</c> may only repeat it, and it exports every 260 steps, so <c>--exports</c> is refused.
     /// </summary>

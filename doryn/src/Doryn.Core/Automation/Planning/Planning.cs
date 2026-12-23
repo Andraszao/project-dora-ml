@@ -54,10 +54,15 @@ public sealed class LatentPlanner(Generator generator, int maxNewTokens = 256, i
 {
     public PlanResult Plan(string request)
     {
-        var result = generator.Generate(new GenerationRequest
+        GenerationResult result;
+        try
         {
-            Prompt = request, Mode = GenerationMode.Plan, MaxNewTokens = maxNewTokens, MaxThoughtSteps = maxThoughtSteps,
-        });
+            result = generator.Generate(new GenerationRequest
+            {
+                Prompt = request, Mode = GenerationMode.Plan, MaxNewTokens = maxNewTokens, MaxThoughtSteps = maxThoughtSteps,
+            });
+        }
+        catch (RequestRefusedException e) { return new PlanResult(null, "", e.Message, null); }       // view 2: nothing decoded
         if (result.JsonError is { } refused) return new PlanResult(null, result.Text, $"not JSON: {refused}", result, result.View);
         if (result.Json is null) return new PlanResult(null, result.Text, $"no JSON object (stopped: {result.Stop})", result, result.View);
         var plan = ActionPlan.Parse(result.Json, out var problems);
@@ -67,13 +72,16 @@ public sealed class LatentPlanner(Generator generator, int maxNewTokens = 256, i
 
 /// <summary>
 /// A planner that returns fixed plans by exact request; for tests and for scripted demos. It reads requests through
-/// <paramref name="requestView"/>, as a model with that view would (PATHWAY_NEXT §2.6).
+/// <paramref name="requestView"/>, as a model with that view would (PATHWAY_NEXT §2.6), and a request the view refuses
+/// gets no plan, as a model's decode would.
 /// </summary>
 public sealed class ScriptedPlanner(IReadOnlyDictionary<string, string> plans, int requestView = RequestView.Raw) : IPlanner
 {
     public PlanResult Plan(string request)
     {
-        var view = RequestView.Of(request, requestView);
+        RequestView view;
+        try { view = RequestView.Of(request, requestView); }
+        catch (RequestRefusedException e) { return new PlanResult(null, "", e.Message, null); }
         if (!plans.TryGetValue(request.Trim(), out var json)) return new PlanResult(null, "", "no scripted plan", null, view);
         JsonNode? document;
         try { document = JsonValues.Parse(json); }
@@ -151,20 +159,27 @@ public static class AdHocChain
         }
     }
 
-    /// <summary>Static checks (graph, scopes and registers); empty when the chain may run.</summary>
-    public static IReadOnlyList<Finding> Check(WorkflowValidator validator, WorkflowDefinition chain) =>
-        [.. validator.CheckGraph(chain), .. validator.CheckScopes(chain), .. CheckRegisters(validator.Registry, chain)];
+    /// <summary>
+    /// Static checks (graph, scopes and registers); empty when the chain may run. <paramref name="view"/> is the request
+    /// view the plan's model read: under view 2 it tells a list register's input from rule 1's array (SPEC §6.1a).
+    /// </summary>
+    public static IReadOnlyList<Finding> Check(WorkflowValidator validator, WorkflowDefinition chain, RequestView? view = null) =>
+        [.. validator.CheckGraph(chain), .. validator.CheckScopes(chain), .. CheckRegisters(validator.Registry, chain, view)];
 
     /// <summary>
     /// PATHWAY_NEXT §2.6's rules for a chain's inputs: an input is read only as a whole JSON string value, without a path
     /// (never inside a longer string, which would turn a number or an object into text); a whole input at a parameter
     /// has a declared type that parameter takes (array items and object members are untyped, so take any); and every
-    /// declared input is read. A chain without inputs passes as before, except a non-whole input reference.
+    /// declared input is read. A chain without inputs passes as before, except a non-whole input reference. Under
+    /// <paramref name="view"/> 2, a list register's input is read only as the whole value of an <c>array</c> parameter,
+    /// never where any value goes, as an array item or as an object member (PATHWAY §12, 2026-12-21: "rule 1's arrays
+    /// keep their type").
     /// </summary>
-    public static IReadOnlyList<Finding> CheckRegisters(ActionRegistry registry, WorkflowDefinition chain)
+    public static IReadOnlyList<Finding> CheckRegisters(ActionRegistry registry, WorkflowDefinition chain, RequestView? view = null)
     {
         var findings = new List<string>();
         var read = new HashSet<string>(StringComparer.Ordinal);
+        var lists = new HashSet<string>(view?.Registers.Where(r => r.IsList).Select(r => r.Input) ?? [], StringComparer.Ordinal);
         foreach (var node in chain.Nodes)
         {
             var action = registry.Find(node.Action);
@@ -175,10 +190,12 @@ public static class AdHocChain
                 {
                     read.Add(whole.Name);
                     var spec = action?.Parameters.FirstOrDefault(p => p.Name == name);
-                    if (spec is not null && chain.FindInput(whole.Name) is { } input && !Takes(spec.Type, input.Type))
+                    if (spec is not null && lists.Contains(whole.Name) && spec.Type != ParamType.Array)
+                        findings.Add($"{where}: input '{whole.Name}' is a list; {node.Action} takes a list only as a whole array parameter, not {spec.Type.ToString().ToLowerInvariant()}");
+                    else if (spec is not null && chain.FindInput(whole.Name) is { } input && !Takes(spec.Type, input.Type))
                         findings.Add($"{where}: input '{whole.Name}' is typed {input.Type}; {node.Action} takes {spec.Type.ToString().ToLowerInvariant()} here");
                 }
-                else Nested(where, value, read, findings);
+                else Nested(where, value, read, lists, findings);
             }
         }
         foreach (var input in chain.Inputs.Where(i => !read.Contains(i.Name)))
@@ -194,15 +211,15 @@ public static class AdHocChain
         catch (TemplateException) { return null; }
     }
 
-    private static void Nested(string where, JsonNode? value, HashSet<string> read, List<string> findings)
+    private static void Nested(string where, JsonNode? value, HashSet<string> read, HashSet<string> lists, List<string> findings)
     {
         switch (value)
         {
             case JsonObject o:
-                foreach (var (k, v) in o) Member($"{where}.{k}", v, read, findings);
+                foreach (var (k, v) in o) Member($"{where}.{k}", v, read, lists, findings);
                 break;
             case JsonArray a:
-                for (int i = 0; i < a.Count; i++) Member($"{where}[{i}]", a[i], read, findings);
+                for (int i = 0; i < a.Count; i++) Member($"{where}[{i}]", a[i], read, lists, findings);
                 break;
             case JsonValue v when JsonValues.TypeOf(v) == "string":
                 IReadOnlyList<object> parts;
@@ -219,11 +236,16 @@ public static class AdHocChain
         }
     }
 
-    /// <summary>An array item or an object member: untyped, so a whole input of any type is fine.</summary>
-    private static void Member(string where, JsonNode? value, HashSet<string> read, List<string> findings)
+    /// <summary>An array item or an object member: untyped, so a whole input of any type is fine, except a list (view 2).</summary>
+    private static void Member(string where, JsonNode? value, HashSet<string> read, HashSet<string> lists, List<string> findings)
     {
-        if (WholeInput(value) is { } whole) read.Add(whole.Name);
-        else Nested(where, value, read, findings);
+        if (WholeInput(value) is { } whole)
+        {
+            read.Add(whole.Name);
+            if (lists.Contains(whole.Name))
+                findings.Add($"{where}: input '{whole.Name}' is a list; a list is read only as a whole array parameter, never as an item or a member");
+        }
+        else Nested(where, value, read, lists, findings);
     }
 
     /// <summary>Whether a parameter of <paramref name="type"/> takes an input declared as <paramref name="inputType"/>.</summary>

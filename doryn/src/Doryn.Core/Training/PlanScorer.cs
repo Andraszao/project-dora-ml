@@ -250,7 +250,7 @@ public sealed class PlanScorer
         var plan = ActionPlan.Parse(json, out _);
         bool valid = plan switch
         {
-            ActionsPlan a => AdHocChain.Inputs(a.Steps, view) is ({ } inputs, _) && AdHocChain.Check(_validator, AdHocChain.Build(a.Steps, inputs)).Count == 0,
+            ActionsPlan a => AdHocChain.Inputs(a.Steps, view) is ({ } inputs, _) && AdHocChain.Check(_validator, AdHocChain.Build(a.Steps, inputs), view).Count == 0,
             WorkflowPlan w => _validator.Validate(w.Document).Ok,
             ReplyPlan => true,
             _ => false,
