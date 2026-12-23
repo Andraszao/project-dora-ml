@@ -10,7 +10,58 @@ Both were rewritten for this namespace; neither is copied whole.
 
 ## Shared-file requests
 
-None. Every file this brick needs is under `ph/W1C_TeachCache/`.
+Run 1: none. Run 2 (2026-12-23) asks for one, optional, made between waves if the owner approves it.
+
+1. **The fence as a static rule.** `FenceTests` (below) runs when this brick's tests run: the full `./ph/bricks.sh`,
+   the self-test and CI. A branch that runs only its own gate (`./ph/bricks.sh W2A_Host`) doesn't run it, and would
+   learn of a lax implementation only at the merge. The same check as a rule in `ph/build/rules.py` runs in every
+   gate, before the build. Exact change:
+
+   ```diff
+   --- a/doryn/ph/build/rules.py
+   +++ b/doryn/ph/build/rules.py
+   @@
+    import os
+    import re
+    import sys
+    import tempfile
+   +import unicodedata
+   @@
+   -TEXT_RULES = ["namespace", "trait", "rounding"]
+   +TEXT_RULES = ["namespace", "trait", "rounding", "answer-checks"]
+   +ESCAPE = re.compile(r"\\u([0-9A-Fa-f]{4})|\\U([0-9A-Fa-f]{8})")
+   +
+   +
+   +def compiler_text(text):
+   +    """The text as C# compares names: Unicode escapes decoded, formatting characters (Cf) dropped."""
+   +    def decode(m):
+   +        code = int(m.group(1) or m.group(2), 16)
+   +        return chr(code) if code <= 0x10FFFF else m.group(0)
+   +    return "".join(c for c in ESCAPE.sub(decode, text) if unicodedata.category(c) != "Cf")
+   @@ def scan_text(brick, kind, text):
+        for n, line in enumerate(lines, 1):
+            if ROUND.search(line) and "MidpointRounding" not in line:
+                found.append(("rounding", n, "pass a MidpointRounding on the same line"))
+   +    if kind == "src" and brick != "W1C_TeachCache":
+   +        for n, line in enumerate(re.split("\r\n|[\r\n\x85\u2028\u2029]", compiler_text(text)), 1):
+   +            if "IAnswerChecks" in line:
+   +                found.append(("answer-checks", n, "only W1C_TeachCache's SafeChecks implements the cache's checks"
+   +                                                  " (ph/W1C_TeachCache/PR_NOTES.md)"))
+   ```
+
+   and a fixture, `ph/W0_Seam/rule-fixtures/answer-checks.txt`:
+
+   ```
+   // as: src; trips: answer-checks
+   namespace Doryn.PostHorizon.W0_Seam;
+   internal readonly struct Lax : Doryn.PostHorizon.W1C_TeachCache.IAnswerChecks { }
+   ```
+
+   W1C's own src is left to `FenceTests`, which knows its four allowed lines. Tried on a scratch copy of `ph/`
+   (2026-12-23): the rule self-check reads 15 kinds, the tree as committed passes, and a made-up file in another
+   brick's src/ that names the interface through an escape, or after U+2028 with a zero-width space in the name,
+   trips it. Until it is made, whoever merges a Wave 2 branch runs the full `./ph/bricks.sh` (every brick's tests),
+   not only that branch's brick.
 
 ## The API W2A would call
 
@@ -47,6 +98,38 @@ that goes back), `SimHash128` (seeded, over lower-cased letter-or-digit tokens a
 default; `Distance` pops both halves), `Id128Primitives.ExactVerify` / `Admits`, `CapabilityMask` (a bit per
 `name@version` of `ActionRegistry`, `ScopeFree` = every action with `Scope == ActionScope.None`, 15 of the 20 in the
 default registry), and `NearIndex<T>` (verified near lookup: answers only from an entry whose text is the asked one).
+
+**Run 2 (2026-12-23): the fence.** The calls above are unchanged. What changed underneath, before and after:
+
+```csharp
+// Before (run 1): one class each, with internal switches that any brick's src/ could call (all bricks are one library).
+new VersionedS3Fifo<Plan>(budgetBytes);                                   // both checks
+new VersionedS3Fifo<Plan>(budgetBytes, checkVersion: false, verify: true); // internal: serves a slot of any version
+new NearIndex<T>(seed, gram);                                             // verified
+new NearIndex<T>(seed, gram, verify: false);                              // internal: the nearest entry answers
+
+// After (run 2): the same public constructors; the checks are a struct type argument, and the library holds one.
+new VersionedS3Fifo<Plan>(budgetBytes);   // sealed, derives from VersionedS3Fifo<Plan, SafeChecks>
+new NearIndex<T>(seed, gram);             // sealed, derives from NearIndex<T, SafeChecks>
+// public interface IAnswerChecks { static abstract bool Current(ulong entryVersion, ulong version);
+//                                  static abstract bool Exact(string? stored, string asked); }
+// public readonly struct SafeChecks : IAnswerChecks   (version equal; ExactVerify): the library's only one
+// VersionedS3Fifo<TValue, TChecks> and NearIndex<TValue, TChecks>: public classes with internal constructors, so
+// the tests can build their controls (NoVersionCheck, NoExactCheck, structs in tests/Controls.cs).
+```
+
+Every member W2A calls (`TryGet`, `Put`, `Advance`, `Where`, the counters, `Plan`, the constants, `Find`, `Within`,
+`TextOf`, `ValueOf`, `HashOf`) keeps its name, signature and behaviour; run 1's numbers come back exactly
+(`results/teachcache_run2.md`). **W2A's code must not name `IAnswerChecks`**: hold the cache as
+`VersionedS3Fifo<Plan>` and the index as `NearIndex<T>`. `FenceTests` reads every `ph/*/src/**/*.cs` and refuses any
+line that names the interface outside its four lines in this brick (its declaration, `SafeChecks`, the two generic
+classes' constraints), so an implementation, an alias, a derived interface or a generic pass-through elsewhere turns
+this brick red; it reads names as the compiler does (escapes decoded, formatting characters dropped, C#'s line ends).
+It also refuses a `bool` on a constructor of either class, run 1's shape.
+
+One thing the fence does not cover: `NearIndex.ValueOf(entry)` gives any entry's value, for suggestions (the store's
+`Near`). A caller who answers with `ValueOf(found.Nearest)` skips the verifier by its own hand. W2A answers only
+from `Find(...).Value` and `TryGet`.
 
 **The cache key.** `REPO_MAP.md` §6 item 15 asks that a cached plan be keyed on everything it depends on. With this
 cache, W2A should put the request view, the weights' SHA-256 and the request (in that view) into the canonical text,
@@ -103,7 +186,8 @@ empty file is one `malformed` conflict at row 0. The report lists conflicts by r
    such. A genuine SimHash collision of all 128 bits is also tested: two texts that list the same words in another
    order give the same bigram SimHash (trigrams too; four-grams tell them apart).
 3. **The negative controls** (verifier off, version check off) are an `internal` constructor flag each, visible to the
-   tests only. The public constructors always verify and always check versions.
+   tests only. The public constructors always verify and always check versions. (Run 1. Run 2 removed the flags:
+   every brick compiles into one library, so `internal` reached every brick's code. See below.)
 4. **The cache is generic** (`VersionedS3Fifo<TValue> where TValue : class`). The budget counts its own arrays, with
    references at 8 bytes; the texts and answers they point to belong to the caller and are not counted. Dead ghost
    entries (a key that came back through the ghost list) count until the ring drops them.
@@ -129,7 +213,42 @@ empty file is one `malformed` conflict at row 0. The report lists conflicts by r
     misses at most half as many hot requests as an LRU of the same number of answers, keeps at least 45 of the top 50
     hot keys through the last scan where the LRU keeps at most 5, and no scan key is ever a hit.
 
+## Departures from the card, run 2 (2026-12-23, "fence the unsafe controls")
+
+1. **The shape is the card's suggestion, made concrete.** One interface for both checks (`IAnswerChecks`: the cache
+   uses both, the index only the exact check), with `static abstract` members, so a strategy is a type with no
+   instance and no field; a `struct` constraint, so the JIT compiles each instantiation with its checks inlined (0
+   bytes per operation, measured as in run 1). The generic classes keep the names (`VersionedS3Fifo<TValue, TChecks>`,
+   `NearIndex<TValue, TChecks>`), and the public one-argument classes derive from their `SafeChecks` instantiation,
+   so W2A's calls don't change. Why not something else: the other shape considered was no hook at all, with the
+   controls imitated in tests (a cache never advanced serves like one without the version check; asking with the
+   slot's own text, like one without the exact check; `Find(...).Nearest`, like an index without the verifier). It
+   was rejected because a control would then no longer run the library's own code with one check removed, which is
+   what makes it a falsification of that code; here it does, so run 1's numbers return by construction.
+2. **The index's `Find` was rewritten** to accept the nearest entry that passes the exact check, where run 1 took the
+   first exact entry, or the nearest entry when the flag was off. The answers are the same: with `SafeChecks` only
+   the entry that holds the asked text passes (texts are unique, at distance 0); with the control every entry passes,
+   so the nearest answers, the lowest on a tie, as run 1's flag did. The pinned counts confirm it.
+3. **The guard is this brick's own scan, not W1A's `SourceScanHelper`.** The helper reads lines as
+   `File.ReadAllLines` splits them and decodes nothing, and the .NET 8 compiler (SDK 8.0.134, a probe outside the
+   repository, 2026-12-23) accepts the interface's name written with a `\u` escape or a zero-width space inside it,
+   and a declaration after U+2028 inside a `//` comment. The guard reads source, not the compiled assembly, because
+   the brief rules out reflection.
+4. **"Otherwise reaches an unsafe path"** is read as: any line that names the interface outside the four allowed
+   lines (which covers aliases, derived interfaces and generic pass-throughs), and run 1's shape, a `bool` on a
+   constructor of either class. New code in this brick's own classes that skips a check without either is caught by
+   the behaviour tests and the planted bugs, not by the scan; and a caller answering from a suggestion is not
+   covered (above).
+5. **Run 1's numbers are pinned** in the tests (the card's bar for item 3, written in their doc comments before
+   commit 1). A pin of an earlier run proves reproduction only; run 1's own bars stay beside it.
+6. **Planted bugs, 27 to 34.** The four whose text moved (the verifier skipped in `TryGet`, in `Put` and in the
+   index, the version check dropped in `TryGet`) plant the same bug at the same place: the call is skipped by an
+   `&& Hits < 0` that never holds, or the index compares the entry with itself. Seven are new: a lax implementation
+   in a file that had none, the public cache bound to a lax struct, the public index bound to one through a derived
+   interface, a lax struct behind an alias, run 1's constructor flag back, and `SafeChecks` weakened in each check.
+
 ## Not done
 
 - Nothing is wired into the engine or the CLI (by design: W2A decides).
 - The owner's external rows were not read; every CSV here is synthetic, made-up words.
+- Run 2: the fence is a test of this brick (see the shared-file request); `ValueOf` stays public for suggestions.

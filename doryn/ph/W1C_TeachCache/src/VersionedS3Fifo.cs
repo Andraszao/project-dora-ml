@@ -22,6 +22,18 @@ public enum PutResult
 }
 
 /// <summary>
+/// EXPERIMENTAL (ph/README.md: outside PATHWAY.md, never examined, no accuracy claim). The cache a host layer uses:
+/// <see cref="VersionedS3Fifo{TValue, TChecks}"/> with <see cref="SafeChecks"/>, so every lookup checks the slot's
+/// version and its canonical text. Every member is the generic cache's; this class adds only the public constructor.
+/// Run 1 turned either check off through constructor flags; since run 2 (2026-12-23) the library has no such path, and
+/// the tests' controls are their own structs (the fence: AnswerChecks.cs).
+/// </summary>
+public sealed class VersionedS3Fifo<TValue> : VersionedS3Fifo<TValue, SafeChecks> where TValue : class
+{
+    public VersionedS3Fifo(int budgetBytes = DefaultBudgetBytes) : base(budgetBytes) { }
+}
+
+/// <summary>
 /// EXPERIMENTAL (ph/README.md: outside PATHWAY.md, never examined, no accuracy claim). An S3-FIFO cache (Yang et al.,
 /// SOSP 2023) of answers by 128-bit key, with a version on every slot, for a host layer in front of the engine.
 /// <para>
@@ -45,6 +57,11 @@ public enum PutResult
 /// (<see cref="Id128Primitives.ExactVerify"/>), so a key collision is a miss, never another request's answer.
 /// </para>
 /// <para>
+/// <b>Checks.</b> Both checks are <typeparamref name="TChecks"/>'s, a struct the JIT specializes the cache for. The
+/// library holds one, <see cref="SafeChecks"/>, and builds the cache only as <see cref="VersionedS3Fifo{TValue}"/>;
+/// this constructor is internal so that the tests can build their negative controls with their own structs.
+/// </para>
+/// <para>
 /// <b>The budget</b> (default 64 KiB) holds the small queue (about 10% of the resident slots), the main queue (the
 /// rest), the ghost list and the index, all counted per slot: a resident slot is
 /// <see cref="ResidentSlotBytes"/> bytes (the key's two halves 16, version 8, canonical text and answer references 8
@@ -55,7 +72,7 @@ public enum PutResult
 /// the constructor; <see cref="TryGet"/>, <see cref="Put"/> and <see cref="Advance"/> allocate nothing.
 /// </para>
 /// </summary>
-public sealed class VersionedS3Fifo<TValue> where TValue : class
+public class VersionedS3Fifo<TValue, TChecks> where TValue : class where TChecks : struct, IAnswerChecks
 {
     public const int DefaultBudgetBytes = 64 * 1024;
     public const int ResidentSlotBytes = 16 + 8 + 8 + 8 + 1 + 4 + 4, GhostSlotBytes = 16, IndexEntryBytes = 4;
@@ -72,18 +89,14 @@ public sealed class VersionedS3Fifo<TValue> where TValue : class
     private readonly int[] _free, _small, _main, _index;
     private readonly ulong[] _ghostHi, _ghostLo;
     private readonly int _shift, _mask;
-    private readonly bool _checkVersion, _verify;
     private int _freeCount, _smallHead, _smallCount, _mainHead, _mainCount, _ghostHead, _ghostCount;
 
-    public VersionedS3Fifo(int budgetBytes = DefaultBudgetBytes) : this(budgetBytes, checkVersion: true, verify: true) { }
-
-    /// <summary>For the tests' negative controls only: a cache that serves a slot of any version, or a key's slot
-    /// whatever its canonical text.</summary>
-    internal VersionedS3Fifo(int budgetBytes, bool checkVersion, bool verify)
+    /// <summary>A cache of <paramref name="budgetBytes"/> with <typeparamref name="TChecks"/>'s checks. The library
+    /// calls it only through <see cref="VersionedS3Fifo{TValue}"/>.</summary>
+    internal VersionedS3Fifo(int budgetBytes)
     {
         (Capacity, SmallCapacity, MainCapacity, GhostCapacity, IndexSize) = Plan(budgetBytes);
         BudgetBytes = budgetBytes;
-        (_checkVersion, _verify) = (checkVersion, verify);
         _keyHi = new ulong[Capacity];
         _keyLo = new ulong[Capacity];
         _version = new ulong[Capacity];
@@ -163,12 +176,12 @@ public sealed class VersionedS3Fifo<TValue> where TValue : class
             return false;
         }
         int s = code - 1;
-        if (_checkVersion && _version[s] != Version)
+        if (!TChecks.Current(_version[s], Version))
         {
             StaleRefused++;
             return false;
         }
-        if (_verify && !Id128Primitives.ExactVerify(_canonical[s], canonical))
+        if (!TChecks.Exact(_canonical[s], canonical))
         {
             CollisionsRefused++;
             return false;
@@ -188,8 +201,8 @@ public sealed class VersionedS3Fifo<TValue> where TValue : class
         if (code != 0 && code <= Capacity)
         {
             int s = code - 1;
-            bool live = !_checkVersion || _version[s] == Version;
-            if (live && _verify && !Id128Primitives.ExactVerify(_canonical[s], canonical)) return PutResult.Collision;
+            bool live = TChecks.Current(_version[s], Version);
+            if (live && !TChecks.Exact(_canonical[s], canonical)) return PutResult.Collision;
             (_canonical[s], _value[s], _version[s]) = (canonical, value, Version);
             return PutResult.Updated;
         }

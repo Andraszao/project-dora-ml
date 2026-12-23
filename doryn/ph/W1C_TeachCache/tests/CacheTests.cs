@@ -265,11 +265,17 @@ public class CacheGuardTests(ITestOutputHelper output)
     /// 1,000 different requests forced onto the key of another (all 128 bits equal, so any 64-bit half too). With the
     /// verifier, none gets the other's answer and none overwrites it; without it (the control), every one does. A key
     /// equal in one 64-bit half only is a different key to the index, verifier or not.
+    /// <para>
+    /// Run 2's bar (2026-12-23, set before run 2): the fenced code reproduces run 1's numbers exactly. The verified
+    /// cache is the public <see cref="VersionedS3Fifo{TValue}"/>; the control is the same generic cache compiled with
+    /// the tests' <see cref="NoExactCheck"/> instead of run 1's constructor flag. Run 1: verified 0 misroutes, 0
+    /// overwrites, 0 half-key hits; control 1,000, 1,000 and 0 (both pinned below, as they were in run 1).
+    /// </para>
     /// </summary>
     [Fact]
     public void AForcedKeyCollisionNeverServesAnotherRequestsAnswer()
     {
-        static (int Misroutes, int Overwrites, int HalfHits) Run(VersionedS3Fifo<string> cache)
+        static (int Misroutes, int Overwrites, int HalfHits) Run<TChecks>(VersionedS3Fifo<string, TChecks> cache) where TChecks : struct, IAnswerChecks
         {
             int misroutes = 0, overwrites = 0, halfHits = 0;
             for (int i = 0; i < 1_000; i++)
@@ -285,7 +291,7 @@ public class CacheGuardTests(ITestOutputHelper output)
             return (misroutes, overwrites, halfHits);
         }
         var verified = Run(new VersionedS3Fifo<string>());
-        var control = Run(new VersionedS3Fifo<string>(VersionedS3Fifo<string>.DefaultBudgetBytes, checkVersion: true, verify: false));
+        var control = Run(new VersionedS3Fifo<string, NoExactCheck>(VersionedS3Fifo<string>.DefaultBudgetBytes));
         output.WriteLine($"forced collisions: 1000; verified: misroutes {verified.Misroutes}, overwrites {verified.Overwrites}, half-key hits {verified.HalfHits}; "
                          + $"control without the verifier: misroutes {control.Misroutes}, overwrites {control.Overwrites}, half-key hits {control.HalfHits}");
         Assert.Equal((0, 0, 0), verified);
@@ -295,11 +301,16 @@ public class CacheGuardTests(ITestOutputHelper output)
     /// <summary>
     /// 300 keys read 20,000 times (seeded) while 30 of their answers change at each of 19 version bumps. Versioned: no
     /// answer served is stale. The control serves any slot whatever its version, and serves stale answers.
+    /// <para>
+    /// Run 2's bar (2026-12-23, set before run 2): the fenced code reproduces run 1's numbers exactly, with the control
+    /// compiled with the tests' <see cref="NoVersionCheck"/> instead of run 1's constructor flag. Run 1: versioned
+    /// 15,324 served, 0 stale; control 19,574 served, 10,863 stale. Pinned below; run 1's own bars stay as they were.
+    /// </para>
     /// </summary>
     [Fact]
     public void AVersionBumpLeavesNoStaleAnswer()
     {
-        static (int Served, int Stale, int Requests) Run(VersionedS3Fifo<string> cache, ulong seed)
+        static (int Served, int Stale, int Requests) Run<TChecks>(VersionedS3Fifo<string, TChecks> cache, ulong seed) where TChecks : struct, IAnswerChecks
         {
             var rng = new SplitMix64(seed);
             var generation = new int[300];
@@ -324,12 +335,15 @@ public class CacheGuardTests(ITestOutputHelper output)
             return (served, stale, 20_000);
         }
         var versioned = Run(new VersionedS3Fifo<string>(), 8);
-        var control = Run(new VersionedS3Fifo<string>(VersionedS3Fifo<string>.DefaultBudgetBytes, checkVersion: false, verify: true), 8);
+        var control = Run(new VersionedS3Fifo<string, NoVersionCheck>(VersionedS3Fifo<string>.DefaultBudgetBytes), 8);
         output.WriteLine($"staleness over {versioned.Requests} requests, 19 bumps: versioned served {versioned.Served}, stale {versioned.Stale}; "
                          + $"unversioned control served {control.Served}, stale {control.Stale}");
         Assert.Equal(0, versioned.Stale);
         Assert.True(versioned.Served > 10_000);
         Assert.True(control.Stale > 0);
+        // Run 2's bar: run 1's numbers, exactly.
+        Assert.Equal((15_324, 0), (versioned.Served, versioned.Stale));
+        Assert.Equal((19_574, 10_863), (control.Served, control.Stale));
     }
 
     [Fact]
@@ -359,6 +373,11 @@ public class CacheGuardTests(ITestOutputHelper output)
         Assert.Equal((1L, 1L), (cache.StaleRefused, cache.CollisionsRefused));
     }
 
+    /// <summary>
+    /// The public cache allocates nothing per <see cref="VersionedS3Fifo{TValue, TChecks}.TryGet"/>, <c>Put</c>,
+    /// <c>Where</c> or <c>Advance</c>, while every policy path runs. Run 2's bar (2026-12-23, set before run 2): still 0
+    /// bytes with the checks as a struct type argument, as run 1 measured with its flags.
+    /// </summary>
     [Fact]
     public void TheCacheAllocatesNothingPerOperation()
     {
@@ -387,9 +406,27 @@ public class CacheGuardTests(ITestOutputHelper output)
 public class ScanPoisonTests(ITestOutputHelper output)
 {
     /// <summary>
+    /// Run 1's numbers (2026-12-23, results/teachcache_run1.md, section 1) for each seed: S3-FIFO's hot hits of 24,000
+    /// and after the warm-up of 20,000, its top-50 hot keys resident after the last burst; the LRU's same three; and
+    /// S3-FIFO's promotions, quick demotions, ghost hits and main evictions.
+    /// </summary>
+    private static readonly Dictionary<ulong, (int, int, int, int, int, int, long, long, long, long)> Run1 = new()
+    {
+        [1UL] = (23_702, 19_955, 50, 21_926, 18_125, 0, 145, 10_021, 54, 0),
+        [2UL] = (23_708, 19_966, 50, 21_908, 18_108, 0, 141, 10_015, 58, 0),
+    };
+
+    /// <summary>
     /// The bars, set before the first run: on each seed, S3-FIFO misses at most half as many hot requests as an LRU
     /// holding as many answers, keeps at least 45 of the top 50 hot keys through the last 1,000-key scan, where the LRU
     /// keeps at most 5, and no scan key is ever a hit.
+    /// <para>
+    /// Run 2's bar (2026-12-23, set before run 2): on the fenced code every count of run 1 comes back exactly, on both
+    /// seeds (<see cref="Run1"/>: seed 1, S3-FIFO 23,702 hot hits, 19,955 after the warm-up, 50 of the top 50 kept;
+    /// the LRU 21,926, 18,125 and 0; 145 promotions, 10,021 demotions, 54 ghost hits, 0 main evictions; seed 2,
+    /// 23,708, 19,966, 50; 21,908, 18,108, 0; 141, 10,015, 58, 0). A pin of an earlier run proves reproduction only,
+    /// not the policy: the bars above are the policy's.
+    /// </para>
     /// </summary>
     [Theory]
     [InlineData(1UL)]
@@ -409,6 +446,10 @@ public class ScanPoisonTests(ITestOutputHelper output)
         Assert.True(s3.TopResidentAfterLastBurst >= 45, $"S3-FIFO keeps {s3.TopResidentAfterLastBurst} of the top 50");
         Assert.True(lru.TopResidentAfterLastBurst <= 5, $"the LRU keeps {lru.TopResidentAfterLastBurst} of the top 50");
         Assert.Equal((0, 0), (s3.ScanHits, lru.ScanHits));
+        // Run 2's bar: run 1's numbers, exactly.
+        Assert.Equal((24_000, 20_000), (s3.HotRequests, s3.HotRequestsAfterWarmUp));
+        Assert.Equal(Run1[seed], (s3.HotHits, s3.HotHitsAfterWarmUp, s3.TopResidentAfterLastBurst, lru.HotHits, lru.HotHitsAfterWarmUp,
+                                  lru.TopResidentAfterLastBurst, cache.Promotions, cache.Demotions, cache.GhostHits, cache.Evictions));
     }
 
     [Fact]
