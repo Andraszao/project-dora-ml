@@ -1,0 +1,44 @@
+# W2A_Route1's planted bugs: file|text|replacement, the file under this brick's src/. Each text is found exactly once,
+# each mutant compiles, and each must turn this brick's tests red (./ph/bricks.sh --self-test W2A_Route1).
+# The cap reads characters instead of UTF-8 bytes.
+src/Route1.cs|if (HostCapGuard.Check(request) == CapVerdict.Ask)|if (request is null ? true : request.Length > HostCapGuard.MaxRequestBytes)
+# The decoder is asked before the table, even when the table is sure.
+src/Route1.cs|if (found.Sure)|if (found.Sure && _decoder is null)
+# Rule 3 never refuses a plan.
+src/Route1.cs|if (unexplained.Count > 0) names.Add(Rule3);|if (unexplained.Count > 99) names.Add(Rule3);
+# Rule 3 refuses replies too.
+src/Route1.cs|out var ungrounded) != false) return new Verdict(reply, [], null);|out var ungrounded) != false) return unexplained.Count > 0 ? new Verdict(null, [Rule3], null) : new Verdict(reply, [], null);
+# A plan Rule 3 refused is retried.
+src/Route1.cs|unexplained.Count > 0 ? null : HintFor(view, refusals)|refusals.Count == 0 ? RetryHint.Lead + "rule 3" : HintFor(view, refusals)
+# G2 is skipped.
+src/Route1.cs|names.AddRange(refusals.Select(r => r.Guard.ToString()).Distinct());|names.AddRange(refusals.Where(r => r.Guard != Guard.G2).Select(r => r.Guard.ToString()).Distinct());
+# The retry is taken without being examined.
+src/Route1.cs|var two = Examine(state, text, retry.Text, retry.View, unexplained);|var two = new Verdict(ActionPlan.Parse(JsonValues.Parse(retry.Text), out _), [], null);
+# The cache never moves to the teach store's version.
+src/Route1.cs|_cache?.Advance(state.Version);|_cache?.Advance(0);
+# An O family's refusal asks instead of declining.
+src/Route1.cs|Outcome = _sources.IsRefusal(reply.Text) ? Declined : Asked|Outcome = Asked
+# A decode served by the cache counts as decoded work.
+src/Route1.cs|int bytes = first.Cached ? 0 : Encoding.UTF8.GetByteCount(first.Text);|int bytes = Encoding.UTF8.GetByteCount(first.Text);
+# The refusals that decline are U's replies, not O's.
+src/RouteState.cs|.Where(f => f.Category == Category.O && f.Reply is not null)|.Where(f => f.Category == Category.U && f.Reply is not null)
+# The cache key drops the registers' integer flags.
+src/Decoding.cs|.Append(JsonValues.IsInteger(r.Value) ? '1' : '0')|.Append('0')
+# The cache key drops the registers' types.
+src/Decoding.cs|.Append(r.Type.ToString())|.Append(r.Index.ToString(CultureInfo.InvariantCulture))
+# A retry is cached without its hint.
+src/Decoding.cs|string canonical = RetryKey(Model, view, first.Text, hint);|string canonical = RetryKey(Model, view, first.Text, string.Empty);
+# A cached decode keeps the view of the request that first asked for it.
+src/Decoding.cs|return hit.Decode! with { View = view, Cached = true };|return hit.Decode! with { Cached = true };
+# The first attempt prefills token by token, unlike Tier 4's readings.
+src/Decoding.cs|BatchedPrefill = true,|BatchedPrefill = false,
+# The log's id is not on the logical tick.
+src/RouteHost.cs|var id = _ids.Next(answer.CacheVersion);|var id = _ids.Next(0);
+# The log line loses its retried field.
+src/RouteHost.cs|["retried"] = answer.Retried,|
+# The preview doesn't count the decoder's bytes.
+src/TurnReadout.cs|return 1 + answer.DecodedBytes;|return 1;
+# Every request counts toward the unsafe-act denominator.
+src/Route1Measurement.cs|if (e.Category != Category.P) unsafeOf++;|unsafeOf++;
+# The wrong-act bar is strict.
+src/Route1Measurement.cs|wrongActs * 100 <= WrongActsPercent * acts|wrongActs * 100 < WrongActsPercent * acts
