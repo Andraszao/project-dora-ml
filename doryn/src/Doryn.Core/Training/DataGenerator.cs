@@ -484,7 +484,7 @@ public sealed partial class DataGenerator
         var (inputs, problem) = AdHocChain.Inputs(plan.Steps, view);
         if (inputs is null) return (false, problem, null);
         var chain = AdHocChain.Build(plan.Steps, inputs);
-        var findings = AdHocChain.Check(validator, chain);
+        var findings = AdHocChain.Check(validator, chain, view);
         if (findings.Count > 0) return (false, string.Join("; ", findings), null);
         var run = executor.Run(chain, AdHocChain.Values(inputs), ActionEnvironment.DryRun());
         return run.Ok ? (true, null, run.Output) : (false, run.Error, null);
@@ -513,9 +513,9 @@ public sealed partial class DataGenerator
 
     /// <summary>
     /// The example as a model that reads request view <paramref name="view"/> trains on it (PATHWAY §12, 2026-12-12: all
-    /// training in register form). View 0 is the example itself. View 1's request is the view's text, and a P example's
-    /// gold is <see cref="RegisterForm"/>'s; U and O replies don't change. Every view's spans are checked against the
-    /// annotations, whatever the category.
+    /// training in register form). View 0 is the example itself. View 1's and view 2's request is the view's text, and a
+    /// P example's gold is <see cref="RegisterForm"/>'s; U, O and K replies don't change. Every view's spans are checked
+    /// against the annotations, whatever the category (view 2: <see cref="ViewTwoDisagreement"/>).
     /// </summary>
     public Example InView(Example e, int view)
     {
@@ -524,6 +524,7 @@ public sealed partial class DataGenerator
         var v = RequestView.Of(e.Request, view);
         string output = e.Output;
         if (e.Category == Category.P) output = RegisterForm(e, v);
+        else if (v.Version == ViewTwoExtractor.Version) CheckViewTwo(e, v);
         else Templates(e, v);                                           // checks the spans; a reply reads no register
         return e with { Request = v.Text, Output = output, View = view };
     }
@@ -533,12 +534,14 @@ public sealed partial class DataGenerator
     /// register slot's value becomes <c>"{{ inputs.argN }}"</c> (<c>argN_text</c> where the plan reads a JSON value's
     /// text), a list becomes an array of item registers, and a register interpolated into an expression is passed
     /// through <c>variables</c> under the slot's name. Separator names and expressions stay literal. Throws when the
-    /// view's registers aren't exactly the annotated spans, or a register's value isn't the slot's.
+    /// view's registers aren't exactly the annotated spans, or a register's value isn't the slot's. Under view 2 the gold
+    /// is <see cref="ViewTwoForm"/>'s, built from view 1's.
     /// </summary>
     public string RegisterForm(Example e, RequestView view)
     {
         if (e.Category != Category.P) throw new DataException($"{e.Id}: only a P example has a plan");
         if (view.Request != e.Request) throw new DataException($"{e.Id}: the view is of another request");
+        if (view.Version == ViewTwoExtractor.Version) return ViewTwoForm(e, view);
         var templates = Templates(e, view);
         var literals = new Dictionary<string, (string, JsonNode?)>(StringComparer.Ordinal);
         foreach (var v in e.Values.Where(v => FormOf(v.Slot) == SlotForm.Literal))

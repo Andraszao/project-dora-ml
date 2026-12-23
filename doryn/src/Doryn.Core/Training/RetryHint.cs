@@ -51,7 +51,7 @@ public static class RetryHint
                 return Schema(problems[0], json, validator.Registry);
             case ActionsPlan a:
                 if (AdHocChain.Inputs(a.Steps, view) is not ({ } inputs, _)) return Registers(a, view!);
-                var findings = AdHocChain.Check(validator, AdHocChain.Build(a.Steps, inputs));
+                var findings = AdHocChain.Check(validator, AdHocChain.Build(a.Steps, inputs), view);
                 if (findings.Count == 0) throw new ArgumentException("the plan validates; only a refused plan gets a hint");
                 return Chain(a, findings[0], validator.Registry);
             case WorkflowPlan w:
@@ -157,6 +157,8 @@ public static class RetryHint
             if (rest.EndsWith("; an input is read whole", StringComparison.Ordinal)
                 || rest.EndsWith("; an input is read only as a whole string value", StringComparison.Ordinal))
                 return Make("register", $"step {n} must read a register whole, as a parameter's entire value");
+            if (rest.EndsWith("; a list is read only as a whole array parameter, never as an item or a member", StringComparison.Ordinal))
+                return Make("register", $"step {n} must read a list register as an array parameter's entire value");
             var spec = action.Parameters.FirstOrDefault(p => rest.StartsWith($".params.{p.Name}: ", StringComparison.Ordinal));
             if (spec is null) return Make("other", $"step {n} fails the {Stage(finding.Stage)} check");
             string type = spec.Type.ToString().ToLowerInvariant();

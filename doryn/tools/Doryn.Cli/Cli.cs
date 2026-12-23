@@ -36,10 +36,11 @@ public static class Cli
                                          B0, template retrieval, scored by PATHWAY section 8
           train --arm A0|A1|A2|A2-O|A2-1 --steps N --out DIR [--seed 2026] [--exports 10] [--save-every 10] [--eval-every K]
                 [--eval-sample 256] [--minutes M] [--for K] [--threads T] [--config small|tiny] [--dir data]
-                [--relative-convergence TAU] [--request-view 0|1] [--pass 1|2] [--schedule fractional|horizon]
+                [--relative-convergence TAU] [--request-view 0|1|2] [--pass 1|2] [--schedule fractional|horizon]
                                          one arm and seed; resumes from DIR's checkpoint; exports raw and averaged .dwt every N/10 steps;
                                          --relative-convergence: format 1.1's τ_r in place of τ_δ, the stop and the head's target;
                                          --request-view 1: format 1.1's argument registers, trained in register form;
+                                         --request-view 2: view 1 with lists, arithmetic runs and separator names (PATHWAY 12, 2026-12-21);
                                          --schedule horizon: Tier 4's 3,900 steps, exports every 260, states kept at 1,820, 2,600, 3,120
           eval --weights F.dwt --arm A0|A1|A2|A2-O|A2-1 [--stage k] [--split validation|train] [--decode both|masked] [--halting on|off]
                 [--limit n] [--threads T] [--out FILE] [--plans FILE] [--mask json|schema] [--prefill batched|stepped] [--pass 1|2]

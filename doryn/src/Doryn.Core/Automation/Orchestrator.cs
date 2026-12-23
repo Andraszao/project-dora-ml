@@ -67,13 +67,15 @@ public sealed class Orchestrator(
 
     /// <summary>
     /// Runs an ad-hoc chain. <paramref name="inputs"/> are the registers its plan reads (PATHWAY_NEXT §2.6): declared
-    /// with their types and bound to their values, never converted. Tier 1's chains have none.
+    /// with their types and bound to their values, never converted. Tier 1's chains have none. <paramref name="view"/> is
+    /// the request view Tier 2's plan was made from, which the register checks read (a view-2 list, SPEC §6.1a).
     /// </summary>
     private OrchestratorReply RunChain(int tier, string route, IReadOnlyList<PlanStep> steps,
-                                       IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs, string? planText, string? crystallizeAs = null)
+                                       IReadOnlyList<(string Name, string Type, JsonNode Value)> inputs, string? planText, string? crystallizeAs = null,
+                                       RequestView? view = null)
     {
         var chain = AdHocChain.Build(steps, inputs);
-        var findings = AdHocChain.Check(validator, chain);
+        var findings = AdHocChain.Check(validator, chain, view);
         if (findings.Count > 0)
             return new OrchestratorReply { Tier = tier, Route = route, Ok = false, Error = string.Join("; ", findings), PlanText = planText };
         var now = TruncateToSeconds(live.Clock.Now);
@@ -98,7 +100,7 @@ public sealed class Orchestrator(
                 var (inputs, problem) = AdHocChain.Inputs(actions.Steps, result.View);
                 if (inputs is null)
                     return new OrchestratorReply { Tier = 2, Route = "plan:actions", Ok = false, Error = problem, PlanText = result.RawText };
-                return RunChain(2, "plan:actions", actions.Steps, inputs, result.RawText, crystallizeAs: request.Trim());
+                return RunChain(2, "plan:actions", actions.Steps, inputs, result.RawText, crystallizeAs: request.Trim(), view: result.View);
             case WorkflowPlan proposal:
                 return ProposeDraft(proposal, result.RawText);
             default:

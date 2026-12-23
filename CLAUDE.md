@@ -330,7 +330,7 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   stays open (`doryn/RESULTS.md`, with its JSON in `doryn/results/t2b/`). The mechanics are gated; the text is noise.
   The benchmark reports accuracy as `null` on purpose.
 - **Gates:** `cd doryn && ./bricks.sh 6` runs gates 0–6 (scaffold → tensor → model → weights → automation → cli →
-  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 474 bugs; each one must turn its own gate red.
+  training). Plain `./bricks.sh` adds gate 7, the self-test, which plants 499 bugs; each one must turn its own gate red.
   CI is `.github/workflows/doryn.yml`; it runs gate 7 as fourteen shards, and one job is green only if all of them are.
   Contracts are in `doryn/SPEC.md`, results and limitations in `doryn/README.md`.
 - **Mining audit:** `doryn/DORYN_MINING_REPORT.md` audits all 12 attached repositories, after the build, and lists
@@ -407,7 +407,12 @@ The code prints "Panel actual size" at startup, so check that line before relyin
   others are open. Pass 3's Tier 4 probe (PATHWAY §12, 2026-12-21) trains on a named horizon schedule,
   `train --schedule horizon` (3,900 steps, states kept at 1,820, 2,600 and 3,120), whose exports to step 1,820
   `doryn horizon-check` compares with Pass 2's run of the same arm and seed (SPEC §6.1e); `probe-a2 --horizon`
-  reads Q-I on its A2-O run's step-3,900 export.
+  reads Q-I on its A2-O run's step-3,900 export. Request view 2, Tier 2's view (PATHWAY §12, 2026-12-21), is built
+  behind `train --request-view 2` (W2B, 2026-12-23, format 1.1's `request_view` 2, fixture `format-1.1-view2.dwt`):
+  a prose list, an arithmetic run and a separator name are one register each, a list is read only as an array
+  parameter's whole value, and a request over 200 UTF-8 bytes is refused. Views 0 and 1 are unchanged (gate 6 pins
+  view 1 by hash), and on Pass 2's validation every P gold in view 2 runs to its expected output. Nothing has been
+  trained in it.
 - **Post-horizon bricks (2026-12-23):** `doryn/ph/` holds experimental work that follows the Tier 4 pilot, one folder
   a brick, outside `Doryn.sln` and outside the gates above; `./ph/bricks.sh` is its own gate and `doryn/ph/README.md`
   its rules. `doryn/docs/post_horizon/REPO_MAP.md` maps the owner's plan for it onto the repository as it really is.

@@ -436,6 +436,8 @@ public class FormatFixtureTests
         (1, "format-1.1.dwt", Config11, "660dc286b108de5e1db9937d8d59f1ce5bd2c819b106f585001661707c94dbbf"),
         // τ_r and view 1, §2.6's registers (PATHWAY_NEXT §7 item 5)
         (1, "format-1.1-view1.dwt", Config11 with { RequestView = 1 }, "06b855e81469ddee9e4f3966d37f02af79d58982d1d81cff72a2dc9873623309"),
+        // τ_r and view 2, PATHWAY §12's lists, runs and separator names (2026-12-21; W2B)
+        (1, "format-1.1-view2.dwt", Config11 with { RequestView = 2 }, "77d98a8643107e59782968dcd7b9884e97dea972c2a84e28a1e6d9841277ff22"),
     ];
 
     public const ulong Seed = 7;

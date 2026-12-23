@@ -72,6 +72,11 @@ public sealed class PlanSchema
         foreach (var r in registers)
         {
             string value = r.Input + " }}\"", text = r.TextInput + " }}\"";
+            if (r.IsList)
+            {
+                lists[TakesArray].Add((value, r.Index));                    // view 2: a list only as an array parameter's whole value
+                continue;
+            }
             lists[TakesAny].Add((value, r.Index));
             if (r.IsJson) lists[TakesAny].Add((text, r.Index));
             switch (r.Type)

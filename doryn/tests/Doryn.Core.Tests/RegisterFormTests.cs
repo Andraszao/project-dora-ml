@@ -309,13 +309,13 @@ public class RegisterFormTests(DatasetFixture f) : IClassFixture<DatasetFixture>
             var summary = JsonNode.Parse(output[output.IndexOf('{')..])!;
             Assert.Equal((1, true), (summary["request_view"]!.GetValue<int>(), summary["finished"]!.GetValue<bool>()));
 
-            foreach (var other in new[] { train, [.. train, "--request-view", "0"] })
+            foreach (var other in new[] { train, [.. train, "--request-view", "0"], [.. train, "--request-view", "2"] })
             {
                 (code, _, err) = Run(other);
                 Assert.Equal(1, code);
                 Assert.Contains("reads request view 1", err);
             }
-            foreach (string bad in new[] { "2", "-1", "abc" })
+            foreach (string bad in new[] { "3", "-1", "abc" })
             {
                 (code, _, err) = Run([.. train, "--request-view", bad]);
                 Assert.Equal(2, code);
